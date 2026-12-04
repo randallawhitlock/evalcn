@@ -4,8 +4,27 @@
  * Pairwise Compare, from evalcn
  * https://github.com/randallawhitlock/evalcn
  *
+ * MIT License
+ *
  * Copyright (c) 2026 Randall Whitlock
- * MIT License: https://github.com/randallawhitlock/evalcn/blob/main/LICENSE
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
  *
  * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
@@ -14,7 +33,7 @@ import {
   Fragment,
   useEffect,
   useId,
-  useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -63,6 +82,13 @@ export interface PairwiseCompareProps {
   /**
    * Called with the rejection when onSubmit throws or rejects, including a
    * rejection that arrives after the pair has changed.
+   *
+   * The component settles its own submit state (leaves pending and shows its
+   * error) before calling onError, so onError cannot block recovery. If
+   * onError throws, the exception is caught and reported with
+   * `globalThis.reportError`, or `console.error` where that is unavailable.
+   * It is not rethrown, never becomes an unhandled rejection and does not
+   * change the component's state.
    */
   onError?: (error: unknown) => void;
 
@@ -92,6 +118,10 @@ export const DIFF_LINE_LIMIT = 200_000;
 /**
  * Time budget for one diff computation. A diff that runs longer is abandoned
  * and the responses render without differences.
+ *
+ * The diff runs in the browser after the component mounts, never on the
+ * server or during render, so this budget cannot make server and client
+ * markup disagree.
  */
 export const DIFF_TIMEOUT_MS = 50;
 
@@ -105,6 +135,8 @@ interface Segment {
 
 type DiffResult =
   | { status: "disabled" }
+  // Not computed yet for the current contents: plain text, empty status.
+  | { status: "pending" }
   | {
       status: "words" | "lines";
       a: readonly Segment[];
@@ -113,6 +145,13 @@ type DiffResult =
     }
   | { status: "too-large" }
   | { status: "timeout" };
+
+/** A diff result and the exact contents it was computed from. */
+interface ComputedDiff {
+  a: string;
+  b: string;
+  result: DiffResult;
+}
 
 function isBlank(text: string) {
   return text.trim().length === 0;
@@ -196,22 +235,49 @@ function computeDiff(a: string, b: string): DiffResult {
 function describeDiff(diff: DiffResult): string | null {
   switch (diff.status) {
     case "disabled":
+    case "pending":
       return null;
     case "too-large":
       return "Responses are too long to compare.";
     case "timeout":
       return "Comparison took too long, so differences are not shown.";
     case "words":
-    case "lines":
+    case "lines": {
       if (diff.passages === 0) return "No differences.";
 
-      if (diff.status === "lines") {
-        return "Responses are long, so differences are shown by line.";
-      }
+      const mode =
+        diff.status === "lines"
+          ? "Responses are long, so differences are shown by line. "
+          : "";
 
-      return diff.passages === 1
-        ? "1 passage differs. Differences do not indicate correctness."
-        : `${diff.passages} passages differ. Differences do not indicate correctness.`;
+      const count =
+        diff.passages === 1
+          ? "1 passage differs."
+          : `${diff.passages} passages differ.`;
+
+      return `${mode}${count} Differences do not indicate correctness.`;
+    }
+  }
+}
+
+/**
+ * Calls onError without letting an exception from it escape the submit
+ * handler, where it would become an unhandled rejection.
+ */
+function notifyError(
+  onError: ((error: unknown) => void) | undefined,
+  error: unknown
+) {
+  if (!onError) return;
+
+  try {
+    onError(error);
+  } catch (callbackError) {
+    if (typeof globalThis.reportError === "function") {
+      globalThis.reportError(callbackError);
+    } else {
+      console.error(callbackError);
+    }
   }
 }
 
@@ -234,7 +300,8 @@ function renderSegments(segments: readonly Segment[]) {
           className="rounded-sm bg-accent text-accent-foreground underline decoration-dotted underline-offset-4"
         >
           {whitespaceOnly ? text : text.slice(start, end)}
-          <span className="sr-only"> (differs)</span>
+          {/* Unselectable, so copying a response copies only its text. */}
+          <span className="sr-only select-none"> (differs)</span>
         </mark>
         {!whitespaceOnly && text.slice(end)}
       </Fragment>
@@ -259,6 +326,8 @@ const focusRing =
 interface Submission {
   generation: number;
   status: "pending" | "error";
+  /** The element that had focus when the submission started. */
+  focus: Element | null;
 }
 
 export function PairwiseCompare({
@@ -284,7 +353,6 @@ export function PairwiseCompare({
   const statusId = `${id}-diff-status`;
   const rationaleId = `${id}-rationale`;
 
-  const rootRef = useRef<HTMLDivElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
 
   // Each new pair of response ids starts a new generation, so pending and
@@ -316,32 +384,61 @@ export function PairwiseCompare({
     value !== null &&
     (!requireRationale || rationale.trim().length > 0);
 
-  const diff = useMemo<DiffResult>(() => {
-    if (!showDiff) return { status: "disabled" };
+  // The diff never runs during render. Its time limit makes the outcome
+  // depend on machine speed, so computing it on the server and again while
+  // hydrating could produce different markup. Server markup and the first
+  // client render both show plain text and an empty status; the diff runs
+  // after mount and its result applies only to the contents it came from.
+  const contentA = responseA.content;
+  const contentB = responseB.content;
 
-    return computeDiff(responseA.content, responseB.content);
-  }, [showDiff, responseA.content, responseB.content]);
+  const [computed, setComputed] = useState<ComputedDiff | null>(null);
+
+  const isCurrent =
+    computed?.a === contentA && computed.b === contentB;
+
+  const diff: DiffResult = !showDiff
+    ? { status: "disabled" }
+    : isCurrent
+      ? computed.result
+      : { status: "pending" };
+
+  // A layout effect, so a new result replaces the plain text before the
+  // browser paints: no flash of unhighlighted text and no empty status
+  // between one pair and the next.
+  useLayoutEffect(() => {
+    if (!showDiff || isCurrent) return;
+
+    setComputed({
+      a: contentA,
+      b: contentB,
+      result: computeDiff(contentA, contentB),
+    });
+  }, [showDiff, isCurrent, contentA, contentB]);
 
   const statusText = describeDiff(diff);
 
-  // After a rejection, return focus that disabling the form may have dropped,
-  // but never take it from elsewhere on the page.
+  // After a rejection, return focus to submit only if the submission took it
+  // away: disabling the focused control drops focus to the body, or in some
+  // browsers leaves it on the disabled or removed element. Focus the
+  // reviewer moved anywhere else, inside the component or not, stays put.
   useEffect(() => {
     if (current?.status !== "error") return;
 
-    const root = rootRef.current;
     const button = submitRef.current;
-    if (!root || !button) return;
+    const previous = current.focus;
+    if (!button || !previous) return;
 
-    const active = root.ownerDocument.activeElement;
+    const { body, activeElement: active } = button.ownerDocument;
+    if (previous === body) return;
 
-    if (
+    const lost =
       active === null ||
-      active === root.ownerDocument.body ||
-      root.contains(active)
-    ) {
-      button.focus();
-    }
+      active === body ||
+      (active === previous &&
+        (!previous.isConnected || previous.matches(":disabled")));
+
+    if (lost) button.focus();
   }, [current]);
 
   function clearError() {
@@ -359,7 +456,7 @@ export function PairwiseCompare({
       latest?.generation === submitted &&
       latest.status === "pending"
         ? next
-          ? { generation: submitted, status: next }
+          ? { ...latest, status: next }
           : null
         : latest
     );
@@ -380,7 +477,11 @@ export function PairwiseCompare({
 
     const submitted = generation;
     submissionLock.current = submitted;
-    setSubmission({ generation: submitted, status: "pending" });
+    setSubmission({
+      generation: submitted,
+      status: "pending",
+      focus: event.currentTarget.ownerDocument.activeElement,
+    });
 
     try {
       await onSubmit({
@@ -391,8 +492,9 @@ export function PairwiseCompare({
       });
       settle(submitted, null);
     } catch (error) {
+      // Settle first, so an onError that throws cannot leave the form stuck.
       settle(submitted, "error");
-      onError?.(error);
+      notifyError(onError, error);
     }
   }
 
@@ -442,7 +544,6 @@ export function PairwiseCompare({
 
   return (
     <div
-      ref={rootRef}
       data-slot="pairwise-compare"
       data-state={isSubmitting ? "pending" : undefined}
       className={cn(

@@ -10,7 +10,10 @@ import userEvent from "@testing-library/user-event";
 import type * as Diff from "diff";
 import { diffLines, diffWordsWithSpace } from "diff";
 import { axe } from "jest-axe";
+import { readFileSync } from "node:fs";
 import { useState } from "react";
+import { hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { edgeCasePairs } from "../../fixtures/edge-cases";
@@ -24,10 +27,17 @@ import {
   type Preference,
 } from "../../registry/evalcn/ui/pairwise-compare";
 
-// Wrap the real diff functions so tests can observe calls and force the
-// timeout result (jsdiff returns undefined when it gives up) without
-// depending on wall-clock time.
-const diffControl = vi.hoisted(() => ({ forceTimeout: false }));
+// Wrap the real diff functions so tests can observe calls, see the page at
+// the moment a diff starts, and force the timeout result (jsdiff returns
+// undefined when it gives up) without depending on wall-clock time.
+const diffControl = vi.hoisted(() => {
+  const control: {
+    forceTimeout: boolean;
+    onDiff: (() => void) | null;
+  } = { forceTimeout: false, onDiff: null };
+
+  return control;
+});
 
 vi.mock("diff", async (importOriginal) => {
   const actual = await importOriginal<typeof Diff>();
@@ -35,20 +45,25 @@ vi.mock("diff", async (importOriginal) => {
   return {
     ...actual,
     diffWordsWithSpace: vi.fn(
-      (...args: Parameters<typeof actual.diffWordsWithSpace>) =>
-        diffControl.forceTimeout
+      (...args: Parameters<typeof actual.diffWordsWithSpace>) => {
+        diffControl.onDiff?.();
+        return diffControl.forceTimeout
           ? undefined
-          : actual.diffWordsWithSpace(...args)
+          : actual.diffWordsWithSpace(...args);
+      }
     ),
-    diffLines: vi.fn(
-      (...args: Parameters<typeof actual.diffLines>) =>
-        diffControl.forceTimeout ? undefined : actual.diffLines(...args)
-    ),
+    diffLines: vi.fn((...args: Parameters<typeof actual.diffLines>) => {
+      diffControl.onDiff?.();
+      return diffControl.forceTimeout
+        ? undefined
+        : actual.diffLines(...args);
+    }),
   };
 });
 
 afterEach(() => {
   diffControl.forceTimeout = false;
+  diffControl.onDiff = null;
   vi.clearAllMocks();
 });
 
@@ -115,6 +130,15 @@ function diffStatus() {
 
 function compareForm() {
   return screen.getByRole("form", { name: "Compare responses" });
+}
+
+function responseContent(side: "A" | "B") {
+  const content = responseRegion(side).querySelector(
+    '[data-slot="pairwise-compare-response-content"]'
+  );
+  if (!content) throw new Error(`Missing content for response ${side}`);
+
+  return content;
 }
 
 /** Text a sighted reader sees: everything except visually hidden spans. */
@@ -341,6 +365,9 @@ describe("PairwiseCompare", () => {
       expect(submitButton()).toBeDisabled();
       expect(onError).not.toHaveBeenCalled();
 
+      // Disabling the rationale drops its focus to the body.
+      await waitFor(() => expect(document.body).toHaveFocus());
+
       await act(async () => {
         pending.reject(failure);
       });
@@ -524,6 +551,313 @@ describe("PairwiseCompare", () => {
       );
 
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("leaves focus on a control inside the component that never lost it", async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn(() => {
+        throw new Error("Invalid decision");
+      });
+      render(<Harness onSubmit={onSubmit} />);
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      const rationale = screen.getByRole("textbox", { name: /rationale/i });
+      await user.click(rationale);
+      await user.keyboard("{Control>}{Enter}{/Control}");
+
+      // The synchronous failure settles before the form is ever disabled,
+      // so the reviewer keeps their place inside the component.
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("alert")).toHaveTextContent(submitMessage);
+      expect(rationale).toBeEnabled();
+      expect(rationale).toHaveFocus();
+    });
+
+    it("does not move focus after a rejection when nothing had focus at submission", async () => {
+      const user = userEvent.setup();
+      const pending = deferred();
+      render(<Harness onSubmit={() => pending.promise} />);
+
+      const preferA = screen.getByRole("radio", { name: "Prefer A" });
+      await user.click(preferA);
+      preferA.blur();
+      expect(document.body).toHaveFocus();
+
+      fireEvent.submit(compareForm());
+      expect(compareForm()).toHaveAttribute("aria-busy", "true");
+
+      await act(async () => {
+        pending.reject(new Error("Network unavailable"));
+      });
+
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(document.body).toHaveFocus();
+    });
+  });
+
+  describe("onError", () => {
+    async function failWithThrowingOnError() {
+      const user = userEvent.setup();
+      const failure = new Error("Network unavailable");
+      const callbackFailure = new Error("Bug in onError");
+      const pending = deferred();
+      const onSubmit = vi
+        .fn<PairwiseCompareProps["onSubmit"]>()
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(undefined);
+      const onError = vi.fn(() => {
+        throw callbackFailure;
+      });
+      render(<Harness onSubmit={onSubmit} onError={onError} />);
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      await user.click(submitButton());
+      await waitFor(() => expect(document.body).toHaveFocus());
+
+      await act(async () => {
+        pending.reject(failure);
+      });
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(failure);
+
+      return { user, onSubmit, callbackFailure };
+    }
+
+    /** Collects unhandled rejections until the returned function is called. */
+    function watchUnhandledRejections() {
+      const unhandled = vi.fn();
+      process.on("unhandledRejection", unhandled);
+
+      return async () => {
+        // Node reports unhandled rejections after the microtask queue drains.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        process.off("unhandledRejection", unhandled);
+        return unhandled;
+      };
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("settles first and reports an exception thrown by onError", async () => {
+      const reportError = vi.fn();
+      vi.stubGlobal("reportError", reportError);
+      const stopWatching = watchUnhandledRejections();
+
+      const { user, onSubmit, callbackFailure } =
+        await failWithThrowingOnError();
+
+      expect(reportError).toHaveBeenCalledTimes(1);
+      expect(reportError).toHaveBeenCalledWith(callbackFailure);
+
+      // The form recovered as if onError had returned normally.
+      expect(screen.getByRole("alert")).toHaveTextContent(submitMessage);
+      expect(compareForm()).toHaveAttribute("aria-busy", "false");
+      expect(screen.getByRole("radio", { name: "Prefer A" })).toBeEnabled();
+      expect(screen.getByRole("textbox", { name: /rationale/i })).toBeEnabled();
+      expect(submitButton()).toBeEnabled();
+      expect(submitButton()).toHaveFocus();
+
+      await user.click(submitButton());
+
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(await stopWatching()).not.toHaveBeenCalled();
+    });
+
+    it("falls back to console.error when reportError is unavailable", async () => {
+      vi.stubGlobal("reportError", undefined);
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      const stopWatching = watchUnhandledRejections();
+
+      try {
+        const { callbackFailure } = await failWithThrowingOnError();
+
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(consoleError).toHaveBeenCalledWith(callbackFailure);
+        expect(screen.getByRole("alert")).toHaveTextContent(submitMessage);
+        expect(submitButton()).toBeEnabled();
+        expect(await stopWatching()).not.toHaveBeenCalled();
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+  });
+
+  describe("rationale requirement", () => {
+    function rationaleBox() {
+      return screen.getByRole("textbox", { name: /rationale/i });
+    }
+
+    it("disables submit while a required rationale is empty", async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness requireRationale onSubmit={onSubmit} />);
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+
+      expect(rationaleBox()).toBeRequired();
+      expect(rationaleBox()).toHaveValue("");
+      expect(submitButton()).toBeDisabled();
+
+      fireEvent.submit(compareForm());
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("keeps submit disabled for a whitespace-only required rationale", async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness requireRationale onSubmit={onSubmit} />);
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      await user.type(rationaleBox(), "   {Enter}\t ");
+
+      expect(rationaleBox()).toHaveValue("   \n\t ");
+      expect(submitButton()).toBeDisabled();
+
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      fireEvent.submit(compareForm());
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("enables submit once a required rationale has text", async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness requireRationale onSubmit={onSubmit} />);
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      await user.type(rationaleBox(), " Cites a source. ");
+
+      expect(submitButton()).toBeEnabled();
+
+      await user.click(submitButton());
+
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ rationale: "Cites a source." })
+      );
+    });
+
+    it("enables submit with an empty optional rationale", async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} />);
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+
+      expect(rationaleBox()).not.toBeRequired();
+      expect(rationaleBox()).toHaveValue("");
+      expect(submitButton()).toBeEnabled();
+
+      await user.click(submitButton());
+
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit).toHaveBeenCalledWith({
+        responseAId: "response-7f3a",
+        responseBId: "response-91c2",
+        preference: "a",
+        rationale: undefined,
+      });
+    });
+  });
+
+  describe("disabled and submitting", () => {
+    function controls() {
+      return [
+        ...screen.getAllByRole("radio"),
+        screen.getByRole("textbox", { name: /rationale/i }),
+        submitButton(),
+      ];
+    }
+
+    it("disables every control when disabled", async () => {
+      const user = userEvent.setup();
+      const onValueChange = vi.fn();
+      const onSubmit = vi.fn();
+      render(
+        <Harness
+          disabled
+          onValueChange={onValueChange}
+          onSubmit={onSubmit}
+        />
+      );
+
+      expect(controls()).toHaveLength(6);
+      for (const control of controls()) {
+        expect(control).toBeDisabled();
+      }
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      fireEvent.submit(compareForm());
+
+      expect(onValueChange).not.toHaveBeenCalled();
+      expect(onSubmit).not.toHaveBeenCalled();
+      // Disabled is not a pending state.
+      expect(compareForm()).toHaveAttribute("aria-busy", "false");
+      expect(submitButton()).toHaveTextContent("Submit evaluation");
+    });
+
+    it("disables every control and shows the pending state when submitting", () => {
+      const onSubmit = vi.fn();
+      const { container } = render(
+        <Harness submitting onSubmit={onSubmit} />
+      );
+
+      expect(controls()).toHaveLength(6);
+      for (const control of controls()) {
+        expect(control).toBeDisabled();
+      }
+
+      fireEvent.submit(compareForm());
+
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(compareForm()).toHaveAttribute("aria-busy", "true");
+      expect(container.firstElementChild).toHaveAttribute(
+        "data-state",
+        "pending"
+      );
+      expect(submitButton()).toHaveTextContent("Submitting...");
+    });
+
+    it("re-enables the controls when external submitting clears", async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      const { rerender } = render(<Harness onSubmit={onSubmit} />);
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      await user.type(
+        screen.getByRole("textbox", { name: /rationale/i }),
+        "Clearer."
+      );
+
+      rerender(<Harness onSubmit={onSubmit} submitting />);
+
+      for (const control of controls()) {
+        expect(control).toBeDisabled();
+      }
+
+      rerender(<Harness onSubmit={onSubmit} submitting={false} />);
+
+      for (const control of controls()) {
+        expect(control).toBeEnabled();
+      }
+      expect(compareForm()).toHaveAttribute("aria-busy", "false");
+      expect(submitButton()).toHaveTextContent("Submit evaluation");
+      expect(screen.getByRole("radio", { name: "Prefer A" })).toBeChecked();
+      expect(
+        screen.getByRole("textbox", { name: /rationale/i })
+      ).toHaveValue("Clearer.");
+
+      await user.click(submitButton());
+
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ preference: "a", rationale: "Clearer." })
+      );
     });
   });
 
@@ -772,6 +1106,91 @@ describe("PairwiseCompare", () => {
         within(responseRegion("B")).queryByText("Empty response")
       ).not.toBeInTheDocument();
     });
+
+    // Pairs whose B differs from A, so the diff marks something in each.
+    const exactText: ReadonlyArray<readonly [string, string, string]> = [
+      [
+        "CRLF line endings",
+        "First line\r\nSecond line\r\n\r\nFourth line\r\n",
+        "First line\r\nChanged line\r\n\r\nFourth line\r\n",
+      ],
+      [
+        "tabs",
+        "key\tvalue\n\tindented\t\ttwice\t",
+        "key\tother value\n\tindented\t\ttwice\t",
+      ],
+      [
+        "combining marks",
+        "Cafe\u0301 au lait, nai\u0308ve re\u0301sume\u0301",
+        "Cafe\u0300 au lait, nai\u0308ve re\u0301sume\u0301s",
+      ],
+      [
+        "emoji ZWJ sequences",
+        "Team \u{1F469}\u200D\u{1F4BB} and \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466} \u{1F3F3}\uFE0F\u200D\u{1F308}",
+        "Team \u{1F469}\u200D\u{1F52C} and \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466} \u{1F3F3}\uFE0F\u200D\u{1F308}",
+      ],
+      [
+        "right-to-left text",
+        "\u05E9\u05DC\u05D5\u05DD \u05E2\u05D5\u05DC\u05DD!\u200F\n\u0645\u0631\u062D\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 (v2)",
+        "\u05E9\u05DC\u05D5\u05DD \u05DC\u05DB\u05D5\u05DC\u05DD!\u200F\n\u0645\u0631\u062D\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 (v2)",
+      ],
+      [
+        "multiline whitespace",
+        "  Leading spaces\n\n\n   indented   \n \t \nend  \n\n",
+        "  Leading spaces\n\n   indented\n \t \nend\n",
+      ],
+    ];
+
+    describe.each([false, true])("with showDiff %s", (showDiff) => {
+      it.each(exactText)("keeps %s exactly", (_, a, b) => {
+        const { container } = render(
+          <Harness
+            responseA={{ id: "text-a", content: a }}
+            responseB={{ id: "text-b", content: b }}
+            showDiff={showDiff}
+          />
+        );
+
+        if (showDiff) {
+          expect(container.querySelector("mark")).not.toBeNull();
+          expect(diffStatus()).toHaveTextContent(
+            /^\d+ passages? differs?\. Differences do not indicate correctness\.$/
+          );
+        } else {
+          expect(container.querySelector("mark")).toBeNull();
+        }
+
+        expect(visibleText(responseContent("A"))).toBe(a);
+        expect(visibleText(responseContent("B"))).toBe(b);
+
+        // The browser keeps whitespace and line breaks as written.
+        expect(responseContent("A")).toHaveClass("whitespace-pre-wrap");
+        expect(responseContent("B")).toHaveClass("whitespace-pre-wrap");
+      });
+    });
+
+    it("keeps CRLF, tabs and blank lines exactly in a line diff", () => {
+      const lines = Array.from(
+        { length: 200 },
+        (_, index) => `\t${randomWords(index, 50)}\r\n${index % 7 ? "" : "\r\n"}`
+      );
+      const a = lines.join("");
+      const b = lines.toSpliced(100, 1, "\tA replaced line.\r\n").join("");
+      expect(a.length + b.length).toBeGreaterThan(DIFF_WORD_LIMIT);
+
+      const { container } = render(
+        <Harness
+          responseA={{ id: "text-a", content: a }}
+          responseB={{ id: "text-b", content: b }}
+          showDiff
+        />
+      );
+
+      expect(diffLines).toHaveBeenCalledTimes(1);
+      expect(container.querySelectorAll("mark")).toHaveLength(2);
+      expect(visibleText(responseContent("A"))).toBe(a);
+      expect(visibleText(responseContent("B"))).toBe(b);
+    });
   });
 
   describe("differences", () => {
@@ -819,6 +1238,8 @@ describe("PairwiseCompare", () => {
         const hidden = mark.querySelector("span.sr-only");
         expect(hidden).not.toBeNull();
         expect(hidden).toHaveTextContent("(differs)");
+        // Kept out of text the reviewer selects and copies.
+        expect(hidden).toHaveClass("select-none");
       }
 
       expect(diffStatus()).toHaveTextContent(
@@ -878,13 +1299,34 @@ describe("PairwiseCompare", () => {
       const a = randomWords(1, DIFF_WORD_LIMIT / 2);
       const b = randomWords(2, DIFF_WORD_LIMIT / 2 + 1);
 
-      renderPair(a, b);
+      const { container } = renderPair(a, b);
 
-      expect(diffStatus()).toHaveTextContent(
-        /^Responses are long, so differences are shown by line\.$/
+      // Each side is one long line, so each side has one differing passage.
+      expect(container.querySelectorAll("mark")).toHaveLength(2);
+      expect(diffStatus().textContent).toBe(
+        "Responses are long, so differences are shown by line. 2 passages differ. Differences do not indicate correctness."
       );
       expect(visibleText(responseRegion("A"))).toContain(a);
       expect(visibleText(responseRegion("B"))).toContain(b);
+    });
+
+    it("uses the singular for one differing passage in line mode", () => {
+      const lines = Array.from(
+        { length: 200 },
+        (_, index) => `${randomWords(index, 60)}\n`
+      );
+      const a = lines.join("");
+      const b = `${a}One added line.\n`;
+      expect(a.length + b.length).toBeGreaterThan(DIFF_WORD_LIMIT);
+
+      const { container } = renderPair(a, b);
+
+      expect(diffLines).toHaveBeenCalledTimes(1);
+      expect(responseRegion("A").querySelector("mark")).toBeNull();
+      expect(container.querySelectorAll("mark")).toHaveLength(1);
+      expect(diffStatus().textContent).toBe(
+        "Responses are long, so differences are shown by line. 1 passage differs. Differences do not indicate correctness."
+      );
     });
 
     it("diffs by word up to the word limit and by line above it", () => {
@@ -910,17 +1352,14 @@ describe("PairwiseCompare", () => {
 
       renderPair(a, b);
 
+      const status =
+        "Responses are long, so differences are shown by line. 2 passages differ. Differences do not indicate correctness.";
+
       expect(diffLines).toHaveBeenCalledWith(a, b, {
         timeout: DIFF_TIMEOUT_MS,
       });
-      expect(diffStatus()).toHaveTextContent(
-        /^Responses are long, so differences are shown by line\.$/
-      );
-      expect(
-        screen.getAllByText(
-          "Responses are long, so differences are shown by line."
-        )
-      ).toHaveLength(1);
+      expect(diffStatus().textContent).toBe(status);
+      expect(screen.getAllByText(status)).toHaveLength(1);
       expect(visibleText(responseRegion("A"))).toContain(a);
       expect(visibleText(responseRegion("B"))).toContain(b);
     });
@@ -980,6 +1419,183 @@ describe("PairwiseCompare", () => {
         expect(responseRegion("B").textContent).toContain(b);
       }
     );
+
+    it("never shows the previous contents' differences while new contents are compared", () => {
+      const { container, rerender } = renderPair("one two", "one two three");
+      expect(container.querySelectorAll("mark")).toHaveLength(1);
+
+      // What the page shows at the moment the next diff starts.
+      let seen: unknown = null;
+      diffControl.onDiff = () => {
+        seen = {
+          status: diffStatus().textContent,
+          marks: container.querySelectorAll("mark").length,
+          describedBy: responseRegion("A").getAttribute("aria-describedby"),
+          a: visibleText(responseContent("A")),
+          b: visibleText(responseContent("B")),
+        };
+      };
+
+      // Same response ids, new contents.
+      rerender(
+        <Harness
+          responseA={{ id: "long-a", content: "red green" }}
+          responseB={{ id: "long-b", content: "red blue" }}
+          showDiff
+        />
+      );
+
+      expect(seen).toEqual({
+        status: "",
+        marks: 0,
+        describedBy: null,
+        a: "red green",
+        b: "red blue",
+      });
+      expect(diffStatus().textContent).toBe(
+        "2 passages differ. Differences do not indicate correctness."
+      );
+      expect(
+        [...container.querySelectorAll("mark")].map(visibleText)
+      ).toEqual(["green", "blue"]);
+    });
+
+    it("reuses the result for unchanged contents when differences are toggled", () => {
+      const { container, rerender } = render(<Harness showDiff />);
+      const status = diffStatus().textContent;
+      expect(status).toMatch(/passages differ/);
+
+      rerender(<Harness showDiff={false} />);
+      expect(diffStatus()).toBeEmptyDOMElement();
+      expect(container.querySelector("mark")).toBeNull();
+
+      rerender(<Harness showDiff />);
+      expect(diffStatus().textContent).toBe(status);
+      expect(container.querySelector("mark")).not.toBeNull();
+      expect(diffWordsWithSpace).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("hydration", () => {
+    /** What the reviewer sees and hears once the component has mounted. */
+    function outcome(container: HTMLElement) {
+      const query = within(container);
+      const content = (side: "A" | "B") => {
+        const element = query
+          .getByRole("region", { name: `Response ${side}` })
+          .querySelector('[data-slot="pairwise-compare-response-content"]');
+        if (!element) throw new Error(`Missing content for ${side}`);
+        return visibleText(element);
+      };
+
+      return {
+        status: query.getByRole("status").textContent,
+        describedBy: query
+          .getAllByRole("region")
+          .map((region) => region.hasAttribute("aria-describedby")),
+        marks: [...container.querySelectorAll("mark")].map(visibleText),
+        a: content("A"),
+        b: content("B"),
+      };
+    }
+
+    it.each([
+      [
+        "succeeds on the server and times out on the client",
+        false,
+        true,
+        "Comparison took too long, so differences are not shown.",
+      ],
+      [
+        "times out on the server and succeeds on the client",
+        true,
+        false,
+        "4 passages differ. Differences do not indicate correctness.",
+      ],
+    ])(
+      "hydrates without a mismatch when the diff %s",
+      async (_, serverTimeout, clientTimeout, clientStatus) => {
+        const tree = <Harness showDiff />;
+
+        diffControl.forceTimeout = serverTimeout;
+        const html = renderToString(tree);
+
+        // The server never runs the diff, so its markup cannot depend on
+        // how long the diff takes.
+        expect(diffWordsWithSpace).not.toHaveBeenCalled();
+        expect(diffLines).not.toHaveBeenCalled();
+        diffControl.forceTimeout = clientTimeout;
+        expect(renderToString(tree)).toBe(html);
+
+        const container = document.createElement("div");
+        container.innerHTML = html;
+        document.body.append(container);
+
+        // Plain text, an empty status and no description: nothing to
+        // announce before the diff has run.
+        expect(outcome(container)).toEqual({
+          status: "",
+          describedBy: [false, false],
+          marks: [],
+          a: responseA.content,
+          b: responseB.content,
+        });
+
+        const onRecoverableError = vi.fn();
+        const consoleError = vi.spyOn(console, "error");
+        let root: Root | undefined;
+        let hydrated: ReturnType<typeof outcome>;
+
+        try {
+          await act(async () => {
+            root = hydrateRoot(container, tree, { onRecoverableError });
+          });
+
+          expect(onRecoverableError).not.toHaveBeenCalled();
+          expect(consoleError).not.toHaveBeenCalled();
+          expect(diffWordsWithSpace).toHaveBeenCalledTimes(1);
+
+          hydrated = outcome(container);
+        } finally {
+          consoleError.mockRestore();
+          act(() => root?.unmount());
+          container.remove();
+        }
+
+        // After mount, the hydrated page matches a client-only render with
+        // the same diff outcome.
+        expect(hydrated.status).toBe(clientStatus);
+        expect(hydrated.describedBy).toEqual([true, true]);
+        expect(hydrated.marks.length > 0).toBe(!clientTimeout);
+
+        const { container: clientOnly } = render(tree);
+        expect(hydrated).toEqual(outcome(clientOnly));
+      }
+    );
+  });
+
+  describe("license notice", () => {
+    it("carries the complete MIT license below \"use client\"", () => {
+      const read = (path: string) =>
+        readFileSync(new URL(path, import.meta.url), "utf8");
+      const source = read("../../registry/evalcn/ui/pairwise-compare.tsx");
+      const license = read("../../LICENSE").trimEnd();
+
+      const notice = /^"use client";\n\n\/\*\*\n([\s\S]*?)\n \*\/\n/.exec(
+        source
+      )?.[1];
+      if (notice === undefined) throw new Error("Missing license notice");
+
+      const text = notice
+        .split("\n")
+        .map((line) => line.replace(/^ \*(?: |$)/, ""))
+        .join("\n");
+
+      expect(text).toContain(license);
+      expect(text).toContain(
+          'Keep this notice below "use client": the shadcn CLI drops comments above it.'
+      );
+    });
   });
 
   it("has no axe violations in the default render", async () => {
