@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import {
   PairwiseCompare,
@@ -105,6 +105,7 @@ function CaseDemo({
 }
 
 export function PairwiseCompareDemo() {
+  const selectId = useId();
   const [fixtureId, setFixtureId] = useState<string>(
     pairwiseFixtures[0].id
   );
@@ -123,14 +124,14 @@ export function PairwiseCompareDemo() {
         </p>
 
         <label
-          htmlFor="evaluation-fixture"
+          htmlFor={selectId}
           className="block text-sm font-medium"
         >
           Evaluation example
         </label>
 
         <select
-          id="evaluation-fixture"
+          id={selectId}
           value={fixtureId}
           onChange={(event) =>
             setFixtureId(event.target.value)
