@@ -51,7 +51,8 @@
     "overrides": {
       "@types/react": "19.1.2",
       "@types/react-dom": "19.1.2",
-      "next>sharp": "0.35.6"
+      "next>sharp": "0.35.6",
+      "postcss": "8.5.34"
     }
   }
 }
