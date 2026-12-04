@@ -18,7 +18,7 @@
   "dependencies": {
     "clsx": "^2.1.1",
     "diff": "^9.0.0",
-    "next": "15.5.9",
+    "next": "15.5.29",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "tailwind-merge": "^3.3.1",
@@ -39,7 +39,7 @@
     "@types/react-dom": "19.1.2",
     "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^9.32.0",
-    "eslint-config-next": "15.3.1",
+    "eslint-config-next": "15.5.29",
     "jest-axe": "^11.0.0",
     "jsdom": "^31.0.1",
     "shadcn": "^4.24.0",
@@ -51,7 +51,8 @@
   "pnpm": {
     "overrides": {
       "@types/react": "19.1.2",
-      "@types/react-dom": "19.1.2"
+      "@types/react-dom": "19.1.2",
+      "next>sharp": "0.35.6"
     }
   }
 }
