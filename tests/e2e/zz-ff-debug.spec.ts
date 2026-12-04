@@ -51,3 +51,13 @@ test("X2 after submit, summary only", async ({ page }) => { await failSubmit(pag
 test("X3 after submit, no link-in-text-block", async ({ page }) => { await failSubmit(page); await ax(page).disableRules(["link-in-text-block"]).analyze(); });
 test("X4 after submit, no skip-link", async ({ page }) => { await failSubmit(page); await ax(page).disableRules(["skip-link"]).analyze(); });
 test("X5 after submit, no color-contrast", async ({ page }) => { await failSubmit(page); await ax(page).disableRules(["color-contrast"]).analyze(); });
+
+const axePath = require.resolve("axe-core/axe.min.js");
+test("Y0 fail submit, trivial evaluate", async ({ page }) => { await failSubmit(page); await page.evaluate(() => document.body.innerHTML.length); await page.waitForTimeout(500); await page.evaluate(() => 1); });
+test("Y1 fail submit, computed style sweep", async ({ page }) => { await failSubmit(page); await page.evaluate(() => { let n = 0; for (const el of Array.from(document.querySelectorAll("*"))) { const cs = getComputedStyle(el); n += cs.color.length; getComputedStyle(el, "::before").content; el.getBoundingClientRect(); } return n; }); await page.evaluate(() => 1); });
+test("Y2 fail submit, inject axe only", async ({ page }) => { await failSubmit(page); await page.addScriptTag({ path: axePath }); await page.evaluate(() => 1); });
+test("Y3 fail submit, axe on h1 only", async ({ page }) => { await failSubmit(page); await page.addScriptTag({ path: axePath }); await page.evaluate(async () => { const w = window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<unknown> } }; await w.axe.run(document.querySelector("h1") ?? document.body, { runOnly: ["region"] }); }); });
+test("Y4 check only, then axe", async ({ page }) => { await gotoList(page); await tone(page).check(); await ax(page).analyze(); });
+test("Y5 submit only, then axe", async ({ page }) => { await gotoList(page); await page.getByRole("button", { name: "Submit all" }).click(); await expect(page.getByRole("alert")).toBeVisible(); await ax(page).analyze(); });
+test("Y6 fail submit, wait 3s, axe", async ({ page }) => { await failSubmit(page); await page.waitForTimeout(3000); await ax(page).analyze(); });
+test("Y7 fail submit, blur, axe", async ({ page }) => { await failSubmit(page); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await ax(page).analyze(); });
