@@ -1,3 +1,10 @@
+/**
+ * Pairwise Compare, from evalcn
+ * https://github.com/randallawhitlock/evalcn
+ *
+ * Copyright (c) 2026 Randall Whitlock
+ * MIT License: https://github.com/randallawhitlock/evalcn/blob/main/LICENSE
+ */
 "use client";
 
 import {
