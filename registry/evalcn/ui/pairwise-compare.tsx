@@ -56,24 +56,121 @@ export interface CompareResponse {
   label?: string;
 }
 
+/**
+ * One question asked about the pair, such as accuracy or tone. It is answered
+ * with the same four choices as the overall preference.
+ */
+export interface PairwiseCriterion {
+  /** Stable identifier, unique within the list. Returned as `criterionId`. */
+  id: string;
+  label: string;
+  description?: string;
+  /** Whether a choice is needed before the evaluation is complete. Defaults to true. */
+  required?: boolean;
+}
+
+/**
+ * Criterion choices keyed by criterion id. A missing key means no choice,
+ * the same as null.
+ */
+export type PairwiseCriteriaValues = Readonly<
+  Record<string, Preference | null>
+>;
+
+export interface PairwiseCriterionDecision {
+  criterionId: string;
+  preference: Preference | null;
+}
+
 export interface PairwiseDecision {
   responseAId: string;
   responseBId: string;
+  /** The overall preference. */
   preference: Preference;
   rationale?: string;
+  /**
+   * One entry per criterion, in criteria order, with null for an optional
+   * criterion left unanswered. Present only when criteria were given.
+   */
+  criteria?: readonly PairwiseCriterionDecision[];
 }
 
-export interface PairwiseCompareProps {
+/**
+ * Props shared by both modes. The criteria props are not here: they come
+ * from PairwiseCompareCriteriaProps, which keeps them together.
+ */
+export interface PairwiseCompareBaseProps {
+  /**
+   * Heading text, which also names the form or section. Defaults to
+   * "Compare responses". When set, it is added to the names of the
+   * response panels too, so give each comparison on a page its own title.
+   */
+  title?: string;
   prompt?: string;
 
   responseA: CompareResponse;
   responseB: CompareResponse;
 
+  /** The overall preference. */
   value: Preference | null;
   onValueChange: (value: Preference | null) => void;
 
   rationale: string;
   onRationaleChange: (value: string) => void;
+
+  blind?: boolean;
+  showDiff?: boolean;
+  requireRationale?: boolean;
+
+  layout?: "side-by-side" | "stacked" | "auto";
+
+  disabled?: boolean;
+  className?: string;
+}
+
+/** No criteria: only the overall preference is asked. */
+export interface PairwiseCompareWithoutCriteriaProps {
+  criteria?: never;
+  criteriaValues?: never;
+  onCriteriaValuesChange?: never;
+}
+
+/** Criteria, with the answers and change handler they need. */
+export interface PairwiseCompareWithCriteriaProps {
+  /**
+   * Extra questions about the pair, each rendered as its own radio group.
+   * Ids must be unique and not blank; otherwise the questions are replaced
+   * by a configuration error and the evaluation can never be complete.
+   */
+  criteria: readonly PairwiseCriterion[];
+  /** A missing key means no choice. */
+  criteriaValues: PairwiseCriteriaValues;
+  /**
+   * Called with a new object holding every key of criteriaValues plus the
+   * changed one, which is null when an optional criterion is cleared.
+   * criteriaValues is never mutated.
+   */
+  onCriteriaValuesChange: (
+    next: Record<string, Preference | null>
+  ) => void;
+}
+
+/**
+ * Either no criteria props at all, or criteria together with criteriaValues
+ * and onCriteriaValuesChange, so criteria that could never be answered do
+ * not compile.
+ */
+export type PairwiseCompareCriteriaProps =
+  | PairwiseCompareWithoutCriteriaProps
+  | PairwiseCompareWithCriteriaProps;
+
+/**
+ * Form mode, the default: the component renders its own form and submit
+ * button and calls onSubmit with the decision.
+ */
+export interface PairwiseCompareFormModeProps
+  extends PairwiseCompareBaseProps {
+  mode?: "form";
 
   onSubmit: (
     decision: PairwiseDecision
@@ -92,15 +189,227 @@ export interface PairwiseCompareProps {
    */
   onError?: (error: unknown) => void;
 
-  blind?: boolean;
-  showDiff?: boolean;
-  requireRationale?: boolean;
-
-  layout?: "side-by-side" | "stacked" | "auto";
-
-  disabled?: boolean;
+  /**
+   * Shows the pending state from outside. While it is true the controls are
+   * disabled, and a submission error stays hidden until it clears.
+   */
   submitting?: boolean;
-  className?: string;
+
+  showValidation?: never;
+}
+
+/**
+ * Embedded mode: no form and no submit button, for listing many pairs under
+ * one submit button of your own. Build each decision with
+ * getPairwiseDecision and check completeness with getPairwiseCompletion.
+ */
+export interface PairwiseCompareEmbeddedModeProps
+  extends PairwiseCompareBaseProps {
+  mode: "embedded";
+
+  /**
+   * Marks each unanswered required question as invalid, with a visible
+   * message. Set it after a submit attempt finds the pair incomplete.
+   */
+  showValidation?: boolean;
+
+  onSubmit?: never;
+  onError?: never;
+  submitting?: never;
+}
+
+/** Props of form mode, the default. */
+export type PairwiseCompareProps = PairwiseCompareFormModeProps &
+  PairwiseCompareCriteriaProps;
+
+/** Props of embedded mode. */
+export type PairwiseCompareEmbeddedProps = PairwiseCompareEmbeddedModeProps &
+  PairwiseCompareCriteriaProps;
+
+/** A part of an evaluation that still needs an answer. */
+export type PairwiseMissingField =
+  | "overall"
+  | "rationale"
+  | `criterion:${string}`;
+
+/**
+ * A problem with the criteria themselves, which no answer can fix. Each
+ * criterion's answer is stored under its id, so ids must be unique strings
+ * with at least one non-space character.
+ */
+export type PairwiseConfigError =
+  /** Two or more criteria share this id, so they would share one answer. */
+  | { type: "duplicate-criterion-id"; criterionId: string }
+  /** The criterion at this index has an empty, blank or non-string id. */
+  | { type: "invalid-criterion-id"; index: number };
+
+export interface PairwiseCompletionInput {
+  value: Preference | null;
+  rationale?: string;
+  requireRationale?: boolean;
+  criteria?: readonly PairwiseCriterion[];
+  criteriaValues?: PairwiseCriteriaValues;
+}
+
+export interface PairwiseCompletion {
+  /** True only when nothing is missing and the criteria are valid. */
+  complete: boolean;
+  /**
+   * In the order the questions appear: criteria, overall, rationale. Each
+   * criterion id appears at most once; a criterion with an invalid id is
+   * reported in errors instead.
+   */
+  missing: readonly PairwiseMissingField[];
+  /**
+   * Configuration problems, in criteria order. While any is present the
+   * evaluation is never complete and getPairwiseDecision returns null.
+   */
+  errors: readonly PairwiseConfigError[];
+}
+
+export interface PairwiseDecisionInput extends PairwiseCompletionInput {
+  responseA: Pick<CompareResponse, "id">;
+  responseB: Pick<CompareResponse, "id">;
+}
+
+const preferenceValues: readonly Preference[] = [
+  "a",
+  "b",
+  "tie",
+  "neither",
+];
+
+function isPreference(value: unknown): value is Preference {
+  return preferenceValues.some((preference) => preference === value);
+}
+
+/**
+ * The choice stored for a criterion. Only own keys count, so ids such as
+ * "constructor" never read inherited values, and anything that is not a
+ * preference reads as no choice.
+ */
+function criterionValue(
+  values: PairwiseCriteriaValues | undefined,
+  criterionId: string
+): Preference | null {
+  if (
+    !values ||
+    !Object.prototype.hasOwnProperty.call(values, criterionId)
+  ) {
+    return null;
+  }
+
+  const value = values[criterionId];
+  return isPreference(value) ? value : null;
+}
+
+function isRequired(criterion: PairwiseCriterion) {
+  return criterion.required !== false;
+}
+
+/** A string with at least one non-space character. */
+function isValidCriterionId(id: unknown): id is string {
+  return typeof id === "string" && id.trim().length > 0;
+}
+
+/** Invalid and repeated criterion ids, in criteria order. */
+function findConfigErrors(
+  criteria: readonly PairwiseCriterion[]
+): PairwiseConfigError[] {
+  const counts = new Map<string, number>();
+
+  for (const { id } of criteria) {
+    if (isValidCriterionId(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+
+  const errors: PairwiseConfigError[] = [];
+  const reported = new Set<string>();
+
+  criteria.forEach(({ id }, index) => {
+    if (!isValidCriterionId(id)) {
+      errors.push({ type: "invalid-criterion-id", index });
+    } else if ((counts.get(id) ?? 0) > 1 && !reported.has(id)) {
+      reported.add(id);
+      errors.push({ type: "duplicate-criterion-id", criterionId: id });
+    }
+  });
+
+  return errors;
+}
+
+/**
+ * Which required answers are still missing, and whether the criteria are
+ * valid. Deterministic and free of side effects, so a parent can validate a
+ * whole list of pairs with it; the component uses it to decide when
+ * submission is allowed.
+ */
+export function getPairwiseCompletion({
+  value,
+  rationale = "",
+  requireRationale = false,
+  criteria = [],
+  criteriaValues,
+}: PairwiseCompletionInput): PairwiseCompletion {
+  const errors = findConfigErrors(criteria);
+  const missing: PairwiseMissingField[] = [];
+  const listed = new Set<string>();
+
+  for (const criterion of criteria) {
+    const { id } = criterion;
+
+    if (
+      isValidCriterionId(id) &&
+      !listed.has(id) &&
+      isRequired(criterion) &&
+      criterionValue(criteriaValues, id) === null
+    ) {
+      listed.add(id);
+      missing.push(`criterion:${id}`);
+    }
+  }
+
+  // The same guard as for criteria, so a value that is not a preference,
+  // from untyped code, never counts as an answer.
+  if (!isPreference(value)) missing.push("overall");
+
+  if (requireRationale && rationale.trim().length === 0) {
+    missing.push("rationale");
+  }
+
+  return {
+    complete: missing.length === 0 && errors.length === 0,
+    missing,
+    errors,
+  };
+}
+
+/**
+ * The decision the component would submit, or null while the evaluation is
+ * incomplete or its criteria are invalid. The rationale is trimmed and left
+ * out when empty; criteria follow the given order and appear only when
+ * criteria were given.
+ */
+export function getPairwiseDecision(
+  input: PairwiseDecisionInput
+): PairwiseDecision | null {
+  const { value, rationale = "", criteria, criteriaValues } = input;
+
+  if (!isPreference(value) || !getPairwiseCompletion(input).complete) {
+    return null;
+  }
+
+  return {
+    responseAId: input.responseA.id,
+    responseBId: input.responseB.id,
+    preference: value,
+    rationale: rationale.trim() || undefined,
+    ...(criteria && {
+      criteria: criteria.map((criterion) => ({
+        criterionId: criterion.id,
+        preference: criterionValue(criteriaValues, criterion.id),
+      })),
+    }),
+  };
 }
 
 /**
@@ -260,6 +569,19 @@ function describeDiff(diff: DiffResult): string | null {
   }
 }
 
+/** One sentence per configuration error, in criteria order. */
+function describeConfigErrors(
+  errors: readonly PairwiseConfigError[]
+): string {
+  return errors
+    .map((error) =>
+      error.type === "duplicate-criterion-id"
+        ? `Criterion id "${error.criterionId}" is used more than once.`
+        : `Criterion ${error.index + 1} has no valid id.`
+    )
+    .join(" ");
+}
+
 /**
  * Calls onError without letting an exception from it escape the submit
  * handler, where it would become an unhandled rejection.
@@ -330,28 +652,47 @@ interface Submission {
   focus: Element | null;
 }
 
-export function PairwiseCompare({
-  prompt,
-  responseA,
-  responseB,
-  value,
-  onValueChange,
-  rationale,
-  onRationaleChange,
-  onSubmit,
-  onError,
-  blind = false,
-  showDiff = false,
-  requireRationale = false,
-  layout = "auto",
-  disabled = false,
-  submitting = false,
-  className,
-}: PairwiseCompareProps) {
+const validationClass = "text-sm font-medium text-destructive";
+
+export function PairwiseCompare(
+  props: PairwiseCompareProps | PairwiseCompareEmbeddedProps
+) {
+  const {
+    title,
+    prompt,
+    responseA,
+    responseB,
+    value,
+    onValueChange,
+    rationale,
+    onRationaleChange,
+    criteria,
+    criteriaValues,
+    onCriteriaValuesChange,
+    blind = false,
+    showDiff = false,
+    requireRationale = false,
+    layout = "auto",
+    disabled = false,
+    className,
+  } = props;
+
+  // Each mode reads only its own props, so values that untyped code passes
+  // to the other mode have no effect.
+  const embedded = props.mode === "embedded";
+  const onSubmit = props.mode === "embedded" ? undefined : props.onSubmit;
+  const onError = props.mode === "embedded" ? undefined : props.onError;
+  const submitting =
+    props.mode === "embedded" ? false : (props.submitting ?? false);
+  const showValidation =
+    props.mode === "embedded" ? (props.showValidation ?? false) : false;
+
   const id = useId();
   const headingId = `${id}-heading`;
   const statusId = `${id}-diff-status`;
+  const overallErrorId = `${id}-preference-error`;
   const rationaleId = `${id}-rationale`;
+  const rationaleErrorId = `${id}-rationale-error`;
 
   const submitRef = useRef<HTMLButtonElement>(null);
 
@@ -379,10 +720,52 @@ export function PairwiseCompare({
   const isSubmitting = current?.status === "pending" || submitting;
   const isDisabled = disabled || isSubmitting;
 
-  const canSubmit =
-    !isDisabled &&
-    value !== null &&
-    (!requireRationale || rationale.trim().length > 0);
+  const completion = getPairwiseCompletion({
+    value,
+    rationale,
+    requireRationale,
+    criteria,
+    criteriaValues,
+  });
+
+  const canSubmit = !isDisabled && completion.complete;
+  const hasTitle = title !== undefined && title.trim().length > 0;
+  const hasCriteria = criteria !== undefined && criteria.length > 0;
+
+  // Invalid or repeated criterion ids would make groups share one answer,
+  // so the criteria are replaced by an error and the pair cannot complete.
+  const configError =
+    completion.errors.length > 0
+      ? describeConfigErrors(completion.errors)
+      : null;
+
+  // The message last logged, so each configuration problem is logged once,
+  // not on every render or twice under Strict Mode.
+  const loggedConfigError = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
+
+    if (configError === null) {
+      loggedConfigError.current = null;
+      return;
+    }
+
+    if (loggedConfigError.current === configError) return;
+    loggedConfigError.current = configError;
+
+    console.error(
+      `PairwiseCompare: ${configError} The criteria are not shown and the evaluation cannot be completed until every criterion has a unique, non-blank id.`
+    );
+  }, [configError]);
+
+  // While the consumer still reports a pending submission, pending wins: an
+  // error from the component's own submission shows once that clears.
+  const showError = current?.status === "error" && !isSubmitting;
+
+  function isInvalid(field: PairwiseMissingField) {
+    return showValidation && completion.missing.includes(field);
+  }
 
   // The diff never runs during render. Its time limit makes the outcome
   // depend on machine speed, so computing it on the server and again while
@@ -418,12 +801,20 @@ export function PairwiseCompare({
 
   const statusText = describeDiff(diff);
 
+  // The failed submission whose focus has been dealt with.
+  const focusHandled = useRef<Submission | null>(null);
+
   // After a rejection, return focus to submit only if the submission took it
   // away: disabling the focused control drops focus to the body, or in some
   // browsers leaves it on the disabled or removed element. Focus the
   // reviewer moved anywhere else, inside the component or not, stays put.
+  // While the controls are still disabled (an external `submitting` or
+  // `disabled`), submit cannot take focus, so this waits until they are
+  // enabled again, and then acts once.
   useEffect(() => {
-    if (current?.status !== "error") return;
+    if (current?.status !== "error" || isDisabled) return;
+    if (focusHandled.current === current) return;
+    focusHandled.current = current;
 
     const button = submitRef.current;
     const previous = current.focus;
@@ -439,7 +830,7 @@ export function PairwiseCompare({
         (!previous.isConnected || previous.matches(":disabled")));
 
     if (lost) button.focus();
-  }, [current]);
+  }, [current, isDisabled]);
 
   function clearError() {
     setSubmission((latest) =>
@@ -468,12 +859,24 @@ export function PairwiseCompare({
     event.preventDefault();
 
     if (
+      !onSubmit ||
       !canSubmit ||
-      value === null ||
       submissionLock.current === generation
     ) {
       return;
     }
+
+    const decision = getPairwiseDecision({
+      responseA,
+      responseB,
+      value,
+      rationale,
+      requireRationale,
+      criteria,
+      criteriaValues,
+    });
+
+    if (!decision) return;
 
     const submitted = generation;
     submissionLock.current = submitted;
@@ -484,12 +887,7 @@ export function PairwiseCompare({
     });
 
     try {
-      await onSubmit({
-        responseAId: responseA.id,
-        responseBId: responseB.id,
-        preference: value,
-        rationale: rationale.trim() || undefined,
-      });
+      await onSubmit(decision);
       settle(submitted, null);
     } catch (error) {
       // Settle first, so an onError that throws cannot leave the form stuck.
@@ -523,6 +921,19 @@ export function PairwiseCompare({
     }
   }
 
+  /** Records a choice, or null when an optional criterion is cleared. */
+  function handleCriterionChange(
+    criterionId: string,
+    preference: Preference | null
+  ) {
+    clearError();
+    // A new object: the incoming criteriaValues is never mutated.
+    onCriteriaValuesChange?.({
+      ...criteriaValues,
+      [criterionId]: preference,
+    });
+  }
+
   function renderResponse(
     response: CompareResponse,
     side: Side
@@ -542,205 +953,405 @@ export function PairwiseCompare({
     return renderSegments(side === "a" ? diff.a : diff.b);
   }
 
+  /** The four choices of one radio group. */
+  function renderChoices(
+    name: string,
+    selectedValue: Preference | null,
+    required: boolean,
+    onSelect: (preference: Preference) => void
+  ) {
+    return (
+      <div className="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2">
+        {preferences.map((option) => {
+          const selected = selectedValue === option.value;
+
+          return (
+            <label
+              key={option.value}
+              data-slot="pairwise-compare-option"
+              data-selected={selected ? "" : undefined}
+              className={cn(
+                "flex min-h-11 cursor-pointer items-center gap-3 rounded-md py-2 text-sm",
+                "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
+                "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+                // The heavier border offsets its extra pixel in padding,
+                // so selecting does not shift the text.
+                selected
+                  ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
+                  : "border border-input px-3 hover:bg-accent/50"
+              )}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={option.value}
+                checked={selected}
+                onChange={() => onSelect(option.value)}
+                className="size-4 shrink-0 accent-primary"
+                required={required}
+              />
+
+              {option.label}
+            </label>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const groupClass =
+    "space-y-3 aria-invalid:border-l-4 aria-invalid:border-destructive aria-invalid:pl-3";
+
+  const overallInvalid = isInvalid("overall");
+  const rationaleInvalid = isInvalid("rationale");
+
+  // Plain divs, not <header> and <footer>: outside <main> or a sectioning
+  // element those become page-wide banner and contentinfo landmarks, which
+  // repeat for every instance on the page.
+  const content = (
+    <>
+      <div className="space-y-2">
+        <h2
+          id={headingId}
+          className="text-lg font-semibold [overflow-wrap:anywhere]"
+        >
+          {hasTitle ? title : "Compare responses"}
+        </h2>
+
+        <p className="text-sm text-muted-foreground">
+          {hasCriteria
+            ? "Answer each question, then choose the response that best satisfies the prompt overall."
+            : "Choose the response that best satisfies the prompt."}
+        </p>
+
+        {prompt && (
+          <div
+            data-slot="pairwise-compare-prompt"
+            className="rounded-lg border bg-muted/40 p-3"
+          >
+            <p className="mb-2 text-xs font-medium text-muted-foreground">
+              Prompt
+            </p>
+
+            <p
+              dir="auto"
+              className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]"
+            >
+              {prompt}
+            </p>
+          </div>
+        )}
+      </div>
+
+      <p
+        id={statusId}
+        role="status"
+        data-slot="pairwise-compare-diff-status"
+        className="text-xs text-muted-foreground empty:sr-only"
+      >
+        {statusText}
+      </p>
+
+      <div
+        data-slot="pairwise-compare-responses"
+        className={cn(
+          "grid grid-cols-1 gap-3",
+          layout === "auto" && "@min-[42rem]:grid-cols-2",
+          layout === "side-by-side" && "@min-[32rem]:grid-cols-2"
+        )}
+      >
+        {(
+          [
+            ["a", responseA],
+            ["b", responseB],
+          ] as const
+        ).map(([side, response]) => {
+          const sideHeadingId = `${id}-${side}-heading`;
+          const selected = value === side;
+
+          return (
+            <section
+              key={side}
+              data-slot="pairwise-compare-response"
+              data-response={side}
+              // With a title, the panel's name includes it, so panels
+              // stay distinct when several comparisons share a page.
+              aria-labelledby={
+                hasTitle ? `${sideHeadingId} ${headingId}` : sideHeadingId
+              }
+              aria-describedby={statusText ? statusId : undefined}
+              className={cn(
+                "min-w-0 rounded-lg border p-4",
+                selected && "ring-2 ring-primary"
+              )}
+            >
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                <div className="min-w-0">
+                  <h3
+                    id={sideHeadingId}
+                    className="text-sm font-semibold"
+                  >
+                    Response {side.toUpperCase()}
+                  </h3>
+
+                  {!blind && response.label && (
+                    <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                      {response.label}
+                    </p>
+                  )}
+                </div>
+
+                {selected && (
+                  <span className="text-xs font-medium">
+                    {/* With criteria, say which choice the badge follows. */}
+                    {hasCriteria ? "Preferred overall" : "Selected"}
+                  </span>
+                )}
+              </div>
+
+              <div
+                data-slot="pairwise-compare-response-content"
+                dir="auto"
+                className="max-w-[75ch] whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]"
+              >
+                {renderResponse(response, side)}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {hasCriteria && configError !== null && (
+        <div
+          role="alert"
+          data-slot="pairwise-compare-config-error"
+          className="space-y-1 rounded-lg border-2 border-destructive p-3 text-sm"
+        >
+          <p className="font-medium">
+            Configuration error: these questions cannot be shown, so this
+            comparison cannot be completed.
+          </p>
+          <p className="[overflow-wrap:anywhere]">
+            {configError} Each criterion needs a unique, non-blank id.
+          </p>
+        </div>
+      )}
+
+      {hasCriteria && configError === null && (
+        <div data-slot="pairwise-compare-criteria" className="space-y-5">
+          {criteria.map((criterion, index) => {
+            // Index-based ids: a criterion id may hold spaces or other
+            // characters that are not safe in an id reference list.
+            const groupId = `${id}-criterion-${index}`;
+            const descriptionId = `${groupId}-description`;
+            const errorId = `${groupId}-error`;
+            const required = isRequired(criterion);
+            const invalid = isInvalid(`criterion:${criterion.id}`);
+            const selected = criterionValue(criteriaValues, criterion.id);
+
+            const describedBy = [
+              criterion.description ? descriptionId : null,
+              invalid ? errorId : null,
+            ]
+              .filter((ref) => ref !== null)
+              .join(" ");
+
+            return (
+              <fieldset
+                key={criterion.id}
+                data-slot="pairwise-compare-criterion"
+                data-criterion={criterion.id}
+                disabled={isDisabled}
+                aria-invalid={invalid || undefined}
+                aria-describedby={describedBy || undefined}
+                className={groupClass}
+              >
+                <legend className="text-sm font-medium [overflow-wrap:anywhere]">
+                  {criterion.label}
+                  {!required && (
+                    <>
+                      {" "}
+                      <span className="font-normal text-muted-foreground">
+                        (optional)
+                      </span>
+                    </>
+                  )}
+                </legend>
+
+                {criterion.description && (
+                  <p
+                    id={descriptionId}
+                    className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
+                  >
+                    {criterion.description}
+                  </p>
+                )}
+
+                {invalid && (
+                  <p
+                    id={errorId}
+                    data-slot="pairwise-compare-validation"
+                    className={validationClass}
+                  >
+                    Choose a preference for {criterion.label}.
+                  </p>
+                )}
+
+                {renderChoices(groupId, selected, required, (preference) =>
+                  handleCriterionChange(criterion.id, preference)
+                )}
+
+                {/* A native radio group cannot be unchecked, so an
+                    answered optional criterion offers its own way back. */}
+                {!required && selected !== null && !isDisabled && (
+                  <button
+                    type="button"
+                    data-slot="pairwise-compare-clear"
+                    onClick={(event) => {
+                      // Read before the change: the button then unmounts.
+                      const firstChoice = event.currentTarget
+                        .closest("fieldset")
+                        ?.querySelector<HTMLInputElement>(
+                          'input[type="radio"]'
+                        );
+
+                      handleCriterionChange(criterion.id, null);
+                      // Focus would otherwise drop to the page as the
+                      // button disappears.
+                      firstChoice?.focus();
+                    }}
+                    // Not a flex container: flex would drop the space
+                    // before the hidden text from the accessible name.
+                    className={cn(
+                      "inline-block min-h-11 rounded-md px-2 py-3 text-sm leading-5 font-medium underline underline-offset-4 hover:bg-accent/50",
+                      focusRing
+                    )}
+                  >
+                    Clear answer{" "}
+                    <span className="sr-only">for {criterion.label}</span>
+                  </button>
+                )}
+              </fieldset>
+            );
+          })}
+        </div>
+      )}
+
+      <fieldset
+        data-slot="pairwise-compare-preferences"
+        disabled={isDisabled}
+        aria-invalid={overallInvalid || undefined}
+        aria-describedby={overallInvalid ? overallErrorId : undefined}
+        className={groupClass}
+      >
+        <legend className="text-sm font-medium">
+          {hasCriteria ? "Overall" : "Your preference"}
+        </legend>
+
+        {overallInvalid && (
+          <p
+            id={overallErrorId}
+            data-slot="pairwise-compare-validation"
+            className={validationClass}
+          >
+            {hasCriteria
+              ? "Choose an overall preference."
+              : "Choose a preference."}
+          </p>
+        )}
+
+        {renderChoices(`${id}-preference`, value, true, (preference) => {
+          clearError();
+          onValueChange(preference);
+        })}
+      </fieldset>
+
+      <div className="space-y-2">
+        <label
+          htmlFor={rationaleId}
+          className="block text-sm font-medium"
+        >
+          Rationale
+          {!requireRationale && (
+            <>
+              {" "}
+              <span className="font-normal text-muted-foreground">
+                (optional)
+              </span>
+            </>
+          )}
+        </label>
+
+        {rationaleInvalid && (
+          <p
+            id={rationaleErrorId}
+            data-slot="pairwise-compare-validation"
+            className={validationClass}
+          >
+            Enter a rationale.
+          </p>
+        )}
+
+        <textarea
+          id={rationaleId}
+          data-slot="pairwise-compare-rationale"
+          value={rationale}
+          required={requireRationale}
+          disabled={isDisabled}
+          aria-invalid={rationaleInvalid || undefined}
+          aria-describedby={
+            rationaleInvalid ? rationaleErrorId : undefined
+          }
+          onChange={(event) => {
+            clearError();
+            onRationaleChange(event.target.value);
+          }}
+          placeholder="Explain your evaluation..."
+          rows={3}
+          className={cn(
+            "w-full resize-y rounded-md border border-input bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-2 aria-invalid:border-destructive aria-invalid:p-[11px]",
+            focusRing
+          )}
+        />
+      </div>
+    </>
+  );
+
+  const rootClass = cn(
+    "@container rounded-xl border bg-card text-card-foreground",
+    className
+  );
+
+  const bodyClass = "space-y-5 p-4 @min-[32rem]:p-6";
+
+  if (embedded) {
+    return (
+      <section
+        data-slot="pairwise-compare"
+        aria-labelledby={headingId}
+        className={rootClass}
+      >
+        <div className={bodyClass}>{content}</div>
+      </section>
+    );
+  }
+
   return (
     <div
       data-slot="pairwise-compare"
       data-state={isSubmitting ? "pending" : undefined}
-      className={cn(
-        "@container rounded-xl border bg-card text-card-foreground",
-        className
-      )}
+      className={rootClass}
     >
       <form
         aria-labelledby={headingId}
         aria-busy={isSubmitting}
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
-        className="space-y-5 p-4 @min-[32rem]:p-6"
+        className={bodyClass}
       >
-        <header className="space-y-2">
-          <h2 id={headingId} className="text-lg font-semibold">
-            Compare responses
-          </h2>
+        {content}
 
-          <p className="text-sm text-muted-foreground">
-            Choose the response that best satisfies the prompt.
-          </p>
-
-          {prompt && (
-            <div
-              data-slot="pairwise-compare-prompt"
-              className="rounded-lg border bg-muted/40 p-3"
-            >
-              <p className="mb-2 text-xs font-medium text-muted-foreground">
-                Prompt
-              </p>
-
-              <p
-                dir="auto"
-                className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]"
-              >
-                {prompt}
-              </p>
-            </div>
-          )}
-        </header>
-
-        <p
-          id={statusId}
-          role="status"
-          data-slot="pairwise-compare-diff-status"
-          className="text-xs text-muted-foreground empty:sr-only"
-        >
-          {statusText}
-        </p>
-
-        <div
-          data-slot="pairwise-compare-responses"
-          className={cn(
-            "grid grid-cols-1 gap-3",
-            layout === "auto" && "@min-[42rem]:grid-cols-2",
-            layout === "side-by-side" && "@min-[32rem]:grid-cols-2"
-          )}
-        >
-          {(
-            [
-              ["a", responseA],
-              ["b", responseB],
-            ] as const
-          ).map(([side, response]) => {
-            const sideHeadingId = `${id}-${side}-heading`;
-            const selected = value === side;
-
-            return (
-              <section
-                key={side}
-                data-slot="pairwise-compare-response"
-                data-response={side}
-                aria-labelledby={sideHeadingId}
-                aria-describedby={statusText ? statusId : undefined}
-                className={cn(
-                  "min-w-0 rounded-lg border p-4",
-                  selected && "ring-2 ring-primary"
-                )}
-              >
-                <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                  <div className="min-w-0">
-                    <h3
-                      id={sideHeadingId}
-                      className="text-sm font-semibold"
-                    >
-                      Response {side.toUpperCase()}
-                    </h3>
-
-                    {!blind && response.label && (
-                      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                        {response.label}
-                      </p>
-                    )}
-                  </div>
-
-                  {selected && (
-                    <span className="text-xs font-medium">
-                      Selected
-                    </span>
-                  )}
-                </div>
-
-                <div
-                  data-slot="pairwise-compare-response-content"
-                  dir="auto"
-                  className="max-w-[75ch] whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]"
-                >
-                  {renderResponse(response, side)}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-
-        <fieldset
-          data-slot="pairwise-compare-preferences"
-          disabled={isDisabled}
-          className="space-y-3"
-        >
-          <legend className="text-sm font-medium">
-            Your preference
-          </legend>
-
-          <div className="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2">
-            {preferences.map((option) => {
-              const selected = value === option.value;
-
-              return (
-                <label
-                  key={option.value}
-                  data-slot="pairwise-compare-option"
-                  data-selected={selected ? "" : undefined}
-                  className={cn(
-                    "flex min-h-11 cursor-pointer items-center gap-3 rounded-md py-2 text-sm",
-                    "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
-                    "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
-                    // The heavier border offsets its extra pixel in padding,
-                    // so selecting does not shift the text.
-                    selected
-                      ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
-                      : "border px-3 hover:bg-accent/50"
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`${id}-preference`}
-                    value={option.value}
-                    checked={selected}
-                    onChange={() => {
-                      clearError();
-                      onValueChange(option.value);
-                    }}
-                    className="size-4 shrink-0 accent-primary"
-                    required
-                  />
-
-                  {option.label}
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-
-        <div className="space-y-2">
-          <label
-            htmlFor={rationaleId}
-            className="block text-sm font-medium"
-          >
-            Rationale
-            {!requireRationale && (
-              <span className="ml-1 font-normal text-muted-foreground">
-                (optional)
-              </span>
-            )}
-          </label>
-
-          <textarea
-            id={rationaleId}
-            data-slot="pairwise-compare-rationale"
-            value={rationale}
-            required={requireRationale}
-            disabled={isDisabled}
-            onChange={(event) => {
-              clearError();
-              onRationaleChange(event.target.value);
-            }}
-            placeholder="Explain your evaluation..."
-            rows={3}
-            className={cn(
-              "w-full resize-y rounded-md border bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
-              focusRing
-            )}
-          />
-        </div>
-
-        {current?.status === "error" && (
+        {showError && (
           <p
             role="alert"
             data-slot="pairwise-compare-error"
@@ -750,7 +1361,7 @@ export function PairwiseCompare({
           </p>
         )}
 
-        <footer className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
             Ctrl / Cmd + Enter to submit
           </p>
@@ -767,7 +1378,7 @@ export function PairwiseCompare({
           >
             {isSubmitting ? "Submitting..." : "Submit evaluation"}
           </button>
-        </footer>
+        </div>
       </form>
 
       {/* Outside the form: aria-busy can silence live regions inside it. */}

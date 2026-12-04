@@ -10,6 +10,10 @@ const baseURL = `http://localhost:${port}`;
 // `playwright install` cannot run. CI uses Playwright's own browser.
 const chromiumExecutablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 
+// PLAYWRIGHT_ALL_BROWSERS=1 adds Firefox and WebKit, as CI does. Without it
+// only Chromium runs, for machines that have no other browser installed.
+const allBrowsers = process.env.PLAYWRIGHT_ALL_BROWSERS === "1";
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,
@@ -31,6 +35,12 @@ export default defineConfig({
         }),
       },
     },
+    ...(allBrowsers
+      ? [
+          { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+          { name: "webkit", use: { ...devices["Desktop Safari"] } },
+        ]
+      : []),
   ],
   webServer: {
     // CI tests the production build. Locally, an already running dev server

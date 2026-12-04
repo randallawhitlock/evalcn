@@ -23,6 +23,7 @@ import {
   DIFF_WORD_LIMIT,
   PairwiseCompare,
   type CompareResponse,
+  type PairwiseCompareFormModeProps,
   type PairwiseCompareProps,
   type Preference,
 } from "../../registry/evalcn/ui/pairwise-compare";
@@ -81,8 +82,10 @@ const responseB: CompareResponse = {
 
 const submitMessage = "Could not submit. Try again.";
 
+// The form mode props without the criteria props, which this file does not
+// use: spreading a partial copy of those would not satisfy their union.
 type HarnessProps = Partial<
-  Omit<PairwiseCompareProps, "value" | "rationale">
+  Omit<PairwiseCompareFormModeProps, "value" | "rationale">
 >;
 
 /** Owns the controlled state the way a consuming application would. */
@@ -859,6 +862,105 @@ describe("PairwiseCompare", () => {
         expect.objectContaining({ preference: "a", rationale: "Clearer." })
       );
     });
+
+    it("waits for external submitting to clear before showing a rejection and restoring focus", async () => {
+      const user = userEvent.setup();
+      const failure = new Error("Network unavailable");
+      const pending = deferred();
+      const onSubmit = vi
+        .fn<PairwiseCompareProps["onSubmit"]>()
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(undefined);
+      const onError = vi.fn();
+      const { rerender } = render(
+        <Harness onSubmit={onSubmit} onError={onError} />
+      );
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      await user.click(submitButton());
+      await waitFor(() => expect(document.body).toHaveFocus());
+
+      // The consumer reports its own pending request, and keeps reporting
+      // it after the component's submission has failed.
+      rerender(<Harness onSubmit={onSubmit} onError={onError} submitting />);
+
+      await act(async () => {
+        pending.reject(failure);
+      });
+
+      // The failure is reported at once, but pending still wins on screen:
+      // no "Try again" while every control is disabled.
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(failure);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(compareForm()).toHaveAttribute("aria-busy", "true");
+      expect(submitButton()).toBeDisabled();
+      expect(submitButton()).toHaveTextContent("Submitting...");
+      expect(document.body).toHaveFocus();
+
+      rerender(
+        <Harness onSubmit={onSubmit} onError={onError} submitting={false} />
+      );
+
+      expect(screen.getByRole("alert")).toHaveTextContent(submitMessage);
+      expect(compareForm()).toHaveAttribute("aria-busy", "false");
+      expect(screen.getByRole("radio", { name: "Prefer A" })).toBeChecked();
+      expect(submitButton()).toBeEnabled();
+      expect(submitButton()).toHaveFocus();
+
+      // Toggling external submitting again does not move focus a second time.
+      submitButton().blur();
+      expect(document.body).toHaveFocus();
+      rerender(<Harness onSubmit={onSubmit} onError={onError} submitting />);
+      rerender(
+        <Harness onSubmit={onSubmit} onError={onError} submitting={false} />
+      );
+      expect(document.body).toHaveFocus();
+
+      // The retry works and clears the error.
+      await user.click(submitButton());
+
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("leaves focus the reviewer moved elsewhere while external submitting held", async () => {
+      const user = userEvent.setup();
+      const pending = deferred();
+      const { rerender } = render(
+        <>
+          <Harness onSubmit={() => pending.promise} />
+          <button type="button">Outside</button>
+        </>
+      );
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      await user.click(submitButton());
+
+      rerender(
+        <>
+          <Harness onSubmit={() => pending.promise} submitting />
+          <button type="button">Outside</button>
+        </>
+      );
+
+      await act(async () => {
+        pending.reject(new Error("Network unavailable"));
+      });
+
+      const outside = screen.getByRole("button", { name: "Outside" });
+      await user.click(outside);
+
+      rerender(
+        <>
+          <Harness onSubmit={() => pending.promise} submitting={false} />
+          <button type="button">Outside</button>
+        </>
+      );
+
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(outside).toHaveFocus();
+    });
   });
 
   describe("structure", () => {
@@ -945,6 +1047,29 @@ describe("PairwiseCompare", () => {
         (element) => element.id
       );
       expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it("draws option and rationale boundaries with the input token", async () => {
+      const user = userEvent.setup();
+      const { container } = render(<Harness />);
+
+      // --input is the shadcn token for form-control boundaries; --border,
+      // the default border color, is often too faint to meet 3:1.
+      const options = container.querySelectorAll(
+        '[data-slot="pairwise-compare-option"]'
+      );
+      expect(options).toHaveLength(4);
+      for (const option of options) {
+        expect(option).toHaveClass("border", "border-input");
+      }
+      expect(
+        screen.getByRole("textbox", { name: /rationale/i })
+      ).toHaveClass("border", "border-input");
+
+      // The selected option trades it for a heavier primary border.
+      await user.click(screen.getByRole("radio", { name: "Prefer B" }));
+      expect(options[1]).toHaveClass("border-2", "border-primary");
+      expect(options[1]).not.toHaveClass("border-input");
     });
 
     // Any viewport breakpoint: sm:, md:, max-lg:, min-[40rem]: and so on.
