@@ -22,3 +22,12 @@ test("E: full scan then keyboard", async ({ page }) => { await gotoList(page); a
 test("F: full scan then reload then check", async ({ page }) => { await gotoList(page); await scan(page); await page.reload(); await tone(page).check(); });
 test("G: check then full scan", async ({ page }) => { await gotoList(page); await tone(page).check(); await scan(page); await expect(tone(page)).toBeChecked(); });
 test("H: scan only region then check", async ({ page }) => { await gotoList(page); await scan(page, ["region","landmark-unique","color-contrast-enhanced"]); await tone(page).check(); });
+test("S: single-pair page full scan x2", async ({ page }) => {
+  page.on("crash", () => console.log(`CRASH in ${test.info().title}`));
+  await page.goto("/examples/pairwise-compare?diff=1");
+  await expect(page.getByTestId("example-container")).toHaveAttribute("data-hydrated", "true");
+  await new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
+  await new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
+});
+test("L: list page full scan x2", async ({ page }) => { await gotoList(page); await scan(page); await scan(page); });
+test("N: list page scan, no diff marks rules only", async ({ page }) => { await gotoList(page); await scan(page, ["color-contrast"]); await scan(page, ["color-contrast"]); });

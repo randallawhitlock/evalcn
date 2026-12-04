@@ -80,7 +80,9 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       # With CI set, playwright.config.ts builds the site and serves the
       # production build.
-      - run: pnpm exec playwright test tests/e2e/zz-ff-debug.spec.ts --project=firefox --retries=0 --reporter=list
+      - env:
+          DEBUG: pw:browser
+        run: pnpm exec playwright test tests/e2e/zz-ff-debug.spec.ts -g "S:|L:|N:" --project=firefox --retries=0 --reporter=list --workers=1 --repeat-each=4
 
       - uses: actions/upload-artifact@v7
         if: failure()
