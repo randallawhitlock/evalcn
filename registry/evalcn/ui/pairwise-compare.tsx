@@ -4,15 +4,36 @@
  * Pairwise Compare, from evalcn
  * https://github.com/randallawhitlock/evalcn
  *
+ * MIT License
+ *
  * Copyright (c) 2026 Randall Whitlock
- * MIT License: https://github.com/randallawhitlock/evalcn/blob/main/LICENSE
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
  *
  * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
 
 import {
+  Fragment,
+  useEffect,
   useId,
-  useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -24,6 +45,8 @@ import {
   diffWordsWithSpace,
   type Change,
 } from "diff";
+
+import { cn } from "@/lib/utils";
 
 export type Preference = "a" | "b" | "tie" | "neither";
 
@@ -56,6 +79,19 @@ export interface PairwiseCompareProps {
     decision: PairwiseDecision
   ) => void | Promise<void>;
 
+  /**
+   * Called with the rejection when onSubmit throws or rejects, including a
+   * rejection that arrives after the pair has changed.
+   *
+   * The component settles its own submit state (leaves pending and shows its
+   * error) before calling onError, so onError cannot block recovery. If
+   * onError throws, the exception is caught and reported with
+   * `globalThis.reportError`, or `console.error` where that is unavailable.
+   * It is not rethrown, never becomes an unhandled rejection and does not
+   * change the component's state.
+   */
+  onError?: (error: unknown) => void;
+
   blind?: boolean;
   showDiff?: boolean;
   requireRationale?: boolean;
@@ -82,15 +118,90 @@ export const DIFF_LINE_LIMIT = 200_000;
 /**
  * Time budget for one diff computation. A diff that runs longer is abandoned
  * and the responses render without differences.
+ *
+ * The diff runs in the browser after the component mounts, never on the
+ * server or during render, so this budget cannot make server and client
+ * markup disagree.
  */
 export const DIFF_TIMEOUT_MS = 50;
 
+type Side = "a" | "b";
+
+/** A stretch of one response that either differs from the other or not. */
+interface Segment {
+  text: string;
+  differs: boolean;
+}
+
 type DiffResult =
   | { status: "disabled" }
-  | { status: "words"; changes: readonly Change[] }
-  | { status: "lines"; changes: readonly Change[] }
+  // Not computed yet for the current contents: plain text, empty status.
+  | { status: "pending" }
+  | {
+      status: "words" | "lines";
+      a: readonly Segment[];
+      b: readonly Segment[];
+      passages: number;
+    }
   | { status: "too-large" }
   | { status: "timeout" };
+
+/** A diff result and the exact contents it was computed from. */
+interface ComputedDiff {
+  a: string;
+  b: string;
+  result: DiffResult;
+}
+
+function isBlank(text: string) {
+  return text.trim().length === 0;
+}
+
+/**
+ * One side's text as alternating runs. Differing runs separated only by
+ * whitespace merge into one passage.
+ */
+function toSegments(
+  changes: readonly Change[],
+  side: Side
+): Segment[] {
+  const joined: Segment[] = [];
+
+  for (const change of changes) {
+    if (side === "a" ? change.added : change.removed) continue;
+
+    const differs = side === "a" ? change.removed : change.added;
+    const last = joined[joined.length - 1];
+
+    if (last && last.differs === differs) {
+      joined[joined.length - 1] = {
+        text: last.text + change.value,
+        differs,
+      };
+    } else {
+      joined.push({ text: change.value, differs });
+    }
+  }
+
+  const runs: Segment[] = [];
+
+  joined.forEach((segment, index) => {
+    const last = runs[runs.length - 1];
+    const bridges =
+      isBlank(segment.text) && joined[index + 1]?.differs === true;
+
+    if (last?.differs && (segment.differs || bridges)) {
+      runs[runs.length - 1] = {
+        text: last.text + segment.text,
+        differs: true,
+      };
+    } else {
+      runs.push(segment);
+    }
+  });
+
+  return runs;
+}
 
 function computeDiff(a: string, b: string): DiffResult {
   const combinedLength = a.length + b.length;
@@ -99,31 +210,104 @@ function computeDiff(a: string, b: string): DiffResult {
     return { status: "too-large" };
   }
 
+  const status =
+    combinedLength <= DIFF_WORD_LIMIT ? "words" : "lines";
+
   // With a timeout, jsdiff returns undefined when it gives up.
-  if (combinedLength <= DIFF_WORD_LIMIT) {
-    const changes = diffWordsWithSpace(a, b, {
-      timeout: DIFF_TIMEOUT_MS,
-    });
+  const changes =
+    status === "words"
+      ? diffWordsWithSpace(a, b, { timeout: DIFF_TIMEOUT_MS })
+      : diffLines(a, b, { timeout: DIFF_TIMEOUT_MS });
 
-    return changes
-      ? { status: "words", changes }
-      : { status: "timeout" };
-  }
+  if (!changes) return { status: "timeout" };
 
-  const changes = diffLines(a, b, { timeout: DIFF_TIMEOUT_MS });
+  // A blank side renders as "Empty response", so it shows no passages.
+  const segmentsA = isBlank(a) ? [] : toSegments(changes, "a");
+  const segmentsB = isBlank(b) ? [] : toSegments(changes, "b");
 
-  return changes
-    ? { status: "lines", changes }
-    : { status: "timeout" };
+  const passages = [...segmentsA, ...segmentsB].filter(
+    (segment) => segment.differs
+  ).length;
+
+  return { status, a: segmentsA, b: segmentsB, passages };
 }
 
-const diffNotices: Readonly<
-  Record<"lines" | "too-large" | "timeout", string>
-> = {
-  lines: "Responses are long, so differences are shown by line.",
-  "too-large": "Responses are too long to compare.",
-  timeout: "Comparison took too long, so differences are not shown.",
-};
+function describeDiff(diff: DiffResult): string | null {
+  switch (diff.status) {
+    case "disabled":
+    case "pending":
+      return null;
+    case "too-large":
+      return "Responses are too long to compare.";
+    case "timeout":
+      return "Comparison took too long, so differences are not shown.";
+    case "words":
+    case "lines": {
+      if (diff.passages === 0) return "No differences.";
+
+      const mode =
+        diff.status === "lines"
+          ? "Responses are long, so differences are shown by line. "
+          : "";
+
+      const count =
+        diff.passages === 1
+          ? "1 passage differs."
+          : `${diff.passages} passages differ.`;
+
+      return `${mode}${count} Differences do not indicate correctness.`;
+    }
+  }
+}
+
+/**
+ * Calls onError without letting an exception from it escape the submit
+ * handler, where it would become an unhandled rejection.
+ */
+function notifyError(
+  onError: ((error: unknown) => void) | undefined,
+  error: unknown
+) {
+  if (!onError) return;
+
+  try {
+    onError(error);
+  } catch (callbackError) {
+    if (typeof globalThis.reportError === "function") {
+      globalThis.reportError(callbackError);
+    } else {
+      console.error(callbackError);
+    }
+  }
+}
+
+function renderSegments(segments: readonly Segment[]) {
+  return segments.map((segment, index) => {
+    if (!segment.differs) return segment.text;
+
+    // Highlight the words, not the whitespace around them, unless the
+    // whitespace itself is what differs.
+    const { text } = segment;
+    const start = text.length - text.trimStart().length;
+    const end = text.trimEnd().length;
+    const whitespaceOnly = start >= end;
+
+    return (
+      <Fragment key={index}>
+        {!whitespaceOnly && text.slice(0, start)}
+        <mark
+          data-slot="pairwise-compare-mark"
+          className="rounded-sm bg-accent text-accent-foreground underline decoration-dotted underline-offset-4"
+        >
+          {whitespaceOnly ? text : text.slice(start, end)}
+          {/* Unselectable, so copying a response copies only its text. */}
+          <span className="sr-only select-none"> (differs)</span>
+        </mark>
+        {!whitespaceOnly && text.slice(end)}
+      </Fragment>
+    );
+  });
+}
 
 const preferences: ReadonlyArray<{
   value: Preference;
@@ -135,6 +319,17 @@ const preferences: ReadonlyArray<{
   { value: "neither", label: "Neither is acceptable" },
 ];
 
+const focusRing =
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+
+/** Submit state, tagged with the pair it belongs to. */
+interface Submission {
+  generation: number;
+  status: "pending" | "error";
+  /** The element that had focus when the submission started. */
+  focus: Element | null;
+}
+
 export function PairwiseCompare({
   prompt,
   responseA,
@@ -144,22 +339,44 @@ export function PairwiseCompare({
   rationale,
   onRationaleChange,
   onSubmit,
+  onError,
   blind = false,
   showDiff = false,
   requireRationale = false,
   layout = "auto",
   disabled = false,
   submitting = false,
-  className = "",
+  className,
 }: PairwiseCompareProps) {
   const id = useId();
+  const headingId = `${id}-heading`;
+  const statusId = `${id}-diff-status`;
+  const rationaleId = `${id}-rationale`;
 
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
 
-  const submissionLock = useRef(false);
+  // Each new pair of response ids starts a new generation, so pending and
+  // error state from an earlier pair never shows on the current one.
+  const pairKey = JSON.stringify([responseA.id, responseB.id]);
+  const [pair, setPair] = useState({ key: pairKey, generation: 0 });
 
-  const isSubmitting = pending || submitting;
+  if (pair.key !== pairKey) {
+    setPair({ key: pairKey, generation: pair.generation + 1 });
+  }
+
+  const generation = pair.generation;
+
+  const [submission, setSubmission] =
+    useState<Submission | null>(null);
+
+  const current =
+    submission?.generation === generation ? submission : null;
+
+  // The generation whose submission is in flight, if any. A ref, so a second
+  // submit in the same tick is refused before React re-renders.
+  const submissionLock = useRef<number | null>(null);
+
+  const isSubmitting = current?.status === "pending" || submitting;
   const isDisabled = disabled || isSubmitting;
 
   const canSubmit =
@@ -167,26 +384,83 @@ export function PairwiseCompare({
     value !== null &&
     (!requireRationale || rationale.trim().length > 0);
 
-  const diff = useMemo<DiffResult>(() => {
-    if (!showDiff) return { status: "disabled" };
+  // The diff never runs during render. Its time limit makes the outcome
+  // depend on machine speed, so computing it on the server and again while
+  // hydrating could produce different markup. Server markup and the first
+  // client render both show plain text and an empty status; the diff runs
+  // after mount and its result applies only to the contents it came from.
+  const contentA = responseA.content;
+  const contentB = responseB.content;
 
-    return computeDiff(responseA.content, responseB.content);
-  }, [showDiff, responseA.content, responseB.content]);
+  const [computed, setComputed] = useState<ComputedDiff | null>(null);
 
-  const showsDifferences =
-    diff.status === "words" || diff.status === "lines";
+  const isCurrent =
+    computed?.a === contentA && computed.b === contentB;
 
-  const diffNotice =
-    diff.status === "disabled" || diff.status === "words"
-      ? null
-      : diffNotices[diff.status];
+  const diff: DiffResult = !showDiff
+    ? { status: "disabled" }
+    : isCurrent
+      ? computed.result
+      : { status: "pending" };
 
-  const gridClass =
-    layout === "stacked"
-      ? "grid-cols-1"
-      : layout === "side-by-side"
-        ? "grid-cols-2"
-        : "grid-cols-1 md:grid-cols-2";
+  // A layout effect, so a new result replaces the plain text before the
+  // browser paints: no flash of unhighlighted text and no empty status
+  // between one pair and the next.
+  useLayoutEffect(() => {
+    if (!showDiff || isCurrent) return;
+
+    setComputed({
+      a: contentA,
+      b: contentB,
+      result: computeDiff(contentA, contentB),
+    });
+  }, [showDiff, isCurrent, contentA, contentB]);
+
+  const statusText = describeDiff(diff);
+
+  // After a rejection, return focus to submit only if the submission took it
+  // away: disabling the focused control drops focus to the body, or in some
+  // browsers leaves it on the disabled or removed element. Focus the
+  // reviewer moved anywhere else, inside the component or not, stays put.
+  useEffect(() => {
+    if (current?.status !== "error") return;
+
+    const button = submitRef.current;
+    const previous = current.focus;
+    if (!button || !previous) return;
+
+    const { body, activeElement: active } = button.ownerDocument;
+    if (previous === body) return;
+
+    const lost =
+      active === null ||
+      active === body ||
+      (active === previous &&
+        (!previous.isConnected || previous.matches(":disabled")));
+
+    if (lost) button.focus();
+  }, [current]);
+
+  function clearError() {
+    setSubmission((latest) =>
+      latest?.status === "error" ? null : latest
+    );
+  }
+
+  function settle(submitted: number, next: "error" | null) {
+    if (submissionLock.current === submitted) {
+      submissionLock.current = null;
+    }
+
+    setSubmission((latest) =>
+      latest?.generation === submitted &&
+      latest.status === "pending"
+        ? next
+          ? { ...latest, status: next }
+          : null
+        : latest
+    );
+  }
 
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>
@@ -196,14 +470,18 @@ export function PairwiseCompare({
     if (
       !canSubmit ||
       value === null ||
-      submissionLock.current
+      submissionLock.current === generation
     ) {
       return;
     }
 
-    submissionLock.current = true;
-    setPending(true);
-    setError(null);
+    const submitted = generation;
+    submissionLock.current = submitted;
+    setSubmission({
+      generation: submitted,
+      status: "pending",
+      focus: event.currentTarget.ownerDocument.activeElement,
+    });
 
     try {
       await onSubmit({
@@ -212,13 +490,11 @@ export function PairwiseCompare({
         preference: value,
         rationale: rationale.trim() || undefined,
       });
-    } catch {
-      setError(
-        "Unable to submit your evaluation. Please try again."
-      );
-    } finally {
-      submissionLock.current = false;
-      setPending(false);
+      settle(submitted, null);
+    } catch (error) {
+      // Settle first, so an onError that throws cannot leave the form stuck.
+      settle(submitted, "error");
+      notifyError(onError, error);
     }
   }
 
@@ -227,6 +503,8 @@ export function PairwiseCompare({
   ) {
     if (
       event.nativeEvent.isComposing ||
+      // Safari reports the keydown that ends IME composition as 229.
+      event.keyCode === 229 ||
       event.repeat ||
       event.defaultPrevented
     ) {
@@ -247,9 +525,9 @@ export function PairwiseCompare({
 
   function renderResponse(
     response: CompareResponse,
-    side: "a" | "b"
+    side: Side
   ) {
-    if (response.content.trim().length === 0) {
+    if (isBlank(response.content)) {
       return (
         <span className="italic text-muted-foreground">
           Empty response
@@ -261,175 +539,179 @@ export function PairwiseCompare({
       return response.content;
     }
 
-    return diff.changes.map((change, index) => {
-      if (side === "a" && change.added) return null;
-      if (side === "b" && change.removed) return null;
-
-      const isDifferent =
-        (side === "a" && change.removed) ||
-        (side === "b" && change.added);
-
-      if (isDifferent) {
-        return (
-          <mark
-            key={index}
-            className="rounded-sm bg-muted text-foreground underline decoration-dotted underline-offset-4"
-          >
-            {change.value}
-          </mark>
-        );
-      }
-
-      return (
-        <span key={index}>
-          {change.value}
-        </span>
-      );
-    });
+    return renderSegments(side === "a" ? diff.a : diff.b);
   }
 
   return (
-    <form
-      aria-labelledby={`${id}-heading`}
-      aria-busy={isSubmitting}
-      onSubmit={handleSubmit}
-      onKeyDown={handleKeyDown}
-      className={`space-y-5 rounded-xl border bg-card p-4 text-card-foreground sm:p-6 ${className}`}
+    <div
+      data-slot="pairwise-compare"
+      data-state={isSubmitting ? "pending" : undefined}
+      className={cn(
+        "@container rounded-xl border bg-card text-card-foreground",
+        className
+      )}
     >
-      <header className="space-y-2">
-        <h2
-          id={`${id}-heading`}
-          className="text-lg font-semibold"
-        >
-          Compare responses
-        </h2>
+      <form
+        aria-labelledby={headingId}
+        aria-busy={isSubmitting}
+        onSubmit={handleSubmit}
+        onKeyDown={handleKeyDown}
+        className="space-y-5 p-4 @min-[32rem]:p-6"
+      >
+        <header className="space-y-2">
+          <h2 id={headingId} className="text-lg font-semibold">
+            Compare responses
+          </h2>
 
-        <p className="text-sm text-muted-foreground">
-          Choose the response that best satisfies the prompt.
+          <p className="text-sm text-muted-foreground">
+            Choose the response that best satisfies the prompt.
+          </p>
+
+          {prompt && (
+            <div
+              data-slot="pairwise-compare-prompt"
+              className="rounded-lg border bg-muted/40 p-3"
+            >
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                Prompt
+              </p>
+
+              <p
+                dir="auto"
+                className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]"
+              >
+                {prompt}
+              </p>
+            </div>
+          )}
+        </header>
+
+        <p
+          id={statusId}
+          role="status"
+          data-slot="pairwise-compare-diff-status"
+          className="text-xs text-muted-foreground empty:sr-only"
+        >
+          {statusText}
         </p>
 
-        {prompt && (
-          <div className="rounded-lg border bg-muted/40 p-3">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">
-              Prompt
-            </p>
-
-            <p className="whitespace-pre-wrap break-words text-sm">
-              {prompt}
-            </p>
-          </div>
-        )}
-      </header>
-
-      {(showsDifferences || diffNotice) && (
-        <div className="space-y-1 text-xs text-muted-foreground">
-          {diffNotice && <p>{diffNotice}</p>}
-
-          {showsDifferences && (
-            <p>
-              Highlighted and dotted-underlined text differs between
-              responses. Differences do not indicate correctness.
-            </p>
+        <div
+          data-slot="pairwise-compare-responses"
+          className={cn(
+            "grid grid-cols-1 gap-3",
+            layout === "auto" && "@min-[42rem]:grid-cols-2",
+            layout === "side-by-side" && "@min-[32rem]:grid-cols-2"
           )}
-        </div>
-      )}
+        >
+          {(
+            [
+              ["a", responseA],
+              ["b", responseB],
+            ] as const
+          ).map(([side, response]) => {
+            const sideHeadingId = `${id}-${side}-heading`;
+            const selected = value === side;
 
-      <div className={`grid gap-3 ${gridClass}`}>
-        {(
-          [
-            ["a", responseA],
-            ["b", responseB],
-          ] as const
-        ).map(([side, response]) => {
-          const sideLabel = `Response ${side.toUpperCase()}`;
-          const selected = value === side;
+            return (
+              <section
+                key={side}
+                data-slot="pairwise-compare-response"
+                data-response={side}
+                aria-labelledby={sideHeadingId}
+                aria-describedby={statusText ? statusId : undefined}
+                className={cn(
+                  "min-w-0 rounded-lg border p-4",
+                  selected && "ring-2 ring-primary"
+                )}
+              >
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-0">
+                    <h3
+                      id={sideHeadingId}
+                      className="text-sm font-semibold"
+                    >
+                      Response {side.toUpperCase()}
+                    </h3>
 
-          return (
-            <section
-              key={side}
-              aria-labelledby={`${id}-${side}-heading`}
-              className={[
-                "min-w-0 rounded-lg border p-4",
-                selected
-                  ? "ring-2 ring-primary"
-                  : "",
-              ].join(" ")}
-            >
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h3
-                  id={`${id}-${side}-heading`}
-                  className="text-sm font-semibold"
-                >
-                  {sideLabel}
+                    {!blind && response.label && (
+                      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                        {response.label}
+                      </p>
+                    )}
+                  </div>
 
-                  {!blind && response.label && (
-                    <span className="ml-2 font-normal text-muted-foreground">
-                      — {response.label}
+                  {selected && (
+                    <span className="text-xs font-medium">
+                      Selected
                     </span>
                   )}
-                </h3>
+                </div>
 
-                {selected && (
-                  <span className="text-xs font-medium">
-                    Selected
-                  </span>
-                )}
-              </div>
-
-              <div className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed">
-                {renderResponse(response, side)}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-
-      <fieldset
-        disabled={isDisabled}
-        className="space-y-3"
-      >
-        <legend className="text-sm font-medium">
-          Your preference
-        </legend>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {preferences.map((option) => (
-            <label
-              key={option.value}
-              className={[
-                "flex min-h-11 cursor-pointer items-center gap-3",
-                "rounded-md border px-3 py-2 text-sm",
-                "has-[:focus-visible]:ring-2",
-                "has-[:focus-visible]:ring-ring",
-                "has-[:disabled]:cursor-not-allowed",
-                "has-[:disabled]:opacity-50",
-                value === option.value
-                  ? "border-primary bg-accent"
-                  : "hover:bg-accent/50",
-              ].join(" ")}
-            >
-              <input
-                type="radio"
-                name={`${id}-preference`}
-                value={option.value}
-                checked={value === option.value}
-                onChange={() => {
-                  setError(null);
-                  onValueChange(option.value);
-                }}
-                className="size-4 shrink-0 accent-primary"
-                required
-              />
-
-              {option.label}
-            </label>
-          ))}
+                <div
+                  data-slot="pairwise-compare-response-content"
+                  dir="auto"
+                  className="max-w-[75ch] whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]"
+                >
+                  {renderResponse(response, side)}
+                </div>
+              </section>
+            );
+          })}
         </div>
+
+        <fieldset
+          data-slot="pairwise-compare-preferences"
+          disabled={isDisabled}
+          className="space-y-3"
+        >
+          <legend className="text-sm font-medium">
+            Your preference
+          </legend>
+
+          <div className="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2">
+            {preferences.map((option) => {
+              const selected = value === option.value;
+
+              return (
+                <label
+                  key={option.value}
+                  data-slot="pairwise-compare-option"
+                  data-selected={selected ? "" : undefined}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center gap-3 rounded-md py-2 text-sm",
+                    "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
+                    "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+                    // The heavier border offsets its extra pixel in padding,
+                    // so selecting does not shift the text.
+                    selected
+                      ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
+                      : "border px-3 hover:bg-accent/50"
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={`${id}-preference`}
+                    value={option.value}
+                    checked={selected}
+                    onChange={() => {
+                      clearError();
+                      onValueChange(option.value);
+                    }}
+                    className="size-4 shrink-0 accent-primary"
+                    required
+                  />
+
+                  {option.label}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
         <div className="space-y-2">
           <label
-            htmlFor={`${id}-rationale`}
-            className="text-sm font-medium"
+            htmlFor={rationaleId}
+            className="block text-sm font-medium"
           >
             Rationale
             {!requireRationale && (
@@ -440,43 +722,58 @@ export function PairwiseCompare({
           </label>
 
           <textarea
-            id={`${id}-rationale`}
+            id={rationaleId}
+            data-slot="pairwise-compare-rationale"
             value={rationale}
             required={requireRationale}
+            disabled={isDisabled}
             onChange={(event) => {
-              setError(null);
+              clearError();
               onRationaleChange(event.target.value);
             }}
             placeholder="Explain your evaluation..."
             rows={3}
-            className="w-full resize-y rounded-md border bg-background p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "w-full resize-y rounded-md border bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+              focusRing
+            )}
           />
         </div>
-      </fieldset>
 
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+        {current?.status === "error" && (
+          <p
+            role="alert"
+            data-slot="pairwise-compare-error"
+            className="text-sm text-destructive"
+          >
+            Could not submit. Try again.
+          </p>
+        )}
 
-      <footer className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">
-          Ctrl / Cmd + Enter to submit
-        </p>
+        <footer className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground">
+            Ctrl / Cmd + Enter to submit
+          </p>
 
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isSubmitting ? "Submitting..." : "Submit evaluation"}
-        </button>
-      </footer>
+          <button
+            ref={submitRef}
+            type="submit"
+            data-slot="pairwise-compare-submit"
+            disabled={!canSubmit}
+            className={cn(
+              "min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50",
+              focusRing
+            )}
+          >
+            {isSubmitting ? "Submitting..." : "Submit evaluation"}
+          </button>
+        </footer>
+      </form>
 
-      <div role="status" className="sr-only">
-        {isSubmitting ? "Submitting evaluation." : ""}
-      </div>
-    </form>
+      {/* Outside the form: aria-busy can silence live regions inside it. */}
+      <p aria-live="polite" className="sr-only">
+        {isSubmitting ? "Submitting evaluation." : null}
+      </p>
+    </div>
   );
 }

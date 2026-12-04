@@ -9,6 +9,7 @@
       "title": "Pairwise Compare",
       "description": "Accessible comparison of two AI responses with preference voting, neutral differences, rationale and keyboard submission.",
       "dependencies": ["diff"],
+      "registryDependencies": ["utils"],
       "files": [
         {
           "path": "registry/evalcn/ui/pairwise-compare.tsx",
