@@ -322,9 +322,24 @@ function packageName(spec) {
   return at === -1 ? spec : spec.slice(0, at);
 }
 
-// The consumer path of a "@/..." alias, relative to the app directory.
-function aliasPath(alias) {
-  return alias.startsWith("@/") ? srcRoot + alias.slice(2) : null;
+// Module specifiers of import, export ... from and import() in a source file.
+function specifiers(source) {
+  return [...source.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map(
+    (match) => match[1]
+  );
+}
+
+// The npm packages a source file imports: "diff", "@scope/name/sub" -> "@scope/name".
+function packageImports(source) {
+  return specifiers(source)
+    .filter((s) => !s.startsWith(".") && !s.startsWith("@/") && !s.startsWith("node:"))
+    .map((s) => s.split("/").slice(0, s.startsWith("@") ? 2 : 1).join("/"));
+}
+
+function checkPackageImports(file, source) {
+  for (const name of new Set(packageImports(source))) {
+    check(name in installed, `${file}: imported package ${name} is installed`);
+  }
 }
 
 const prefix = "@components/evalcn/";
@@ -351,14 +366,13 @@ for (const item of registry.items) {
     const source = fs.readFileSync(absolute, "utf8");
     check(source.includes("MIT License"), `${relative} keeps the MIT License header`);
     check(!source.includes("registry/evalcn"), `${relative} does not import registry paths`);
-
-    const specifiers = [...source.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
-    for (const specifier of specifiers.filter((s) => /(^|\/)utils$/.test(s))) {
+    for (const specifier of specifiers(source).filter((s) => /(^|\/)utils$/.test(s))) {
       check(
         specifier === utilsAlias,
         `${relative} imports utils from the consumer alias ${utilsAlias} (found ${specifier})`
       );
     }
+    checkPackageImports(relative, source);
   }
 
   for (const dependency of item.dependencies ?? []) {
@@ -367,18 +381,22 @@ for (const item of registry.items) {
   }
 
   if ((item.registryDependencies ?? []).includes("utils")) {
-    const utilsPath = aliasPath(utilsAlias);
-    const utilsFile = utilsPath && path.join(appDir, `${utilsPath}.ts`);
+    const utilsRelative = utilsAlias.startsWith("@/")
+      ? `${srcRoot}${utilsAlias.slice(2)}.ts`
+      : null;
+    const utilsFile = utilsRelative && path.join(appDir, utilsRelative);
     const ok = Boolean(utilsFile && fs.existsSync(utilsFile));
-    check(ok, `${item.name}: registry dependency "utils" installed at ${utilsPath}.ts`);
+    check(ok, `${item.name}: registry dependency "utils" is at ${utilsRelative ?? utilsAlias}`);
     if (ok) {
+      const source = fs.readFileSync(utilsFile, "utf8");
+      console.log(source.trim().replace(/^/gm, "       | "));
+      // shadcn styles ship different utils files: a clsx + tailwind-merge
+      // wrapper, or a re-export from the "cn" package.
       check(
-        /export function cn\b/.test(fs.readFileSync(utilsFile, "utf8")),
-        `${utilsPath}.ts exports cn`
+        /export\s+(?:function\s+cn\b|(?:const|let)\s+cn\b|\{[^}]*\bcn\b[^}]*\})/.test(source),
+        `${utilsRelative} exports cn`
       );
-    }
-    for (const name of ["clsx", "tailwind-merge"]) {
-      check(name in installed, `${item.name}: ${name} (from "utils") is installed`);
+      checkPackageImports(utilsRelative, source);
     }
   }
 }
