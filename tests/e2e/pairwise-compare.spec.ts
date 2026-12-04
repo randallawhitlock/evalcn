@@ -699,9 +699,23 @@ test.describe("Pairwise Compare list in embedded mode", () => {
     }) => {
       await gotoList(page, { theme });
 
-      // All axe rules, including color-contrast, scoped to the harness.
-      const scan = () =>
-        new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
+      // Every axe rule, scoped to the harness, in two passes: color-contrast
+      // alone, then every other rule. A single pass with all rules crashed
+      // Firefox 159's content process (signal 11) on this page in 3 of 4 CI
+      // runs, while each pass on its own ran cleanly 8 of 8 times. Coverage
+      // is the same in every browser.
+      const scan = async () => {
+        const harness = '[data-testid="example"]';
+        const contrast = await new AxeBuilder({ page })
+          .include(harness)
+          .withRules(["color-contrast"])
+          .analyze();
+        const rest = await new AxeBuilder({ page })
+          .include(harness)
+          .disableRules(["color-contrast"])
+          .analyze();
+        return { violations: [...contrast.violations, ...rest.violations] };
+      };
 
       expect((await scan()).violations, "before submitting").toEqual([]);
 
