@@ -17,6 +17,27 @@ function comparison(index: number) {
   return comparisons()[index];
 }
 
+/** The summary shown after a failed Submit all, named by its count. */
+function summary() {
+  return screen.getByRole("group", { name: /still needs? answers\.$/ });
+}
+
+function querySummary() {
+  return screen.queryByRole("group", { name: /still needs? answers\.$/ });
+}
+
+/** Answers every required question and the overall preference of a pair. */
+async function completePair(
+  user: ReturnType<typeof userEvent.setup>,
+  index: number
+) {
+  for (const criterion of criteriaPairFixtures[index].criteria) {
+    if (criterion.required === false) continue;
+    await user.click(choose(comparison(index), criterion.label, "Prefer A"));
+  }
+  await user.click(choose(comparison(index), "Overall", "Prefer A"));
+}
+
 function choose(scope: HTMLElement, groupName: string, radioName: string) {
   return within(within(scope).getByRole("group", { name: groupName })).getByRole(
     "radio",
@@ -58,10 +79,11 @@ describe("PairwiseCompareDemo", () => {
     await user.click(choose(comparison(0), "Accuracy", "Prefer A"));
     await user.click(screen.getByRole("button", { name: "Submit all" }));
 
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("3 comparisons still need answers.");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "3 comparisons still need answers."
+    );
     expect(
-      within(alert)
+      within(summary())
         .getAllByRole("listitem")
         .map((item) => item.textContent)
     ).toEqual([
@@ -79,6 +101,63 @@ describe("PairwiseCompareDemo", () => {
       within(comparison(0)).getByRole("group", { name: "Accuracy" })
     ).not.toHaveAttribute("aria-invalid");
     expect(screen.queryByText(/Submitted \d decisions/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the summary in step with the answers after a failed Submit all", async () => {
+    const user = userEvent.setup();
+    render(<PairwiseCompareDemo />);
+
+    // No summary before the first attempt, however incomplete the list is.
+    expect(querySummary()).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Submit all" }));
+    expect(summary()).toHaveAccessibleName("3 comparisons still need answers.");
+
+    // Answering one question updates the list without another attempt.
+    await user.click(choose(comparison(0), "Helpfulness", "Prefer B"));
+    expect(
+      within(summary())
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual([
+      "Comparison 1 of 3: Customer support: Accuracy, Overall",
+      "Comparison 2 of 3: Summarization: Accuracy, Instruction following, Overall",
+      "Comparison 3 of 3: Programming: Accuracy, Helpfulness, Overall",
+    ]);
+
+    // Completing a pair drops it from the summary and the count.
+    await completePair(user, 0);
+    expect(summary()).toHaveAccessibleName("2 comparisons still need answers.");
+    expect(within(summary()).getAllByRole("listitem")).toHaveLength(2);
+    expect(summary()).not.toHaveTextContent("Customer support");
+
+    await completePair(user, 1);
+    expect(summary()).toHaveAccessibleName("1 comparison still needs answers.");
+
+    // Once everything is complete nothing is listed as missing any more.
+    await completePair(user, 2);
+    expect(querySummary()).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/still needs? answers/)).not.toBeInTheDocument();
+    expect(screen.getByText("3 of 3 complete")).toBeInTheDocument();
+  });
+
+  it("announces every failed Submit all again with a new alert", async () => {
+    const user = userEvent.setup();
+    render(<PairwiseCompareDemo />);
+
+    const submitAll = screen.getByRole("button", { name: "Submit all" });
+
+    await user.click(submitAll);
+    const first = screen.getByRole("alert");
+    expect(first).toHaveTextContent("3 comparisons still need answers.");
+
+    await user.click(submitAll);
+    const second = screen.getByRole("alert");
+    expect(second).toHaveTextContent("3 comparisons still need answers.");
+    // A fresh alert element, so screen readers announce the repeat attempt.
+    expect(second).not.toBe(first);
+    expect(first).not.toBeInTheDocument();
   });
 
   it("submits every decision together once all are complete", async () => {

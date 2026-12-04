@@ -236,14 +236,6 @@ const noAnswers: PairAnswers = {
   criteriaValues: {},
 };
 
-type SubmitOutcome =
-  | {
-      status: "incomplete";
-      attempt: number;
-      items: ReadonlyArray<{ pair: ListedPair; missing: readonly string[] }>;
-    }
-  | { status: "submitted"; decisions: readonly PairwiseDecision[] };
-
 function describeMissing(
   pair: ListedPair,
   field: PairwiseMissingField
@@ -281,11 +273,17 @@ function focusFirstMissing(item: HTMLElement | undefined) {
  */
 function PairList(settings: DemoSettings) {
   const id = useId();
+  const summaryId = `${id}-summary`;
   const [answers, setAnswers] = useState<
     Readonly<Record<string, PairAnswers>>
   >({});
   const [showValidation, setShowValidation] = useState(false);
-  const [outcome, setOutcome] = useState<SubmitOutcome | null>(null);
+  // Failed Submit all attempts since the last successful one. The summary
+  // shows from the first, and each attempt announces it again.
+  const [attempt, setAttempt] = useState(0);
+  const [submitted, setSubmitted] = useState<
+    readonly PairwiseDecision[] | null
+  >(null);
   const items = useRef(new Map<string, HTMLElement>());
 
   const answersFor = (pair: ListedPair) => answers[pair.id] ?? noAnswers;
@@ -296,9 +294,7 @@ function PairList(settings: DemoSettings) {
       [pair.id]: { ...(latest[pair.id] ?? noAnswers), ...change },
     }));
     // A submitted result no longer matches the answers once they change.
-    setOutcome((latest) =>
-      latest?.status === "submitted" ? null : latest
-    );
+    setSubmitted(null);
   }
 
   const completions = listedPairs.map((pair) => {
@@ -316,32 +312,24 @@ function PairList(settings: DemoSettings) {
     };
   });
 
-  const completeCount = completions.filter(
-    ({ completion }) => completion.complete
-  ).length;
+  // Derived from the current answers on every render, so the summary never
+  // lists an answer the reviewer has since given.
+  const incomplete = completions.filter(
+    ({ completion }) => !completion.complete
+  );
+  const completeCount = completions.length - incomplete.length;
+  const showSummary = attempt > 0 && incomplete.length > 0;
 
   function handleSubmitAll(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    const incomplete = completions.filter(
-      ({ completion }) => !completion.complete
-    );
 
     if (incomplete.length > 0) {
       // Render the invalid markers first, so focus lands on a control that
       // already says what it is missing.
       flushSync(() => {
         setShowValidation(true);
-        setOutcome((latest) => ({
-          status: "incomplete",
-          attempt: latest?.status === "incomplete" ? latest.attempt + 1 : 0,
-          items: incomplete.map(({ pair, completion }) => ({
-            pair,
-            missing: completion.missing.map((field) =>
-              describeMissing(pair, field)
-            ),
-          })),
-        }));
+        setAttempt((count) => count + 1);
+        setSubmitted(null);
       });
 
       focusFirstMissing(items.current.get(incomplete[0].pair.id));
@@ -365,7 +353,8 @@ function PairList(settings: DemoSettings) {
       .filter((decision) => decision !== null);
 
     setShowValidation(false);
-    setOutcome({ status: "submitted", decisions });
+    setAttempt(0);
+    setSubmitted(decisions);
   }
 
   return (
@@ -415,20 +404,27 @@ function PairList(settings: DemoSettings) {
         })}
       </ol>
 
-      {outcome?.status === "incomplete" && (
-        // Keyed by attempt, so every failed attempt is announced again.
+      {showSummary && (
         <div
-          key={outcome.attempt}
-          role="alert"
+          role="group"
+          aria-labelledby={summaryId}
           className="space-y-2 rounded-lg border-2 border-destructive bg-card p-4"
         >
-          <p className="font-semibold">
-            {outcome.items.length === 1
+          {/* Only the count is a live region, keyed by attempt so every
+              failed attempt is announced again. The list follows the
+              answers silently, rather than interrupting each choice. */}
+          <p
+            key={attempt}
+            id={summaryId}
+            role="alert"
+            className="font-semibold"
+          >
+            {incomplete.length === 1
               ? "1 comparison still needs answers."
-              : `${outcome.items.length} comparisons still need answers.`}
+              : `${incomplete.length} comparisons still need answers.`}
           </p>
           <ul className="list-disc space-y-1 pl-5 text-sm">
-            {outcome.items.map(({ pair, missing }) => (
+            {incomplete.map(({ pair, completion }) => (
               <li key={pair.id}>
                 <a
                   href={`#${id}-${pair.id}`}
@@ -436,7 +432,10 @@ function PairList(settings: DemoSettings) {
                 >
                   {pair.title}
                 </a>
-                : {missing.join(", ")}
+                :{" "}
+                {completion.missing
+                  .map((field) => describeMissing(pair, field))
+                  .join(", ")}
               </li>
             ))}
           </ul>
@@ -455,17 +454,17 @@ function PairList(settings: DemoSettings) {
       <div className="space-y-2">
         {/* Always rendered, so screen readers announce the change. */}
         <p role="status" className="text-sm font-semibold">
-          {outcome?.status === "submitted" && (
+          {submitted && (
             <>
-              Submitted {outcome.decisions.length} decisions. Your handler
-              would receive this array:
+              Submitted {submitted.length} decisions. Your handler would
+              receive this array:
             </>
           )}
         </p>
 
-        {outcome?.status === "submitted" && (
+        {submitted && (
           <pre className={resultClass}>
-            {JSON.stringify(outcome.decisions, null, 2)}
+            {JSON.stringify(submitted, null, 2)}
           </pre>
         )}
       </div>
