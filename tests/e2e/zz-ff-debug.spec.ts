@@ -41,7 +41,7 @@ async function failSubmit(page: Page) {
   await gotoList(page);
   await tone(page).check();
   await page.getByRole("button", { name: "Submit all" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("group", { name: /still needs? answers\.$/ })).toBeVisible();
 }
 const SUM = '[data-testid="example"] form div.border-destructive';
 const ax = (page: Page) => new AxeBuilder({ page }).include('[data-testid="example"]');
@@ -58,6 +58,6 @@ test("Y1 fail submit, computed style sweep", async ({ page }) => { await failSub
 test("Y2 fail submit, inject axe only", async ({ page }) => { await failSubmit(page); await page.addScriptTag({ path: axePath }); await page.evaluate(() => 1); });
 test("Y3 fail submit, axe on h1 only", async ({ page }) => { await failSubmit(page); await page.addScriptTag({ path: axePath }); await page.evaluate(async () => { const w = window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<unknown> } }; await w.axe.run(document.querySelector("h1") ?? document.body, { runOnly: ["region"] }); }); });
 test("Y4 check only, then axe", async ({ page }) => { await gotoList(page); await tone(page).check(); await ax(page).analyze(); });
-test("Y5 submit only, then axe", async ({ page }) => { await gotoList(page); await page.getByRole("button", { name: "Submit all" }).click(); await expect(page.getByRole("alert")).toBeVisible(); await ax(page).analyze(); });
+test("Y5 submit only, then axe", async ({ page }) => { await gotoList(page); await page.getByRole("button", { name: "Submit all" }).click(); await expect(page.getByRole("group", { name: /still needs? answers\.$/ })).toBeVisible(); await ax(page).analyze(); });
 test("Y6 fail submit, wait 3s, axe", async ({ page }) => { await failSubmit(page); await page.waitForTimeout(3000); await ax(page).analyze(); });
 test("Y7 fail submit, blur, axe", async ({ page }) => { await failSubmit(page); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await ax(page).analyze(); });
