@@ -204,3 +204,32 @@ test.describe("Pairwise Compare", () => {
     expect(dialogs).toEqual([]);
   });
 });
+
+test.describe("Pairwise Compare copying", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("copying a highlighted response copies only its original text", async ({
+    page,
+  }) => {
+    await gotoExample(page, { diff: "1" });
+
+    const content = panel(page, "A").locator(
+      '[data-slot="pairwise-compare-response-content"]'
+    );
+    // The diff runs after mount; copy only once highlights are present.
+    await expect(content.locator('[data-slot="pairwise-compare-mark"]').first()).toBeVisible();
+
+    await content.evaluate((element) => {
+      const range = element.ownerDocument.createRange();
+      range.selectNodeContents(element);
+      const selection = element.ownerDocument.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    });
+    await page.keyboard.press("ControlOrMeta+C");
+
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toBe(defaultFixture.responseA.content);
+    expect(copied).not.toContain("(differs)");
+  });
+});
