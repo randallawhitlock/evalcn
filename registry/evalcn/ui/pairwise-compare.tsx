@@ -685,7 +685,7 @@ export function PairwiseCompare({
                     // so selecting does not shift the text.
                     selected
                       ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
-                      : "border px-3 hover:bg-accent/50"
+                      : "border border-input px-3 hover:bg-accent/50"
                   )}
                 >
                   <input
@@ -734,7 +734,7 @@ export function PairwiseCompare({
             placeholder="Explain your evaluation..."
             rows={3}
             className={cn(
-              "w-full resize-y rounded-md border bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+              "w-full resize-y rounded-md border border-input bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
               focusRing
             )}
           />

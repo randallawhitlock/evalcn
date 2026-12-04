@@ -947,6 +947,29 @@ describe("PairwiseCompare", () => {
       expect(new Set(ids).size).toBe(ids.length);
     });
 
+    it("draws option and rationale boundaries with the input token", async () => {
+      const user = userEvent.setup();
+      const { container } = render(<Harness />);
+
+      // --input is the shadcn token for form-control boundaries; --border,
+      // the default border color, is often too faint to meet 3:1.
+      const options = container.querySelectorAll(
+        '[data-slot="pairwise-compare-option"]'
+      );
+      expect(options).toHaveLength(4);
+      for (const option of options) {
+        expect(option).toHaveClass("border", "border-input");
+      }
+      expect(
+        screen.getByRole("textbox", { name: /rationale/i })
+      ).toHaveClass("border", "border-input");
+
+      // The selected option trades it for a heavier primary border.
+      await user.click(screen.getByRole("radio", { name: "Prefer B" }));
+      expect(options[1]).toHaveClass("border-2", "border-primary");
+      expect(options[1]).not.toHaveClass("border-input");
+    });
+
     // Any viewport breakpoint: sm:, md:, max-lg:, min-[40rem]: and so on.
     const viewportVariant =
       /(?:^|\s)!?(?:(?:max-)?(?:sm|md|lg|xl|2xl)|(?:min|max)-\[[^\]]*\]):/;
