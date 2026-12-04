@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { edgeCasePairs } from "../../fixtures/edge-cases";
 import { pairwiseFixtures } from "../../fixtures/evaluations";
 
 // The harness renders the first case of fixtures/evaluations.ts by default.
@@ -139,6 +140,20 @@ test.describe("Pairwise Compare", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("auto layout shows two columns in an 800px container", async ({ page }) => {
+    await gotoExample(page, { layout: "auto", width: "800" });
+
+    expectTwoColumns(await panelBoxes(page));
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("stacked layout stays one column in an 800px container", async ({ page }) => {
+    await gotoExample(page, { layout: "stacked", width: "800" });
+
+    expectOneColumn(await panelBoxes(page));
+    await expectNoHorizontalOverflow(page);
+  });
+
   test("auto layout uses one column in a 600px container", async ({ page }) => {
     await gotoExample(page, { layout: "auto", width: "600" });
 
@@ -205,31 +220,90 @@ test.describe("Pairwise Compare", () => {
   });
 });
 
+// A real phone-sized viewport with a fluid container, as opposed to the
+// fixed-width containers above, which test container queries on desktop.
+test.describe("Pairwise Compare on a 320px mobile viewport", () => {
+  test.use({
+    viewport: { width: 320, height: 640 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  });
+
+  for (const layout of layouts) {
+    test(`${layout} layout fits without horizontal overflow`, async ({ page }) => {
+      await gotoExample(page, { layout, diff: "1" });
+
+      expectOneColumn(await panelBoxes(page));
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+
+  test("long unbroken tokens do not cause horizontal overflow", async ({ page }) => {
+    await gotoExample(page, { fixture: "edge-unbroken-token", diff: "1" });
+
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("completes an evaluation by touch", async ({ page }) => {
+    await gotoExample(page);
+
+    await page.getByRole("radio", { name: "Prefer A" }).tap();
+    await page.getByRole("textbox", { name: /^Rationale/ }).fill("A is clearer.");
+    await page.getByRole("button", { name: /submit/i }).tap();
+
+    const submitted = page.getByTestId("submitted");
+    await expect(submitted).not.toHaveText("null");
+    expect(JSON.parse((await submitted.textContent()) ?? "")).toMatchObject({
+      preference: "a",
+      rationale: "A is clearer.",
+    });
+  });
+});
+
 test.describe("Pairwise Compare copying", () => {
   test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
-  test("copying a highlighted response copies only its original text", async ({
-    page,
-  }) => {
-    await gotoExample(page, { diff: "1" });
+  const cases = [
+    { name: "plain text", fixture: pairwiseFixtures[0] },
+    {
+      name: "multiline Arabic, emoji and combining marks",
+      fixture: edgeCasePairs.find((pair) => pair.id === "edge-multilingual"),
+    },
+  ];
 
-    const content = panel(page, "A").locator(
-      '[data-slot="pairwise-compare-response-content"]'
-    );
-    // The diff runs after mount; copy only once highlights are present.
-    await expect(content.locator('[data-slot="pairwise-compare-mark"]').first()).toBeVisible();
+  for (const { name, fixture } of cases) {
+    for (const side of ["A", "B"] as const) {
+      test(`copying highlighted response ${side} (${name}) copies only its original text`, async ({
+        page,
+      }) => {
+        if (!fixture) throw new Error(`Missing fixture for ${name}.`);
+        await gotoExample(page, { fixture: fixture.id, diff: "1" });
 
-    await content.evaluate((element) => {
-      const range = element.ownerDocument.createRange();
-      range.selectNodeContents(element);
-      const selection = element.ownerDocument.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    });
-    await page.keyboard.press("ControlOrMeta+C");
+        const content = panel(page, side).locator(
+          '[data-slot="pairwise-compare-response-content"]'
+        );
+        // The diff runs after mount; copy only once highlights are present.
+        await expect(
+          content.locator('[data-slot="pairwise-compare-mark"]').first()
+        ).toBeVisible();
 
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toBe(defaultFixture.responseA.content);
-    expect(copied).not.toContain("(differs)");
-  });
+        await content.evaluate((element) => {
+          const range = element.ownerDocument.createRange();
+          range.selectNodeContents(element);
+          const selection = element.ownerDocument.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+        });
+        await page.keyboard.press("ControlOrMeta+C");
+
+        const copied = await page.evaluate(() => navigator.clipboard.readText());
+        const original = side === "A" ? fixture.responseA : fixture.responseB;
+        // Exact match: wording, punctuation, emoji, combining marks and
+        // newlines. These fixtures use LF only, so no platform conversion.
+        expect(copied).toBe(original.content);
+        expect(copied).not.toContain("(differs)");
+      });
+    }
+  }
 });

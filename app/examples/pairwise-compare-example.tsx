@@ -51,7 +51,8 @@ export function PairwiseCompareExample({
       <div
         data-testid="example-container"
         data-hydrated={hydrated}
-        style={width === null ? undefined : { width: `${width}px` }}
+        // max-width keeps a fixed-width container from overflowing a narrower page.
+        style={width === null ? undefined : { width: `${width}px`, maxWidth: "100%" }}
       >
         <PairwiseCompare
           key={pair.id}

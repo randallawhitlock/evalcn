@@ -299,13 +299,14 @@ EOF
 cat "$APP_DIR/${SRC_ROOT}app/page.tsx"
 
 step "6/7 Verify installed files, dependencies and imports"
-node - "$BUILT_REGISTRY" "$APP_DIR" "$SRC_ROOT" <<'EOF'
+node - "$BUILT_REGISTRY" "$APP_DIR" "$SRC_ROOT" "$REPO_ROOT/LICENSE" <<'EOF'
 const fs = require("node:fs");
 const path = require("node:path");
 
-const [registryFile, appDir, srcRoot] = process.argv.slice(2);
+const [registryFile, appDir, srcRoot, licenseFile] = process.argv.slice(2);
 const registry = JSON.parse(fs.readFileSync(registryFile, "utf8"));
 const pkg = JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8"));
+const license = fs.readFileSync(licenseFile, "utf8");
 const config = JSON.parse(fs.readFileSync(path.join(appDir, "components.json"), "utf8"));
 const installed = { ...pkg.dependencies, ...pkg.devDependencies };
 const utilsAlias = config.aliases?.utils ?? "@/lib/utils";
@@ -364,7 +365,26 @@ for (const item of registry.items) {
     if (!exists) continue;
 
     const source = fs.readFileSync(absolute, "utf8");
-    check(source.includes("MIT License"), `${relative} keeps the MIT License header`);
+    // Every line of LICENSE must survive installation, in order: the
+    // copyright notice, the permission grant and the warranty disclaimer.
+    const commentText = source
+      .split("\n")
+      .map((line) => line.replace(/^\s*\*\s?/, "").trimEnd())
+      .join("\n")
+      .replace(/\s+/g, " ");
+    let from = 0;
+    const missing = [];
+    for (const paragraph of license.split(/\n\s*\n/)) {
+      const text = paragraph.replace(/\s+/g, " ").trim();
+      if (!text) continue;
+      const at = commentText.indexOf(text, from);
+      if (at === -1) missing.push(text.slice(0, 60));
+      else from = at + text.length;
+    }
+    check(
+      missing.length === 0,
+      `${relative} keeps the complete MIT license text${missing.length ? ` (missing: ${missing.join(" | ")})` : ""}`
+    );
     check(!source.includes("registry/evalcn"), `${relative} does not import registry paths`);
     for (const specifier of specifiers(source).filter((s) => /(^|\/)utils$/.test(s))) {
       check(
@@ -378,6 +398,18 @@ for (const item of registry.items) {
   for (const dependency of item.dependencies ?? []) {
     const name = packageName(dependency);
     check(name in (pkg.dependencies ?? {}), `${item.name}: ${name} is in package.json dependencies`);
+    // A declared major range (name@^N...) must install that major version.
+    const major = /@\^?(\d+)/.exec(dependency.slice(1))?.[1];
+    if (major) {
+      const installedPkg = path.join(appDir, "node_modules", name, "package.json");
+      const version = fs.existsSync(installedPkg)
+        ? JSON.parse(fs.readFileSync(installedPkg, "utf8")).version
+        : "missing";
+      check(
+        version.split(".")[0] === major,
+        `${item.name}: installed ${name} ${version} matches the declared ${dependency}`
+      );
+    }
   }
 
   if ((item.registryDependencies ?? []).includes("utils")) {
