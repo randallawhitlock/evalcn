@@ -1,11 +1,14 @@
+"use client";
+
 /**
  * Pairwise Compare, from evalcn
  * https://github.com/randallawhitlock/evalcn
  *
  * Copyright (c) 2026 Randall Whitlock
  * MIT License: https://github.com/randallawhitlock/evalcn/blob/main/LICENSE
+ *
+ * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
-"use client";
 
 import {
   useId,
