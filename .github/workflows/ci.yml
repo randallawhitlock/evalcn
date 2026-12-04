@@ -82,7 +82,7 @@ jobs:
       # production build.
       - env:
           DEBUG: pw:browser
-        run: pnpm exec playwright test tests/e2e/zz-ff-debug.spec.ts -g "S:|L:|N:" --project=firefox --retries=0 --reporter=list --workers=1 --repeat-each=4
+        run: pnpm exec playwright test tests/e2e/zz-ff-debug.spec.ts -g "CC " --project=firefox --retries=0 --reporter=list --workers=1 --repeat-each=4
 
       - uses: actions/upload-artifact@v7
         if: failure()

@@ -31,3 +31,13 @@ test("S: single-pair page full scan x2", async ({ page }) => {
 });
 test("L: list page full scan x2", async ({ page }) => { await gotoList(page); await scan(page); await scan(page); });
 test("N: list page scan, no diff marks rules only", async ({ page }) => { await gotoList(page); await scan(page, ["color-contrast"]); await scan(page, ["color-contrast"]); });
+const cc = (page: Page, sel: string) => new AxeBuilder({ page }).include(sel).withRules(["color-contrast"]).analyze();
+for (const [name, sel] of [
+  ["P1", '[data-testid="example"] section:nth-of-type(1)'],
+  ["marks", '[data-slot="pairwise-compare-responses"]'],
+  ["prefs", '[data-slot="pairwise-compare-preferences"]'],
+  ["rationale", '[data-slot="pairwise-compare-rationale"]'],
+  ["whole-cc", '[data-testid="example"]'],
+] as const) {
+  test(`CC ${name}`, async ({ page }) => { await gotoList(page); await cc(page, sel); await cc(page, sel); });
+}
