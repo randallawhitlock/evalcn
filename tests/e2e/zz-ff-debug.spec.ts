@@ -30,9 +30,9 @@ async function strip(page: Page, needle: string) {
   }, needle);
   console.log(`${test.info().title}: removed ${n} rules`);
 }
-test("R0 baseline split then check", async ({ page }) => { await gotoList(page); await split(page); await tone(page).check(); });
-test("R1 no :has rules", async ({ page }) => { await gotoList(page); await strip(page, ":has("); await split(page); await tone(page).check(); });
-test("R2 no @container rules", async ({ page }) => { await gotoList(page); await strip(page, "@container"); await split(page); await tone(page).check(); });
-test("R3 no :focus-visible", async ({ page }) => { await gotoList(page); await strip(page, ":focus-visible"); await split(page); await tone(page).check(); });
-test("R4 split, wait, check", async ({ page }) => { await gotoList(page); await split(page); await page.waitForTimeout(1000); await tone(page).check(); });
-test("R5 split then locator count only", async ({ page }) => { await gotoList(page); await split(page); await expect(tone(page)).toHaveCount(1); });
+const full = (page: Page, slim: boolean) => {
+  const b = new AxeBuilder({ page }).include('[data-testid="example"]');
+  return (slim ? b.options({ resultTypes: ["violations"] }) : b).analyze();
+};
+test("V0 slim results x2 then check", async ({ page }) => { await gotoList(page); await full(page, true); await full(page, true); await tone(page).check(); });
+test("V1 default results x2 then check", async ({ page }) => { await gotoList(page); await full(page, false); await full(page, false); await tone(page).check(); });
