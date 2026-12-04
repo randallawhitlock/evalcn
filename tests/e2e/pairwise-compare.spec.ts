@@ -700,8 +700,14 @@ test.describe("Pairwise Compare list in embedded mode", () => {
       await gotoList(page, { theme });
 
       // All axe rules, including color-contrast, scoped to the harness.
+      // resultTypes keeps the full detail for violations only. The default
+      // full result for this page crashed Firefox 159's content process
+      // (signal 11) in 5 of 8 CI runs; the trimmed one passed 8 of 8.
       const scan = () =>
-        new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
+        new AxeBuilder({ page })
+          .include('[data-testid="example"]')
+          .options({ resultTypes: ["violations"] })
+          .analyze();
 
       expect((await scan()).violations, "before submitting").toEqual([]);
 
