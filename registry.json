@@ -7,8 +7,9 @@
       "name": "pairwise-compare",
       "type": "registry:component",
       "title": "Pairwise Compare",
+      "author": "evalcn",
       "description": "Accessible comparison of two AI responses with preference voting, neutral differences, rationale and keyboard submission.",
-      "dependencies": ["diff"],
+      "dependencies": ["diff@^9.0.0"],
       "registryDependencies": ["utils"],
       "files": [
         {
