@@ -38,6 +38,25 @@ jobs:
       # Builds the shadcn registry (public/r) and then the Next.js site.
       - run: pnpm build
 
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Fails on any high or critical advisory, dev tooling included, so a
+      # cleared audit stays cleared. Reads only the lockfile; no install.
+      - run: pnpm audit --audit-level=high
+
   e2e:
     name: End-to-end tests
     runs-on: ubuntu-latest
