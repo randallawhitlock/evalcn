@@ -80,9 +80,15 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       # With CI set, playwright.config.ts builds the site and serves the
       # production build.
-      - env:
-          DEBUG: pw:browser
-        run: pnpm exec playwright test tests/e2e/zz-ff-debug.spec.ts -g "V[0-9] " --project=firefox --retries=0 --reporter=list --workers=1 --repeat-each=8
+      - name: Q1 real list axe tests, firefox, 1 worker
+        continue-on-error: true
+        run: pnpm exec playwright test tests/e2e/pairwise-compare.spec.ts -g "list in embedded mode.*axe" --project=firefox --retries=0 --reporter=list --workers=1 --repeat-each=4
+      - name: Q2 real list axe tests, firefox, 2 workers
+        continue-on-error: true
+        run: pnpm exec playwright test tests/e2e/pairwise-compare.spec.ts -g "list in embedded mode.*axe" --project=firefox --retries=0 --reporter=list --workers=2 --repeat-each=4
+      - name: Q3 debug V0, firefox, 1 worker
+        continue-on-error: true
+        run: pnpm exec playwright test tests/e2e/zz-ff-debug.spec.ts -g "V0 " --project=firefox --retries=0 --reporter=list --workers=1 --repeat-each=4
 
       - uses: actions/upload-artifact@v7
         if: failure()
