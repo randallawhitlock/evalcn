@@ -179,7 +179,7 @@ export function PairwiseCompare({
     response: CompareResponse,
     side: "a" | "b"
   ) {
-    if (!response.content.length) {
+    if (response.content.trim().length === 0) {
       return (
         <span className="italic text-muted-foreground">
           Empty response
