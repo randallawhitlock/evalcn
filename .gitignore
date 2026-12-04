@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# shadcn registry build output
+public/r/
+
 # production
 /build
 
