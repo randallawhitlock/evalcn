@@ -34,5 +34,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
-      - run: pnpm registry:build
+      # Builds the shadcn registry (public/r) and then the Next.js site.
       - run: pnpm build
