@@ -10,7 +10,7 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test --pass-with-no-tests",
+    "e2e": "playwright test",
     "registry:build": "shadcn build",
     "smoke": "bash scripts/smoke-install.sh",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm registry:build"
