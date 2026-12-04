@@ -38,6 +38,17 @@ pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json
 
 With the default aliases this writes `components/evalcn/pairwise-compare.tsx` and adds `diff` to your dependencies. A public registry URL and the `@evalcn` namespace will follow deployment.
 
+## Site
+
+`pnpm dev`, or `pnpm build` followed by `pnpm start`, serves the site at `http://localhost:3000`:
+
+- `/`: the landing page. It opens with a live Pairwise Compare on one synthetic case, followed by the install command and the roadmap.
+- `/docs/pairwise-compare`: the component documentation. It has a live example with every synthetic fixture and edge case, plus installation, usage, props, keyboard interaction, accessibility notes and known limitations.
+
+Documentation content lives in `app/docs/content.tsx`, one record per component, and `app/docs/[slug]/page.tsx` renders it. Demos live in `components/demos/` and the docs building blocks in `components/docs/`; none of them is installed by the registry.
+
+The site follows the operating system's light or dark preference (a `dark` or `light` class on `<html>` overrides it) and uses Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono through `next/font`. Its palette is defined as shadcn tokens in `app/globals.css`. Registry components carry no branding of their own: they inherit whatever theme tokens the consuming app defines.
+
 ## Usage
 
 The component is fully controlled. Your application owns preference, rationale and persistence.
