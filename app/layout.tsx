@@ -1,21 +1,43 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import {
+  Atkinson_Hyperlegible_Mono,
+  Atkinson_Hyperlegible_Next,
+} from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Next.js has no fallback metrics for these families, so it cannot generate
+// a size-adjusted fallback face; name the fallbacks explicitly instead.
+const atkinsonNext = Atkinson_Hyperlegible_Next({
+  variable: "--font-atkinson-next",
   subsets: ["latin"],
+  display: "swap",
+  adjustFontFallback: false,
+  fallback: ["ui-sans-serif", "system-ui", "sans-serif"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const atkinsonMono = Atkinson_Hyperlegible_Mono({
+  variable: "--font-atkinson-mono",
   subsets: ["latin"],
+  display: "swap",
+  adjustFontFallback: false,
+  fallback: ["ui-monospace", "monospace"],
 });
 
 export const metadata: Metadata = {
-  title: "evalcn",
+  title: {
+    default: "evalcn",
+    template: "%s | evalcn",
+  },
   description:
     "Accessible React components for LLM evaluation and human review.",
+};
+
+export const viewport: Viewport = {
+  colorScheme: "light dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fbfaf8" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0f13" },
+  ],
 };
 
 export default function RootLayout({
@@ -24,12 +46,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
-        {children}
-      </body>
+    <html
+      lang="en"
+      className={`${atkinsonNext.variable} ${atkinsonMono.variable}`}
+    >
+      <body className="antialiased">{children}</body>
     </html>
   );
 }
