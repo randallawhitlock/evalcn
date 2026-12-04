@@ -206,6 +206,26 @@ interface PairwiseCriterion {
 // A missing key means no choice, the same as null.
 type PairwiseCriteriaValues = Readonly<Record<string, Preference | null>>;
 
+// Criteria come with their answers and change handler, or not at all.
+type PairwiseCompareCriteriaProps =
+  | {
+      criteria?: never;
+      criteriaValues?: never;
+      onCriteriaValuesChange?: never;
+    }
+  | {
+      criteria: readonly PairwiseCriterion[];
+      criteriaValues: PairwiseCriteriaValues;
+      onCriteriaValuesChange: (next: Record<string, Preference | null>) => void;
+    };
+
+// Each mode's own props (PairwiseCompareFormModeProps,
+// PairwiseCompareEmbeddedModeProps) combined with the criteria props.
+type PairwiseCompareProps = PairwiseCompareFormModeProps &
+  PairwiseCompareCriteriaProps;
+type PairwiseCompareEmbeddedProps = PairwiseCompareEmbeddedModeProps &
+  PairwiseCompareCriteriaProps;
+
 interface PairwiseDecision {
   responseAId: string;
   responseBId: string;
@@ -220,6 +240,11 @@ interface PairwiseDecision {
 
 type PairwiseMissingField = "overall" | "rationale" | \`criterion:\${string}\`;
 
+// Problems with the criteria themselves, which no answer can fix.
+type PairwiseConfigError =
+  | { type: "duplicate-criterion-id"; criterionId: string }
+  | { type: "invalid-criterion-id"; index: number }; // empty, blank or not a string
+
 interface PairwiseCompletionInput {
   value: Preference | null;
   rationale?: string;
@@ -229,13 +254,16 @@ interface PairwiseCompletionInput {
 }
 
 // Pure and deterministic. missing follows the on-screen order:
-// criteria, overall, rationale.
+// criteria, overall, rationale. complete is false while anything is
+// missing or errors is not empty.
 function getPairwiseCompletion(input: PairwiseCompletionInput): {
   complete: boolean;
   missing: readonly PairwiseMissingField[];
+  errors: readonly PairwiseConfigError[];
 };
 
-// The decision the form would submit, or null while incomplete.
+// The decision the form would submit, or null while incomplete or while
+// the criteria have errors.
 function getPairwiseDecision(
   input: PairwiseCompletionInput & {
     responseA: { id: string };
@@ -303,6 +331,26 @@ export const componentDocs = {
           With criteria, the overall preference stays required. It is the
           headline judgement, labelled &ldquo;Overall&rdquo; and placed after
           the criteria, so reviewers weigh each question before deciding.
+        </>,
+        <>
+          <code>criteria</code>, <code>criteriaValues</code> and{" "}
+          <code>onCriteriaValuesChange</code> go together: TypeScript refuses
+          any one of them without the others. <code>PairwiseCompareProps</code>{" "}
+          and <code>PairwiseCompareEmbeddedProps</code> are therefore unions.
+          To wrap the component, build on{" "}
+          <code>PairwiseCompareFormModeProps</code> or{" "}
+          <code>PairwiseCompareEmbeddedModeProps</code> plus{" "}
+          <code>PairwiseCompareCriteriaProps</code>, because{" "}
+          <code>Omit</code> on a union loses the link between the three.
+        </>,
+        <>
+          Criterion ids must be unique and not blank. Otherwise{" "}
+          <code>getPairwiseCompletion</code> reports them in{" "}
+          <code>errors</code>, <code>getPairwiseDecision</code> returns{" "}
+          <code>null</code>, and the component shows a configuration error in
+          place of the questions, keeps submit disabled and logs the problem
+          once with <code>console.error</code> outside production builds.
+          Answers are never merged between criteria that share an id.
         </>,
       ],
     },
@@ -407,8 +455,11 @@ export const componentDocs = {
             Questions about the pair, such as accuracy or tone. Each renders
             below the responses as its own radio group with the same four
             choices, before the overall preference. A criterion is required
-            unless it sets <code>required: false</code>. Ids must be unique
-            and stable: they key the answers and the decision.
+            unless it sets <code>required: false</code>. Ids must be unique,
+            not blank and stable: they key the answers and the decision.
+            Repeated or blank ids show a configuration error instead of the
+            questions. Requires <code>criteriaValues</code> and{" "}
+            <code>onCriteriaValuesChange</code>.
           </>
         ),
       },
@@ -418,9 +469,10 @@ export const componentDocs = {
         required: false,
         description: (
           <>
-            Required with <code>criteria</code>. The answer to each
-            criterion, keyed by criterion id. A missing key means no answer,
-            the same as <code>null</code>; keys for other ids are ignored.
+            Required with <code>criteria</code>, and refused without it. The
+            answer to each criterion, keyed by criterion id. A missing key
+            means no answer, the same as <code>null</code>; keys for other
+            ids are ignored.
           </>
         ),
       },
@@ -430,9 +482,11 @@ export const componentDocs = {
         required: false,
         description: (
           <>
-            Required with <code>criteria</code>. Called with a new object
-            holding every key of <code>criteriaValues</code> plus the changed
-            one. The object you passed is never mutated.
+            Required with <code>criteria</code>, and refused without it.
+            Called with a new object holding every key of{" "}
+            <code>criteriaValues</code> plus the changed one, which is{" "}
+            <code>null</code> when the reviewer clears an optional criterion.
+            The object you passed is never mutated.
           </>
         ),
       },
@@ -572,7 +626,7 @@ export const componentDocs = {
         {
           keys: [["Tab"], ["Shift", "Tab"]],
           action:
-            "Moves to the next or previous control. Each radio group, one per question plus the overall preference, is a single stop.",
+            "Moves to the next or previous control. Each radio group, one per question plus the overall preference, is a single stop. An answered optional question adds its Clear answer button after its choices.",
         },
         {
           keys: [["Arrow keys"]],
@@ -582,6 +636,11 @@ export const componentDocs = {
         {
           keys: [["Space"]],
           action: "Selects the focused choice.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On Clear answer: returns that optional question to unanswered and moves focus to its first choice.",
         },
         {
           keys: [
@@ -607,7 +666,15 @@ export const componentDocs = {
         hidden &ldquo;(differs)&rdquo; text, because a highlight alone is not
         announced. A status line reports how many differences were found.
       </>,
-      "Submission errors in form mode appear in an alert.",
+      <>
+        An answered optional criterion shows a text button, &ldquo;Clear
+        answer&rdquo;, whose accessible name adds the criterion (&ldquo;Clear
+        answer for Tone&rdquo;). It is a <code>type=&quot;button&quot;</code>,
+        so it never submits a surrounding form, and after clearing, focus
+        moves to the group&apos;s first choice instead of the page. It is
+        hidden while the component is disabled or submitting.
+      </>,
+      "Submission errors in form mode appear in an alert. So does a configuration error for repeated or blank criterion ids, in place of the questions.",
       <>
         In embedded mode the root is a <code>&lt;section&gt;</code> named by
         its title. With <code>showValidation</code>, each unanswered required
@@ -645,11 +712,6 @@ export const componentDocs = {
         Embedded mode has no submit, pending or error state of its own, and
         never shows validation unless you set <code>showValidation</code>.
         Your list owns submission, saving and error messages.
-      </>,
-      <>
-        Native radio buttons cannot be cleared, so once an optional criterion
-        has an answer the reviewer cannot return it to unanswered. Your
-        application can, by setting its value to <code>null</code>.
       </>,
       <>
         Every criterion uses the same four choices as the overall preference.
