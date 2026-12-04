@@ -50,7 +50,27 @@ Matrix and Leaderboard constitute the second release wave.
 
 Span Annotator constitutes the third release wave.
 
-Do not implement future components prematurely.
+Releases: v0.1 preview (Pairwise Compare), v0.2 Rubric Scorer, v0.3 public launch (Review Queue and a Human Review Workbench block), v0.4 Eval Matrix and Model Leaderboard, v0.5 Span Annotator.
+
+Do not implement future components prematurely. Backlog components (Score Delta, Confidence Rating, Expected / Actual, Rubric Builder and others in the project packet) are not started without the owner's go-ahead.
+
+### Composition and submission ownership
+
+- Components that collect a judgment offer a form mode and an embedded mode (`mode: "embedded"`): no `<form>` and no submit button, plus exported pure helpers for completeness and payload, as in Pairwise Compare's `getPairwiseCompletion` and `getPairwiseDecision`.
+- When components are composed, the outer component owns the single form and submit. Never nest forms.
+- Review Queue never advances before a completion resolves, and never discards unsaved input.
+
+### Fixed requirements for upcoming components
+
+- Rubric Scorer: a human completes an existing rubric; building rubrics belongs to a separate component.
+  - Criteria are numeric (each with its own min, max and direction), boolean or categorical. Boolean and categorical criteria join the aggregate only through an explicit numeric mapping.
+  - `null` means unscored and `"na"` means not applicable. They are distinct states.
+  - Aggregate: normalize each scored, applicable criterion to `(x - min) / (max - min)`, use `1 - s` when lower is better, then take the weighted mean `sum(w * s) / sum(w)` over those criteria. N/A is excluded. The result is marked provisional in text while required criteria are unscored.
+  - Supports descriptive anchors, required and optional criteria, per-criterion rationale, keyboard-first completion and a read-only result mode.
+- Review Queue: generic `renderItem`; controlled items and active id; previous, next, skip and revisit; undo of the last action; flag independent of status; async-safe completion; unsaved-draft protection; focus-scoped, remappable shortcuts that are off by default.
+- Eval Matrix: stable row and column ids and `onCellSelect`. Missing is distinct from zero. Thresholds are shown as text. Use a native table first.
+- Model Leaderboard: ranks, scores and confidence intervals are supplied by the consumer. Never invent a ranking method. Show sample counts and the direction of each metric.
+- Span Annotator: UTF-16 offsets tied to a response revision plus the exact quote, with `text.slice(start, end) === quote`. Selections snap to grapheme boundaries.
 
 ## Architecture
 
