@@ -54,23 +54,93 @@ Releases: v0.1 preview (Pairwise Compare), v0.2 Rubric Scorer, v0.3 public launc
 
 Do not implement future components prematurely. Backlog components (Score Delta, Confidence Rating, Expected / Actual, Rubric Builder and others in the project packet) are not started without the owner's go-ahead.
 
+### Shared API conventions
+
+Every component that collects a judgment uses the same prop names. Deviate only with a documented reason.
+
+| Responsibility | Convention |
+| --- | --- |
+| Rendering mode | `mode?: "form" \| "embedded"` (default `"form"`) |
+| Controlled state | `value`, `onValueChange` |
+| Disabled state | `disabled` |
+| External pending state | `submitting` (form mode only) |
+| Validation visibility | `showValidation` (embedded mode only) |
+| Submission | `onSubmit` (form mode only) |
+| Submission failure | `onError` (form mode only) |
+| Completion helper | `get<Component>Completion()` |
+| Payload helper | `get<Component>Decision()` |
+
+Props that only make sense in one mode are `never` in the other, enforced by a discriminated union. Prop combinations that cannot work, such as a list of criteria without its value and change handler, must fail to compile.
+
+Missing data is `null`, never `0`, `""` or `NaN`, in every component. Missing values render as text, such as "No result", and never as a number.
+
 ### Composition and submission ownership
 
-- Components that collect a judgment offer a form mode and an embedded mode (`mode: "embedded"`): no `<form>` and no submit button, plus exported pure helpers for completeness and payload, as in Pairwise Compare's `getPairwiseCompletion` and `getPairwiseDecision`.
-- When components are composed, the outer component owns the single form and submit. Never nest forms.
-- Review Queue never advances before a completion resolves, and never discards unsaved input.
+- Every judgment component offers a form mode and an embedded mode. Embedded mode has no `<form>` and no submit button. Each component exports pure completion and payload helpers that use the same logic as its own submit.
+- When components are composed, the outer component owns the single form and submit. Forms are never nested.
+- Invalid configuration, such as duplicate or empty ids, is rejected explicitly. It never produces an apparently valid result.
 
 ### Fixed requirements for upcoming components
 
-- Rubric Scorer: a human completes an existing rubric; building rubrics belongs to a separate component.
-  - Criteria are numeric (each with its own min, max and direction), boolean or categorical. Boolean and categorical criteria join the aggregate only through an explicit numeric mapping.
-  - `null` means unscored and `"na"` means not applicable. They are distinct states.
-  - Aggregate: normalize each scored, applicable criterion to `(x - min) / (max - min)`, use `1 - s` when lower is better, then take the weighted mean `sum(w * s) / sum(w)` over those criteria. N/A is excluded. The result is marked provisional in text while required criteria are unscored.
-  - Supports descriptive anchors, required and optional criteria, per-criterion rationale, keyboard-first completion and a read-only result mode.
-- Review Queue: generic `renderItem`; controlled items and active id; previous, next, skip and revisit; undo of the last action; flag independent of status; async-safe completion; unsaved-draft protection; focus-scoped, remappable shortcuts that are off by default.
-- Eval Matrix: stable row and column ids and `onCellSelect`. Missing is distinct from zero. Thresholds are shown as text. Use a native table first.
-- Model Leaderboard: ranks, scores and confidence intervals are supplied by the consumer. Never invent a ranking method. Show sample counts and the direction of each metric.
-- Span Annotator: UTF-16 offsets tied to a response revision plus the exact quote, with `text.slice(start, end) === quote`. Selections snap to grapheme boundaries.
+**Rubric Scorer.** A human completes an existing rubric. Rubric building is a separate component.
+
+- Each answer is a discriminated state, never a sentinel value:
+
+  ```ts
+  type CriterionAnswer =
+    | { status: "unscored" }
+    | { status: "not-applicable" }
+    | { status: "scored"; value: number | boolean | string };
+  ```
+
+- Criteria types:
+  - Numeric criteria declare `min`, `max` and a direction. `min` and `max` must be finite, with `max > min`.
+  - Boolean and categorical criteria join the aggregate only through an explicit numeric mapping that covers every option.
+- Weights must be finite and nonnegative. Rubric ids must be unique and non-empty.
+- Reject an invalid rubric explicitly, and say why. Never repair it silently.
+- Aggregation:
+  - Score each eligible criterion as `s = (x - min) / (max - min)`. When lower is better, use `1 - s`.
+  - The aggregate is `sum(w * s) / sum(w)`.
+  - Eligible means scored, applicable and with weight above 0.
+  - A score outside its range, or a categorical answer with no mapping, is invalid. It is reported, never clamped or skipped.
+  - The aggregate is `null` when there are no eligible criteria.
+  - The result is marked provisional, in text, while any required criterion is unscored.
+- Also required: descriptive anchors, required and optional criteria, a clearable answer for optional criteria, per-criterion rationale, keyboard-first completion and a read-only result mode.
+
+**Review Queue.** Generic over the item via `renderItem`. Items and the active id are controlled.
+
+- Navigation: previous, next, skip and revisit. A flag is independent of the item's status.
+- Concurrency:
+  - Every completion is tied to the stable id of the item it was started for.
+  - A completion that resolves after the active item has changed never moves the queue.
+  - One completion per item can be in flight at a time.
+  - A rejected save keeps the draft and the active item.
+  - The queue advances only from the item that was saved, and only to the item after it.
+- Unsaved drafts are protected when navigating away.
+- Undo reverts the last local action: navigation, skip or flag. Undoing a judgment that is already persisted is the consumer's decision. The queue calls `onUndo` with the item id and action, and never assumes the backend reverted anything.
+- Shortcuts are off by default, apply only while focus is inside the queue and outside text fields, and can be remapped.
+
+**Eval Matrix.** Rows and columns have stable ids, and the component exposes `onCellSelect`.
+
+- A missing value is `null`, never 0, and is shown as text.
+- Thresholds are shown in text as well as color.
+- Use a native table first.
+
+**Model Leaderboard.** Ranks, scores and confidence intervals come from the consumer. The component never invents a ranking method or a significance claim.
+
+- Ties use competition ranking: 1, 2, 2, 4.
+- A missing interval shows no interval. It is never shown as a zero-width interval.
+- Sample counts are shown per row, and differing counts are visible.
+- Each metric declares its direction and its formatter.
+- Missing metrics sort last in either direction.
+
+**Span Annotator.** Spans are stored as UTF-16 code-unit offsets: zero-based, start inclusive and end exclusive, integers within the text, and non-empty.
+
+- Each span carries the response revision and the exact quote, and `text.slice(start, end) === quote` must hold.
+- Reject spans against a stale revision.
+- Never normalize or trim the source text: keep its whitespace and Unicode form.
+- Selections snap to grapheme boundaries.
+- Overlapping spans are rejected in the first release, and that policy is documented.
 
 ## Architecture
 
@@ -275,6 +345,19 @@ A component is complete when:
 - It has a working documentation example.
 - It passes relevant tests.
 - It introduces no unnecessary dependencies.
+
+Release checklist for every component (all required before it ships):
+
+1. TypeScript public API with compile-time contract tests (`@ts-expect-error` for invalid prop combinations).
+2. Unit tests for behavior and edge cases.
+3. Browser E2E tests for core interactions in its single Playwright spec.
+4. Keyboard navigation and focus recovery.
+5. Accessibility checks (axe) in light and dark themes.
+6. Responsive layout driven by container width.
+7. Installation into a fresh shadcn project via `pnpm smoke`.
+8. Documentation with realistic synthetic fixtures.
+9. Tests for controlled state and payload serialization.
+10. No unnecessary runtime dependencies.
 
 ## Explicitly Out of Scope
 
