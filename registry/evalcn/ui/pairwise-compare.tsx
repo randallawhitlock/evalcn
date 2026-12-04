@@ -16,7 +16,11 @@ import {
   type KeyboardEvent,
 } from "react";
 
-import { diffWordsWithSpace } from "diff";
+import {
+  diffLines,
+  diffWordsWithSpace,
+  type Change,
+} from "diff";
 
 export type Preference = "a" | "b" | "tie" | "neither";
 
@@ -60,6 +64,64 @@ export interface PairwiseCompareProps {
   className?: string;
 }
 
+/**
+ * Largest combined length (A + B, in UTF-16 code units) that is diffed word by
+ * word. Longer pairs, up to DIFF_LINE_LIMIT, are diffed line by line.
+ */
+export const DIFF_WORD_LIMIT = 20_000;
+
+/**
+ * Largest combined length (A + B, in UTF-16 code units) that is diffed at all.
+ * Longer pairs render without differences.
+ */
+export const DIFF_LINE_LIMIT = 200_000;
+
+/**
+ * Time budget for one diff computation. A diff that runs longer is abandoned
+ * and the responses render without differences.
+ */
+export const DIFF_TIMEOUT_MS = 50;
+
+type DiffResult =
+  | { status: "disabled" }
+  | { status: "words"; changes: readonly Change[] }
+  | { status: "lines"; changes: readonly Change[] }
+  | { status: "too-large" }
+  | { status: "timeout" };
+
+function computeDiff(a: string, b: string): DiffResult {
+  const combinedLength = a.length + b.length;
+
+  if (combinedLength > DIFF_LINE_LIMIT) {
+    return { status: "too-large" };
+  }
+
+  // With a timeout, jsdiff returns undefined when it gives up.
+  if (combinedLength <= DIFF_WORD_LIMIT) {
+    const changes = diffWordsWithSpace(a, b, {
+      timeout: DIFF_TIMEOUT_MS,
+    });
+
+    return changes
+      ? { status: "words", changes }
+      : { status: "timeout" };
+  }
+
+  const changes = diffLines(a, b, { timeout: DIFF_TIMEOUT_MS });
+
+  return changes
+    ? { status: "lines", changes }
+    : { status: "timeout" };
+}
+
+const diffNotices: Readonly<
+  Record<"lines" | "too-large" | "timeout", string>
+> = {
+  lines: "Responses are long, so differences are shown by line.",
+  "too-large": "Responses are too long to compare.",
+  timeout: "Comparison took too long, so differences are not shown.",
+};
+
 const preferences: ReadonlyArray<{
   value: Preference;
   label: string;
@@ -102,14 +164,19 @@ export function PairwiseCompare({
     value !== null &&
     (!requireRationale || rationale.trim().length > 0);
 
-  const changes = useMemo(() => {
-    if (!showDiff) return [];
+  const diff = useMemo<DiffResult>(() => {
+    if (!showDiff) return { status: "disabled" };
 
-    return diffWordsWithSpace(
-      responseA.content,
-      responseB.content
-    );
+    return computeDiff(responseA.content, responseB.content);
   }, [showDiff, responseA.content, responseB.content]);
+
+  const showsDifferences =
+    diff.status === "words" || diff.status === "lines";
+
+  const diffNotice =
+    diff.status === "disabled" || diff.status === "words"
+      ? null
+      : diffNotices[diff.status];
 
   const gridClass =
     layout === "stacked"
@@ -187,11 +254,11 @@ export function PairwiseCompare({
       );
     }
 
-    if (!showDiff) {
+    if (diff.status !== "words" && diff.status !== "lines") {
       return response.content;
     }
 
-    return changes.map((change, index) => {
+    return diff.changes.map((change, index) => {
       if (side === "a" && change.added) return null;
       if (side === "b" && change.removed) return null;
 
@@ -251,11 +318,17 @@ export function PairwiseCompare({
         )}
       </header>
 
-      {showDiff && (
-        <p className="text-xs text-muted-foreground">
-          Highlighted and dotted-underlined text differs between
-          responses. Differences do not indicate correctness.
-        </p>
+      {(showsDifferences || diffNotice) && (
+        <div className="space-y-1 text-xs text-muted-foreground">
+          {diffNotice && <p>{diffNotice}</p>}
+
+          {showsDifferences && (
+            <p>
+              Highlighted and dotted-underlined text differs between
+              responses. Differences do not indicate correctness.
+            </p>
+          )}
+        </div>
       )}
 
       <div className={`grid gap-3 ${gridClass}`}>
