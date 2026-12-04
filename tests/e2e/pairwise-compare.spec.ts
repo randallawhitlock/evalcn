@@ -693,23 +693,25 @@ test.describe("Pairwise Compare list in embedded mode", () => {
     ]);
   });
 
+  // All axe rules, including color-contrast, scoped to the harness.
+  const scan = (page: Page) =>
+    new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
+
+  // Each state gets its own page, and nothing queries the page after a scan:
+  // in Firefox 159, a role locator run after axe on this page crashed the
+  // content process (signal 11) in every CI attempt.
   for (const theme of ["light", "dark"] as const) {
-    test(`has no axe violations in the ${theme} theme, before and after a failed submit`, async ({
+    test(`has no axe violations in the ${theme} theme before submitting`, async ({
       page,
     }) => {
       await gotoList(page, { theme });
+      expect((await scan(page)).violations).toEqual([]);
+    });
 
-      // All axe rules, including color-contrast, scoped to the harness.
-      // resultTypes keeps the full detail for violations only. The default
-      // full result for this page crashed Firefox 159's content process
-      // (signal 11) in 5 of 8 CI runs; the trimmed one passed 8 of 8.
-      const scan = () =>
-        new AxeBuilder({ page })
-          .include('[data-testid="example"]')
-          .options({ resultTypes: ["violations"] })
-          .analyze();
-
-      expect((await scan()).violations, "before submitting").toEqual([]);
+    test(`has no axe violations in the ${theme} theme after a failed submit`, async ({
+      page,
+    }) => {
+      await gotoList(page, { theme });
 
       // An answered optional criterion shows its clear button, and the
       // failed submit shows the summary and every validation message.
@@ -720,7 +722,7 @@ test.describe("Pairwise Compare list in embedded mode", () => {
         listForm(page).getByRole("button", { name: "Clear answer for Tone" })
       ).toBeVisible();
 
-      expect((await scan()).violations, "after a failed submit").toEqual([]);
+      expect((await scan(page)).violations).toEqual([]);
     });
   }
 });
