@@ -41,7 +41,10 @@ jobs:
   e2e:
     name: End-to-end tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      # Runs every spec in Chromium, Firefox and WebKit.
+      PLAYWRIGHT_ALL_BROWSERS: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,7 +58,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
       # With CI set, playwright.config.ts builds the site and serves the
       # production build.
       - run: pnpm e2e
