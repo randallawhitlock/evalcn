@@ -240,6 +240,21 @@ describe("PairwiseCompare criteria", () => {
       ).toBeInTheDocument();
     });
 
+    it("marks the overall choice on its response panel in words", async () => {
+      const user = userEvent.setup();
+      render(<FormHarness />);
+
+      await user.click(choice("Accuracy", "Prefer B"));
+      const panel = (side: "A" | "B") =>
+        screen.getByRole("region", { name: `Response ${side}` });
+      expect(within(panel("B")).queryByText(/preferred/i)).toBeNull();
+
+      await user.click(choice("Overall", "Prefer A"));
+
+      expect(within(panel("A")).getByText("Preferred overall")).toBeVisible();
+      expect(within(panel("B")).queryByText(/preferred/i)).toBeNull();
+    });
+
     it("treats an empty criteria list like no criteria on screen", () => {
       render(<FormHarness criteria={[]} />);
 

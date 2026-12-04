@@ -960,7 +960,8 @@ export function PairwiseCompare(
 
                 {selected && (
                   <span className="text-xs font-medium">
-                    Selected
+                    {/* With criteria, say which choice the badge follows. */}
+                    {hasCriteria ? "Preferred overall" : "Selected"}
                   </span>
                 )}
               </div>
