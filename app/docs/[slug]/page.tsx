@@ -1,203 +1,378 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Fragment, type ReactNode } from "react";
+
+import { CodeBlock } from "@/components/docs/code-block";
+import { InstallCommand } from "@/components/docs/install-command";
+import { SiteShell } from "@/components/docs/site-shell";
 
 import {
-  PairwiseCompareDemo,
-} from "../../../components/demos/pairwise-compare-demo";
+  componentSlugs,
+  getComponentDoc,
+  type ComponentDoc,
+  type KeyDoc,
+  type PropDoc,
+} from "../content";
 
-const slugs = ["pairwise-compare"] as const;
-
-// Only the slugs above exist; any other path is a 404 at build time.
+// Only the documented slugs exist; any other path is a 404 at build time.
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return slugs.map((slug) => ({ slug }));
+  return componentSlugs.map((slug) => ({ slug }));
 }
 
-const props = [
-  ["prompt", "string", "Optional evaluation prompt"],
-  ["responseA", "CompareResponse", "First response"],
-  ["responseB", "CompareResponse", "Second response"],
-  ["value", "Preference | null", "Selected preference"],
-  ["onValueChange", "function", "Preference callback"],
-  ["rationale", "string", "Current rationale"],
-  ["onRationaleChange", "function", "Rationale callback"],
-  ["onSubmit", "function", "Evaluation submission callback"],
-  ["blind", "boolean", "Hide response labels"],
-  ["showDiff", "boolean", "Highlight text differences"],
-  ["requireRationale", "boolean", "Require nonempty rationale"],
-  ["layout", "string", "Responsive, stacked or side-by-side"],
-  ["disabled", "boolean", "Disable reviewer interaction"],
-  ["submitting", "boolean", "Externally controlled pending state"],
-  ["className", "string", "Additional CSS classes"],
+type PageProps = {
+  params: Promise<{ slug: string }>;
+};
+
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const doc = getComponentDoc(slug);
+
+  return doc ? { title: doc.title, description: doc.summary } : {};
+}
+
+const sections = [
+  { id: "example", title: "Example" },
+  { id: "installation", title: "Installation" },
+  { id: "usage", title: "Usage" },
+  { id: "props", title: "Props" },
+  { id: "keyboard", title: "Keyboard" },
+  { id: "accessibility", title: "Accessibility" },
+  { id: "limitations", title: "Known limitations" },
 ] as const;
 
-export default async function ComponentPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
-  const { slug } = await params;
+type SectionId = (typeof sections)[number]["id"];
 
-  if (slug !== "pairwise-compare") {
+function sectionTitle(id: SectionId): string {
+  return sections.find((section) => section.id === id)?.title ?? id;
+}
+
+function Section({ id, children }: { id: SectionId; children: ReactNode }) {
+  return (
+    <section id={id} className="scroll-mt-6 space-y-5">
+      <h2
+        id={`${id}-heading`}
+        className="text-[1.625rem] leading-tight font-bold tracking-[-0.01em]"
+      >
+        {sectionTitle(id)}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function ProseList({ items }: { items: readonly ReactNode[] }) {
+  return (
+    <ul className="max-w-[75ch] list-disc space-y-2.5 pl-5 leading-relaxed marker:text-muted-foreground">
+      {items.map((item, index) => (
+        <li key={index}>{item}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Keys({ keys }: { keys: KeyDoc["keys"] }) {
+  return keys.map((combination, index) => (
+    <Fragment key={combination.join("+")}>
+      {index > 0 && <span className="px-1.5 text-muted-foreground">or</span>}
+      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+        {combination.map((key, keyIndex) => (
+          <Fragment key={key}>
+            {keyIndex > 0 && <span aria-hidden="true">+</span>}
+            <kbd>{key}</kbd>
+          </Fragment>
+        ))}
+      </span>
+    </Fragment>
+  ));
+}
+
+const tableClass = "w-full border-collapse text-left text-[0.9375rem]";
+const headCellClass = "px-3 py-2.5 text-sm font-semibold";
+const cellClass = "px-3 py-3 align-top";
+
+function PropDefault({ prop }: { prop: PropDoc }) {
+  if (prop.required) return <span className="font-semibold">Required</span>;
+  if (prop.defaultValue) return <code>{prop.defaultValue}</code>;
+  return <span className="text-muted-foreground">None</span>;
+}
+
+/*
+ * Reference data is a native table where the docs column is wide enough, and
+ * a description list below that, so nothing scrolls sideways on a phone. Only
+ * one of the two is displayed (and exposed to assistive technology) at a time.
+ */
+function PropsReference({ doc }: { doc: ComponentDoc }) {
+  return (
+    <>
+      <div className="hidden overflow-hidden rounded-lg border @3xl/docs:block">
+        <table className={tableClass}>
+          <caption className="sr-only">{doc.title} props</caption>
+          <thead className="bg-muted">
+            <tr>
+              <th scope="col" className={`${headCellClass} w-[11rem]`}>
+                Prop
+              </th>
+              <th scope="col" className={`${headCellClass} w-[25%]`}>
+                Type
+              </th>
+              <th scope="col" className={`${headCellClass} w-[7rem]`}>
+                Default
+              </th>
+              <th scope="col" className={headCellClass}>
+                Description
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {doc.props.map((prop) => (
+              <tr key={prop.name} className="border-t">
+                <th scope="row" className={`${cellClass} font-normal`}>
+                  <code className="font-semibold">{prop.name}</code>
+                </th>
+                <td className={`${cellClass} [overflow-wrap:anywhere]`}>
+                  <code>{prop.type}</code>
+                </td>
+                <td className={cellClass}>
+                  <PropDefault prop={prop} />
+                </td>
+                <td className={`${cellClass} leading-relaxed`}>
+                  {prop.description}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <dl className="border-b @3xl/docs:hidden">
+        {doc.props.map((prop) => (
+          <div
+            key={prop.name}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1.5 border-t py-4"
+          >
+            <dt>
+              <code className="font-semibold">{prop.name}</code>
+            </dt>
+            <dd className="text-sm">
+              {prop.required ? (
+                <span className="font-semibold">Required</span>
+              ) : prop.defaultValue ? (
+                <>
+                  <span className="text-muted-foreground">Default</span>{" "}
+                  <code>{prop.defaultValue}</code>
+                </>
+              ) : (
+                <span className="text-muted-foreground">Optional</span>
+              )}
+            </dd>
+            <dd className="col-span-2 text-muted-foreground [overflow-wrap:anywhere]">
+              <span className="sr-only">Type: </span>
+              <code>{prop.type}</code>
+            </dd>
+            <dd className="col-span-2 leading-relaxed">{prop.description}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+function ConstantsReference({ doc }: { doc: ComponentDoc }) {
+  if (!doc.constants) return null;
+
+  return (
+    <>
+      <div className="hidden overflow-hidden rounded-lg border @2xl/docs:block">
+        <table className={tableClass}>
+          <caption className="sr-only">{doc.title} exported constants</caption>
+          <thead className="bg-muted">
+            <tr>
+              <th scope="col" className={`${headCellClass} w-[12rem]`}>
+                Name
+              </th>
+              <th scope="col" className={`${headCellClass} w-[7rem]`}>
+                Value
+              </th>
+              <th scope="col" className={headCellClass}>
+                Meaning
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {doc.constants.map((constant) => (
+              <tr key={constant.name} className="border-t">
+                <th scope="row" className={`${cellClass} font-normal`}>
+                  <code className="font-semibold">{constant.name}</code>
+                </th>
+                <td className={cellClass}>
+                  <code>{constant.value}</code>
+                </td>
+                <td className={`${cellClass} leading-relaxed`}>
+                  {constant.description}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <dl className="border-b @2xl/docs:hidden">
+        {doc.constants.map((constant) => (
+          <div
+            key={constant.name}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1.5 border-t py-4"
+          >
+            <dt>
+              <code className="font-semibold">{constant.name}</code>
+            </dt>
+            <dd>
+              <span className="sr-only">Value: </span>
+              <code>{constant.value}</code>
+            </dd>
+            <dd className="col-span-2 leading-relaxed">
+              {constant.description}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+export default async function ComponentPage({ params }: PageProps) {
+  const { slug } = await params;
+  const doc = getComponentDoc(slug);
+
+  if (!doc) {
     notFound();
   }
 
   return (
-    <main className="mx-auto max-w-4xl space-y-10 px-5 py-12">
-      <Link
-        href="/"
-        className="text-sm text-muted-foreground hover:text-foreground"
-      >
-        Back to evalcn
-      </Link>
+    <SiteShell current="docs">
+      <div className="mx-auto max-w-[76rem] px-4 pt-10 pb-20 @3xl/page:px-8 @3xl/page:pt-14">
+        <header className="max-w-[75ch] space-y-4">
+          <h1 className="text-[2.25rem] leading-[1.05] font-bold tracking-[-0.015em] @3xl/page:text-[3rem]">
+            {doc.title}
+          </h1>
+          <p className="text-lg leading-relaxed">{doc.summary}</p>
+          <p className="text-sm text-muted-foreground">
+            <span className="font-semibold text-foreground">Status:</span>{" "}
+            {doc.status}
+          </p>
+        </header>
 
-      <header className="space-y-3">
-        <h1 className="text-4xl font-bold tracking-tight">
-          Pairwise Compare
-        </h1>
-
-        <p className="text-lg text-muted-foreground">
-          Compare two AI-generated responses and collect
-          a human preference with an optional rationale.
-        </p>
-      </header>
-
-      <section className="space-y-4">
-        <h2 className="text-2xl font-semibold">
-          Preview
-        </h2>
-
-        <PairwiseCompareDemo />
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-2xl font-semibold">
-          Installation
-        </h2>
-
-        <p className="text-sm text-muted-foreground">
-          Local registry installation for development.
-        </p>
-
-        <pre className="overflow-x-auto rounded-lg border bg-muted p-4 text-sm">
-          pnpm dlx shadcn@latest add http://localhost:3000/r/pairwise-compare.json
-        </pre>
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-2xl font-semibold">
-          Usage
-        </h2>
-
-        <pre className="overflow-x-auto rounded-lg border bg-muted p-4 text-sm">
-{`<PairwiseCompare
-  key={pairId}
-  prompt={prompt}
-  responseA={responseA}
-  responseB={responseB}
-  value={preference}
-  onValueChange={setPreference}
-  rationale={rationale}
-  onRationaleChange={setRationale}
-  onSubmit={saveEvaluation}
-  blind
-  showDiff
-/>`}
-        </pre>
-
-        <ul className="list-disc space-y-2 pl-5 text-sm">
-          <li>
-            Preference and rationale are controlled by your application.
-            When the response pair changes, reset them or re-associate
-            them with the new pair, and key the component by the pair id
-            so its internal pending and error state resets too.
-          </li>
-          <li>
-            The component renders its own <code>&lt;form&gt;</code>.
-            Do not nest it inside another form.
-          </li>
-        </ul>
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-2xl font-semibold">
-          Props
-        </h2>
-
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b bg-muted">
-              <tr>
-                <th scope="col" className="p-3">Prop</th>
-                <th scope="col" className="p-3">Type</th>
-                <th scope="col" className="p-3">Description</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {props.map(([name, type, description]) => (
-                <tr key={name} className="border-b last:border-0">
-                  <th scope="row" className="p-3 font-mono text-xs">
-                    {name}
-                  </th>
-                  <td className="p-3 font-mono text-xs">
-                    {type}
-                  </td>
-                  <td className="p-3">
-                    {description}
-                  </td>
-                </tr>
+        <div className="mt-10 grid gap-10 @5xl/page:mt-14 @5xl/page:grid-cols-[10rem_minmax(0,1fr)] @5xl/page:gap-14">
+          <nav
+            aria-labelledby="on-this-page"
+            className="@5xl/page:sticky @5xl/page:top-6 @5xl/page:self-start"
+          >
+            <p id="on-this-page" className="mb-1 text-sm font-semibold">
+              On this page
+            </p>
+            <ul className="flex flex-wrap gap-x-4 @5xl/page:flex-col">
+              {sections.map((section) => (
+                <li key={section.id}>
+                  <a
+                    href={`#${section.id}`}
+                    className="inline-flex min-h-11 items-center text-[0.9375rem] text-muted-foreground underline-offset-[0.2em] hover:text-foreground hover:underline @5xl/page:min-h-9"
+                  >
+                    {section.title}
+                  </a>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          </nav>
+
+          <div className="@container/docs min-w-0 space-y-16">
+            <Section id="example">{doc.example}</Section>
+
+            <Section id="installation">
+              <div className="max-w-[75ch] space-y-4">
+                <InstallCommand command={doc.install.command} />
+                <p className="leading-relaxed text-muted-foreground">
+                  {doc.install.note}
+                </p>
+              </div>
+            </Section>
+
+            <Section id="usage">
+              <CodeBlock code={doc.usage.code} label="Usage example" />
+              <ProseList items={doc.usage.notes} />
+            </Section>
+
+            <Section id="props">
+              <PropsReference doc={doc} />
+
+              {doc.types && (
+                <div className="space-y-3 pt-4">
+                  <h3 id="types-heading" className="text-lg font-bold">
+                    Types
+                  </h3>
+                  <CodeBlock code={doc.types} label="Type definitions" />
+                </div>
+              )}
+
+              {doc.constants && (
+                <div className="space-y-3 pt-4">
+                  <h3 id="constants-heading" className="text-lg font-bold">
+                    Exported constants
+                  </h3>
+                  <ConstantsReference doc={doc} />
+                </div>
+              )}
+            </Section>
+
+            <Section id="keyboard">
+              <div className="max-w-[75ch] overflow-hidden rounded-lg border">
+                <table className={tableClass}>
+                  <caption className="sr-only">
+                    {doc.title} keyboard interaction
+                  </caption>
+                  <thead className="bg-muted">
+                    <tr>
+                      <th scope="col" className={`${headCellClass} w-[45%]`}>
+                        Keys
+                      </th>
+                      <th scope="col" className={headCellClass}>
+                        Action
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {doc.keyboard.rows.map((row) => (
+                      <tr key={row.keys.flat().join(" ")} className="border-t">
+                        <th scope="row" className={`${cellClass} font-normal`}>
+                          <Keys keys={row.keys} />
+                        </th>
+                        <td className={`${cellClass} leading-relaxed`}>
+                          {row.action}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {doc.keyboard.note && (
+                <p className="max-w-[75ch] leading-relaxed">
+                  {doc.keyboard.note}
+                </p>
+              )}
+            </Section>
+
+            <Section id="accessibility">
+              <ProseList items={doc.accessibility} />
+            </Section>
+
+            <Section id="limitations">
+              <ProseList items={doc.limitations} />
+            </Section>
+          </div>
         </div>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-2xl font-semibold">
-          Accessibility
-        </h2>
-
-        <ul className="list-disc space-y-2 pl-5 text-sm">
-          <li>Native keyboard-accessible preference controls.</li>
-          <li>Visible focus indicators and semantic grouping.</li>
-          <li>Ctrl or Cmd + Enter submits from within the form.</li>
-          <li>Differences use highlighting and underlining.</li>
-          <li>Submission errors are announced as alerts.</li>
-        </ul>
-
-        <p className="text-sm text-muted-foreground">
-          WCAG 2.2 AA is the target.
-          A complete accessibility audit is pending.
-        </p>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-2xl font-semibold">
-          Known limitations
-        </h2>
-
-        <ul className="list-disc space-y-2 pl-5 text-sm">
-          <li>Responses currently render as plain text.</li>
-          <li>
-            Blind mode only hides labels on screen. It is not a security
-            boundary: labels passed as props still reach the browser. For
-            a truly blind evaluation, do not send model identities to the
-            client.
-          </li>
-          <li>The consumer controls comparison ordering.</li>
-          {/* Mirrors DIFF_WORD_LIMIT, DIFF_LINE_LIMIT and DIFF_TIMEOUT_MS. */}
-          <li>
-            Differences are computed word by word up to 20,000 combined
-            characters (both responses together), line by line up to
-            200,000, and not at all above that. Each comparison has a
-            50&nbsp;ms budget. When differences are not shown, the
-            original text renders with a short notice.
-          </li>
-          <li>Evaluation persistence is the consumer&apos;s responsibility.</li>
-        </ul>
-      </section>
-    </main>
+      </div>
+    </SiteShell>
   );
 }
