@@ -1,70 +1,74 @@
-import * as React from "react"
-import { OpenInV0Button } from "@/components/open-in-v0-button"
-import { HelloWorld } from "@/registry/new-york/blocks/hello-world/hello-world"
-import { ExampleForm } from "@/registry/new-york/blocks/example-form/example-form"
-import PokemonPage from "@/registry/new-york/blocks/complex-component/page"
-import { ExampleCard } from "@/registry/new-york/blocks/example-with-css/example-card"
-// This page displays items from the custom registry.
-// You are free to implement this with your own design as needed.
+import Link from "next/link";
 
-export default function Home() {
+import {
+  PairwiseCompareDemo,
+} from "../components/demos/pairwise-compare-demo";
+
+export default function HomePage() {
   return (
-    <div className="max-w-3xl mx-auto flex flex-col min-h-svh px-4 py-8 gap-8">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold tracking-tight">Custom Registry</h1>
-        <p className="text-muted-foreground">
-          A custom registry for distributing code using shadcn.
-        </p>
+    <main className="mx-auto max-w-5xl px-5 py-12 sm:py-20">
+      <header className="flex items-center justify-between gap-4">
+        <Link
+          href="/"
+          className="text-xl font-bold tracking-tight"
+        >
+          evalcn
+        </Link>
+
+        <Link
+          href="/docs/pairwise-compare"
+          className="text-sm text-muted-foreground hover:text-foreground"
+        >
+          Documentation
+        </Link>
       </header>
-      <main className="flex flex-col flex-1 gap-8">
-        <div className="flex flex-col gap-4 border rounded-lg p-4 min-h-[450px] relative">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm text-muted-foreground sm:pl-3">
-              A simple hello world component
-            </h2>
-            <OpenInV0Button name="hello-world" className="w-fit" />
-          </div>
-          <div className="flex items-center justify-center min-h-[400px] relative">
-            <HelloWorld />
-          </div>
+
+      <section className="space-y-6 py-16 sm:py-24">
+        <p className="text-sm font-medium text-muted-foreground">
+          Open-source evaluation components
+        </p>
+
+        <h1 className="max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">
+          The missing UI layer for AI evaluation.
+        </h1>
+
+        <p className="max-w-2xl text-lg leading-relaxed text-muted-foreground">
+          Accessible, composable React components for comparing,
+          scoring, annotating and reviewing AI outputs.
+          Bring your own models, data and evaluation framework.
+        </p>
+
+        <Link
+          href="/docs/pairwise-compare"
+          className="inline-flex min-h-11 items-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          Explore the first component
+        </Link>
+
+        <p className="text-xs text-muted-foreground">
+          MIT licensed · TypeScript · Tailwind CSS · shadcn registry
+        </p>
+      </section>
+
+      <section className="space-y-6">
+        <div className="space-y-2">
+          <h2 className="text-2xl font-semibold tracking-tight">
+            Pairwise Compare
+          </h2>
+
+          <p className="text-muted-foreground">
+            Compare two responses, inspect their differences
+            and submit a human preference.
+          </p>
         </div>
 
-        <div className="flex flex-col gap-4 border rounded-lg p-4 min-h-[450px] relative">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm text-muted-foreground sm:pl-3">
-              A contact form with Zod validation.
-            </h2>
-            <OpenInV0Button name="example-form" className="w-fit" />
-          </div>
-          <div className="flex items-center justify-center min-h-[500px] relative">
-            <ExampleForm />
-          </div>
-        </div>
+        <PairwiseCompareDemo />
+      </section>
 
-        <div className="flex flex-col gap-4 border rounded-lg p-4 min-h-[450px] relative">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm text-muted-foreground sm:pl-3">
-              A complex component showing hooks, libs and components.
-            </h2>
-            <OpenInV0Button name="complex-component" className="w-fit" />
-          </div>
-          <div className="flex items-center justify-center min-h-[400px] relative">
-            <PokemonPage />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-4 border rounded-lg p-4 min-h-[450px] relative">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm text-muted-foreground sm:pl-3">
-              A login form with a CSS file.
-            </h2>
-            <OpenInV0Button name="example-with-css" className="w-fit" />
-          </div>
-          <div className="flex items-center justify-center min-h-[400px] relative">
-            <ExampleCard />
-          </div>
-        </div>
-      </main>
-    </div>
-  )
+      <footer className="mt-16 border-t py-6 text-sm text-muted-foreground">
+        evalcn — Your data. Your components.
+        Your evaluation workflow.
+      </footer>
+    </main>
+  );
 }

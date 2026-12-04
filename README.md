@@ -1,23 +1,145 @@
-# registry-template
+# evalcn
 
-You can use the `shadcn` CLI to run your own component registry. Running your own
-component registry allows you to distribute your custom components, hooks, pages, and
-other files to any React project.
+Accessible React components for LLM evaluation and human review, distributed as a shadcn registry.
 
-> [!IMPORTANT]  
-> This template uses Tailwind v4. For Tailwind v3, see [registry-template-v3](https://github.com/shadcn-ui/registry-template-v3).
+## Status
 
-## Getting Started
+Early development, pre-release. Pairwise Compare is the only component, and it is still being hardened. Nothing is deployed yet, so there is no public registry URL.
 
-This is a template for creating a custom registry using Next.js.
+## What Pairwise Compare does today
 
-- The template uses a `registry.json` file to define components and their files.
-- The `shadcn build` command is used to build the registry.
-- The registry items are served as static files under `public/r/[name].json`.
-- The template also includes a route handler for serving registry items.
-- Every registry item are compatible with the `shadcn` CLI.
-- We have also added v0 integration using the `Open in v0` api.
+- Controlled preference: `a`, `b`, `tie` or `neither`, with `null` before a choice.
+- Controlled rationale, optional by default or required with `requireRationale`.
+- Blind mode hides response labels on screen.
+- Neutral differences: highlighted, dotted-underlined text with a note that differences do not indicate correctness.
+  - Word diff while both responses together are at most `DIFF_WORD_LIMIT` (20,000) characters.
+  - Line diff up to `DIFF_LINE_LIMIT` (200,000) characters, with a notice.
+  - Above that, no diff is computed. Each diff gets `DIFF_TIMEOUT_MS` (50 ms); when differences are not shown, the original text renders with a notice.
+- Async submission: `onSubmit` may return a promise. Duplicate submits are ignored while it is pending, and a rejection shows an error alert while the form stays usable for a retry.
+- Ctrl+Enter or Cmd+Enter submits from inside the form.
+- Submissions carry the stable `responseAId` and `responseBId`.
+- Model output renders as plain text. It is never parsed as HTML.
 
-## Documentation
+## Install
 
-Visit the [shadcn documentation](https://ui.shadcn.com/docs/registry) to view the full documentation.
+Only a local registry exists for now. In this repository:
+
+```bash
+pnpm install
+pnpm registry:build
+pnpm dev
+```
+
+Then, in a project that has a shadcn `components.json`:
+
+```bash
+pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json
+```
+
+With the default aliases this writes `components/evalcn/pairwise-compare.tsx` and adds `diff` to your dependencies. A public registry URL and the `@evalcn` namespace will follow deployment.
+
+## Usage
+
+The component is fully controlled. Your application owns preference, rationale and persistence.
+
+```tsx
+"use client";
+
+import { useState } from "react";
+
+import {
+  PairwiseCompare,
+  type CompareResponse,
+  type PairwiseDecision,
+  type Preference,
+} from "@/components/evalcn/pairwise-compare";
+
+interface Pair {
+  id: string;
+  prompt: string;
+  responseA: CompareResponse;
+  responseB: CompareResponse;
+}
+
+function ReviewPair({
+  pair,
+  onDecision,
+}: {
+  pair: Pair;
+  onDecision: (decision: PairwiseDecision) => Promise<void>;
+}) {
+  const [preference, setPreference] = useState<Preference | null>(null);
+  const [rationale, setRationale] = useState("");
+
+  return (
+    <PairwiseCompare
+      prompt={pair.prompt}
+      responseA={pair.responseA}
+      responseB={pair.responseB}
+      value={preference}
+      onValueChange={setPreference}
+      rationale={rationale}
+      onRationaleChange={setRationale}
+      onSubmit={onDecision}
+      blind
+      showDiff
+    />
+  );
+}
+
+// Key by pair id so preference, rationale and pending state reset.
+export function ReviewScreen({
+  pair,
+  saveDecision,
+}: {
+  pair: Pair;
+  saveDecision: (decision: PairwiseDecision) => Promise<void>;
+}) {
+  return <ReviewPair key={pair.id} pair={pair} onDecision={saveDecision} />;
+}
+```
+
+## Known limitations
+
+- Blind mode is presentation-only. Labels passed as props still reach the browser, so a truly blind evaluation must not send model identities to the client.
+- When the response pair changes, reset or re-associate the controlled preference and rationale, and key the component (or its state owner) by the pair id.
+- The component renders its own `<form>`. Do not nest it inside another form.
+- Responsive styles use viewport breakpoints rather than container width, and highlighted differences are not yet announced to screen readers. Both are being fixed next.
+
+## Roadmap
+
+1. v0.1 preview: Pairwise Compare.
+2. Public launch: Rubric Scorer and Review Queue join Pairwise Compare.
+3. Second wave: Eval Matrix and Model Leaderboard.
+4. Third wave: Span Annotator.
+5. v1.0: API freeze.
+
+## Accessibility
+
+evalcn targets WCAG 2.2 AA. It makes no conformance claim until manual testing has been carried out and logged.
+
+## Development
+
+Requires Node 22 and pnpm (the version is pinned in `package.json`).
+
+| Script                | What it does                                                       |
+| --------------------- | ------------------------------------------------------------------ |
+| `pnpm dev`            | Start the docs site with the dev server.                           |
+| `pnpm build`          | Build the registry into `public/r`, then the Next.js site.         |
+| `pnpm start`          | Serve the production build.                                        |
+| `pnpm typecheck`      | Type-check the project with `tsc --noEmit`.                        |
+| `pnpm lint`           | Lint the whole repository with ESLint; any warning fails.          |
+| `pnpm test`           | Run the Vitest unit tests.                                         |
+| `pnpm e2e`            | Run Playwright browser tests. None exist yet.                      |
+| `pnpm registry:build` | Generate the registry JSON in `public/r` with the shadcn CLI.      |
+| `pnpm smoke`          | Install every registry item into a fresh app. Not implemented yet. |
+
+Contributors and coding agents should read [AGENTS.md](AGENTS.md) first. It holds the project's engineering rules.
+
+## Data
+
+All fixtures in `fixtures/` are synthetic and labeled as such. The repository contains no real benchmark results yet.
+
+## License
+
+[MIT](LICENSE)
