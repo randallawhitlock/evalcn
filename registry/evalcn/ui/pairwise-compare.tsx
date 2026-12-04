@@ -862,9 +862,12 @@ export function PairwiseCompare(
   const overallInvalid = isInvalid("overall");
   const rationaleInvalid = isInvalid("rationale");
 
+  // Plain divs, not <header> and <footer>: outside <main> or a sectioning
+  // element those become page-wide banner and contentinfo landmarks, which
+  // repeat for every instance on the page.
   const content = (
     <>
-      <header className="space-y-2">
+      <div className="space-y-2">
         <h2
           id={headingId}
           className="text-lg font-semibold [overflow-wrap:anywhere]"
@@ -895,7 +898,7 @@ export function PairwiseCompare(
             </p>
           </div>
         )}
-      </header>
+      </div>
 
       <p
         id={statusId}
@@ -1170,7 +1173,7 @@ export function PairwiseCompare(
           </p>
         )}
 
-        <footer className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
             Ctrl / Cmd + Enter to submit
           </p>
@@ -1187,7 +1190,7 @@ export function PairwiseCompare(
           >
             {isSubmitting ? "Submitting..." : "Submit evaluation"}
           </button>
-        </footer>
+        </div>
       </form>
 
       {/* Outside the form: aria-busy can silence live regions inside it. */}

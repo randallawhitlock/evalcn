@@ -1080,6 +1080,19 @@ describe("PairwiseCompare criteria", () => {
       ).toBeDisabled();
     });
 
+    it("adds no page-wide landmarks, however many instances there are", () => {
+      render(
+        <>
+          <FormHarness title="First" />
+          <FormHarness title="Second" />
+          <EmbeddedHarness title="Third" />
+        </>
+      );
+
+      expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+      expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+    });
+
     it("validates only the instances asked to show validation", () => {
       render(
         <>
@@ -1120,6 +1133,7 @@ describe("PairwiseCompare criteria", () => {
           <EmbeddedHarness title="Pair 1" showValidation />
           <EmbeddedHarness title="Pair 2" />
           <FormHarness title="Single pair" />
+          <FormHarness title="Another single pair" />
         </>,
       ],
     ])("has no axe violations: %s", async (_, tree) => {
