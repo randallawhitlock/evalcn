@@ -1,83 +1,145 @@
 # evalcn
 
-**The missing UI layer for AI evaluation.**
+Accessible React components for LLM evaluation and human review, distributed as a shadcn registry.
 
-evalcn is an open-source collection of accessible React components for building LLM evaluation, human review, annotation and model comparison interfaces.
+## Status
 
-Bring your own models, data and evaluation framework.
+Early development, pre-release. Pairwise Compare is the only component, and it is still being hardened. Nothing is deployed yet, so there is no public registry URL.
 
-## Why evalcn?
+## What Pairwise Compare does today
 
-Running AI evaluations is increasingly straightforward. Building the interfaces that humans use to inspect, score and review those evaluations remains a significant engineering challenge.
+- Controlled preference: `a`, `b`, `tie` or `neither`, with `null` before a choice.
+- Controlled rationale, optional by default or required with `requireRationale`.
+- Blind mode hides response labels on screen.
+- Neutral differences: highlighted, dotted-underlined text with a note that differences do not indicate correctness.
+  - Word diff while both responses together are at most `DIFF_WORD_LIMIT` (20,000) characters.
+  - Line diff up to `DIFF_LINE_LIMIT` (200,000) characters, with a notice.
+  - Above that, no diff is computed. Each diff gets `DIFF_TIMEOUT_MS` (50 ms); when differences are not shown, the original text renders with a notice.
+- Async submission: `onSubmit` may return a promise. Duplicate submits are ignored while it is pending, and a rejection shows an error alert while the form stays usable for a retry.
+- Ctrl+Enter or Cmd+Enter submits from inside the form.
+- Submissions carry the stable `responseAId` and `responseBId`.
+- Model output renders as plain text. It is never parsed as HTML.
 
-evalcn provides reusable, independently installable components that solve this problem.
+## Install
 
-## Features
+Only a local registry exists for now. In this repository:
 
-- Editable component source through the shadcn registry
-- Fully typed React component APIs
-- Controlled state
-- Backend-independent architecture
-- Keyboard-first interactions
-- Light and dark theme compatibility
-- Minimal runtime dependencies
-- MIT license
+```bash
+pnpm install
+pnpm registry:build
+pnpm dev
+```
 
-## Component Roadmap
+Then, in a project that has a shadcn `components.json`:
 
-| Component         | Release |
-| ----------------- | ------- |
-| Pairwise Compare  | Preview |
-| Rubric Scorer     | Planned |
-| Review Queue      | Planned |
-| Evaluation Matrix | Planned |
-| Model Leaderboard | Planned |
-| Span Annotator    | Planned |
+```bash
+pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json
+```
 
-## Getting Started
+With the default aliases this writes `components/evalcn/pairwise-compare.tsx` and adds `diff` to your dependencies. A public registry URL and the `@evalcn` namespace will follow deployment.
 
-This project uses pnpm.
+## Usage
 
-Install dependencies with `pnpm install`.
+The component is fully controlled. Your application owns preference, rationale and persistence.
 
-Generate the component registry with `pnpm registry:build`.
+```tsx
+"use client";
 
-Start the development server with `pnpm dev`.
+import { useState } from "react";
 
-Open [http://localhost:3000](http://localhost:3000) to explore the demonstration.
+import {
+  PairwiseCompare,
+  type CompareResponse,
+  type PairwiseDecision,
+  type Preference,
+} from "@/components/evalcn/pairwise-compare";
 
-## Installation
+interface Pair {
+  id: string;
+  prompt: string;
+  responseA: CompareResponse;
+  responseB: CompareResponse;
+}
 
-With the local registry running:
+function ReviewPair({
+  pair,
+  onDecision,
+}: {
+  pair: Pair;
+  onDecision: (decision: PairwiseDecision) => Promise<void>;
+}) {
+  const [preference, setPreference] = useState<Preference | null>(null);
+  const [rationale, setRationale] = useState("");
 
-`pnpm dlx shadcn@latest add http://localhost:3000/r/pairwise-compare.json`
+  return (
+    <PairwiseCompare
+      prompt={pair.prompt}
+      responseA={pair.responseA}
+      responseB={pair.responseB}
+      value={preference}
+      onValueChange={setPreference}
+      rationale={rationale}
+      onRationaleChange={setRationale}
+      onSubmit={onDecision}
+      blind
+      showDiff
+    />
+  );
+}
 
-Public installation instructions will be added when the registry is deployed.
+// Key by pair id so preference, rationale and pending state reset.
+export function ReviewScreen({
+  pair,
+  saveDecision,
+}: {
+  pair: Pair;
+  saveDecision: (decision: PairwiseDecision) => Promise<void>;
+}) {
+  return <ReviewPair key={pair.id} pair={pair} onDecision={saveDecision} />;
+}
+```
 
-## Architecture
+## Known limitations
 
-Components receive evaluation data through typed props and communicate changes through callbacks.
+- Blind mode is presentation-only. Labels passed as props still reach the browser, so a truly blind evaluation must not send model identities to the client.
+- When the response pair changes, reset or re-associate the controlled preference and rationale, and key the component (or its state owner) by the pair id.
+- The component renders its own `<form>`. Do not nest it inside another form.
+- Responsive styles use viewport breakpoints rather than container width, and highlighted differences are not yet announced to screen readers. Both are being fixed next.
 
-evalcn does not require a database, API, application state management library or specific LLM provider.
+## Roadmap
 
-The consuming application owns evaluation state and persistence.
+1. v0.1 preview: Pairwise Compare.
+2. Public launch: Rubric Scorer and Review Queue join Pairwise Compare.
+3. Second wave: Eval Matrix and Model Leaderboard.
+4. Third wave: Span Annotator.
+5. v1.0: API freeze.
 
 ## Accessibility
 
-evalcn targets WCAG 2.2 AA and prioritizes native semantic controls, keyboard navigation, visible focus indicators and screen reader compatibility.
+evalcn targets WCAG 2.2 AA. It makes no conformance claim until manual testing has been carried out and logged.
 
-Accessibility auditing is ongoing.
+## Development
 
-## Demo Data
+Requires Node 22 and pnpm (the version is pinned in `package.json`).
 
-The initial demonstration uses synthetic evaluation fixtures. These examples do not represent actual model benchmark results.
+| Script                | What it does                                                       |
+| --------------------- | ------------------------------------------------------------------ |
+| `pnpm dev`            | Start the docs site with the dev server.                           |
+| `pnpm build`          | Build the registry into `public/r`, then the Next.js site.         |
+| `pnpm start`          | Serve the production build.                                        |
+| `pnpm typecheck`      | Type-check the project with `tsc --noEmit`.                        |
+| `pnpm lint`           | Lint the whole repository with ESLint; any warning fails.          |
+| `pnpm test`           | Run the Vitest unit tests.                                         |
+| `pnpm e2e`            | Run Playwright browser tests. None exist yet.                      |
+| `pnpm registry:build` | Generate the registry JSON in `public/r` with the shadcn CLI.      |
+| `pnpm smoke`          | Install every registry item into a fresh app. Not implemented yet. |
 
-## Contributing
+Contributors and coding agents should read [AGENTS.md](AGENTS.md) first. It holds the project's engineering rules.
 
-Contributions are welcome.
+## Data
 
-Read AGENTS.md for the project's engineering principles, architectural decisions and accessibility requirements.
+All fixtures in `fixtures/` are synthetic and labeled as such. The repository contains no real benchmark results yet.
 
 ## License
 
-MIT
+[MIT](LICENSE)
