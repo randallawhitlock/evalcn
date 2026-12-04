@@ -1,23 +1,83 @@
-# registry-template
+# evalcn
 
-You can use the `shadcn` CLI to run your own component registry. Running your own
-component registry allows you to distribute your custom components, hooks, pages, and
-other files to any React project.
+**The missing UI layer for AI evaluation.**
 
-> [!IMPORTANT]  
-> This template uses Tailwind v4. For Tailwind v3, see [registry-template-v3](https://github.com/shadcn-ui/registry-template-v3).
+evalcn is an open-source collection of accessible React components for building LLM evaluation, human review, annotation and model comparison interfaces.
+
+Bring your own models, data and evaluation framework.
+
+## Why evalcn?
+
+Running AI evaluations is increasingly straightforward. Building the interfaces that humans use to inspect, score and review those evaluations remains a significant engineering challenge.
+
+evalcn provides reusable, independently installable components that solve this problem.
+
+## Features
+
+- Editable component source through the shadcn registry
+- Fully typed React component APIs
+- Controlled state
+- Backend-independent architecture
+- Keyboard-first interactions
+- Light and dark theme compatibility
+- Minimal runtime dependencies
+- MIT license
+
+## Component Roadmap
+
+| Component         | Release |
+| ----------------- | ------- |
+| Pairwise Compare  | Preview |
+| Rubric Scorer     | Planned |
+| Review Queue      | Planned |
+| Evaluation Matrix | Planned |
+| Model Leaderboard | Planned |
+| Span Annotator    | Planned |
 
 ## Getting Started
 
-This is a template for creating a custom registry using Next.js.
+This project uses pnpm.
 
-- The template uses a `registry.json` file to define components and their files.
-- The `shadcn build` command is used to build the registry.
-- The registry items are served as static files under `public/r/[name].json`.
-- The template also includes a route handler for serving registry items.
-- Every registry item are compatible with the `shadcn` CLI.
-- We have also added v0 integration using the `Open in v0` api.
+Install dependencies with `pnpm install`.
 
-## Documentation
+Generate the component registry with `pnpm registry:build`.
 
-Visit the [shadcn documentation](https://ui.shadcn.com/docs/registry) to view the full documentation.
+Start the development server with `pnpm dev`.
+
+Open [http://localhost:3000](http://localhost:3000) to explore the demonstration.
+
+## Installation
+
+With the local registry running:
+
+`pnpm dlx shadcn@latest add http://localhost:3000/r/pairwise-compare.json`
+
+Public installation instructions will be added when the registry is deployed.
+
+## Architecture
+
+Components receive evaluation data through typed props and communicate changes through callbacks.
+
+evalcn does not require a database, API, application state management library or specific LLM provider.
+
+The consuming application owns evaluation state and persistence.
+
+## Accessibility
+
+evalcn targets WCAG 2.2 AA and prioritizes native semantic controls, keyboard navigation, visible focus indicators and screen reader compatibility.
+
+Accessibility auditing is ongoing.
+
+## Demo Data
+
+The initial demonstration uses synthetic evaluation fixtures. These examples do not represent actual model benchmark results.
+
+## Contributing
+
+Contributions are welcome.
+
+Read AGENTS.md for the project's engineering principles, architectural decisions and accessibility requirements.
+
+## License
+
+MIT
