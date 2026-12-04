@@ -418,12 +418,24 @@ export function PairwiseCompare({
 
   const statusText = describeDiff(diff);
 
+  // While the consumer still reports a pending submission, pending wins: an
+  // error from the component's own submission shows once that clears.
+  const showError = current?.status === "error" && !isSubmitting;
+
+  // The failed submission whose focus has been dealt with.
+  const focusHandled = useRef<Submission | null>(null);
+
   // After a rejection, return focus to submit only if the submission took it
   // away: disabling the focused control drops focus to the body, or in some
   // browsers leaves it on the disabled or removed element. Focus the
   // reviewer moved anywhere else, inside the component or not, stays put.
+  // While the controls are still disabled (an external `submitting` or
+  // `disabled`), submit cannot take focus, so this waits until they are
+  // enabled again, and then acts once.
   useEffect(() => {
-    if (current?.status !== "error") return;
+    if (current?.status !== "error" || isDisabled) return;
+    if (focusHandled.current === current) return;
+    focusHandled.current = current;
 
     const button = submitRef.current;
     const previous = current.focus;
@@ -439,7 +451,7 @@ export function PairwiseCompare({
         (!previous.isConnected || previous.matches(":disabled")));
 
     if (lost) button.focus();
-  }, [current]);
+  }, [current, isDisabled]);
 
   function clearError() {
     setSubmission((latest) =>
@@ -740,7 +752,7 @@ export function PairwiseCompare({
           />
         </div>
 
-        {current?.status === "error" && (
+        {showError && (
           <p
             role="alert"
             data-slot="pairwise-compare-error"
