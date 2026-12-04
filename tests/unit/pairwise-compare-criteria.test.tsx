@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { useState } from "react";
+import { StrictMode, useState, type FormEvent } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -461,7 +461,10 @@ describe("PairwiseCompare criteria", () => {
         onCriteriaValuesChange: () => {},
       };
       const { rerender } = render(
-        <PairwiseCompare {...props} criteriaValues={{ accuracy: "tie" }} />
+        <PairwiseCompare
+          {...props}
+          criteriaValues={{ accuracy: "tie" } satisfies PairwiseCriteriaValues}
+        />
       );
 
       expect(choice("Accuracy", "Tie")).toBeChecked();
@@ -469,7 +472,9 @@ describe("PairwiseCompare criteria", () => {
       rerender(
         <PairwiseCompare
           {...props}
-          criteriaValues={{ accuracy: null, tone: "neither" }}
+          criteriaValues={
+            { accuracy: null, tone: "neither" } satisfies PairwiseCriteriaValues
+          }
         />
       );
 
@@ -544,6 +549,302 @@ describe("PairwiseCompare criteria", () => {
       expect(screen.getAllByRole("radio")).toHaveLength(16);
       for (const radio of screen.getAllByRole("radio")) {
         expect(radio).toBeDisabled();
+      }
+    });
+  });
+
+  describe("clearing an optional criterion", () => {
+    function clearButtons() {
+      return screen.queryAllByRole("button", { name: /^Clear answer/ });
+    }
+
+    it("offers Clear answer only on an answered optional criterion", async () => {
+      const user = userEvent.setup();
+      render(<FormHarness />);
+
+      expect(clearButtons()).toHaveLength(0);
+
+      // Answered required criteria never offer it.
+      await user.click(choice("Accuracy", "Prefer A"));
+      await user.click(choice("Helpfulness", "Prefer B"));
+      expect(clearButtons()).toHaveLength(0);
+
+      await user.click(choice("Tone (optional)", "Tie"));
+
+      const clear = screen.getByRole("button", {
+        name: "Clear answer for Tone",
+      });
+      // Visible text first, so the accessible name contains the label.
+      expect(clear).toHaveTextContent(/^Clear answer for Tone$/);
+      expect(clear).toHaveAttribute("type", "button");
+      expect(group("Tone (optional)")).toContainElement(clear);
+      expect(clearButtons()).toHaveLength(1);
+    });
+
+    it("emits null for that key, keeps the others and focuses the first choice", async () => {
+      const user = userEvent.setup();
+      const onCriteriaValuesChange = vi.fn();
+      render(
+        <FormHarness
+          onCriteriaValuesChange={onCriteriaValuesChange}
+          initialCriteriaValues={{
+            accuracy: "a",
+            helpfulness: "b",
+            tone: "neither",
+            unrelated: "tie",
+          }}
+        />
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: "Clear answer for Tone" })
+      );
+
+      expect(onCriteriaValuesChange).toHaveBeenCalledTimes(1);
+      expect(onCriteriaValuesChange).toHaveBeenCalledWith({
+        accuracy: "a",
+        helpfulness: "b",
+        tone: null,
+        unrelated: "tie",
+      });
+
+      for (const name of choiceNames) {
+        expect(choice("Tone (optional)", name)).not.toBeChecked();
+      }
+      expect(choice("Accuracy", "Prefer A")).toBeChecked();
+      expect(choice("Helpfulness", "Prefer B")).toBeChecked();
+      expect(clearButtons()).toHaveLength(0);
+      // Focus stays in the group instead of dropping to the page.
+      expect(choice("Tone (optional)", "Prefer A")).toHaveFocus();
+    });
+
+    it("clears with the keyboard alone", async () => {
+      const user = userEvent.setup();
+      const onCriteriaValuesChange = vi.fn();
+      render(
+        <FormHarness
+          onCriteriaValuesChange={onCriteriaValuesChange}
+          initialCriteriaValues={{ tone: "b" }}
+        />
+      );
+
+      choice("Tone (optional)", "Prefer B").focus();
+      await user.tab();
+      expect(
+        screen.getByRole("button", { name: "Clear answer for Tone" })
+      ).toHaveFocus();
+
+      await user.keyboard("{Enter}");
+
+      expect(onCriteriaValuesChange).toHaveBeenLastCalledWith({ tone: null });
+      expect(choice("Tone (optional)", "Prefer A")).toHaveFocus();
+      expect(choice("Tone (optional)", "Prefer A")).not.toBeChecked();
+    });
+
+    it("then submits null for the cleared criterion", async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(
+        <FormHarness
+          onSubmit={onSubmit}
+          initialValue="b"
+          initialCriteriaValues={{ accuracy: "a", helpfulness: "tie", tone: "a" }}
+        />
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: "Clear answer for Tone" })
+      );
+      expect(submitButton()).toBeEnabled();
+      await user.click(submitButton());
+
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit.mock.calls[0][0]).toEqual({
+        responseAId: "response-7f3a",
+        responseBId: "response-91c2",
+        preference: "b",
+        rationale: undefined,
+        criteria: [
+          { criterionId: "accuracy", preference: "a" },
+          { criterionId: "helpfulness", preference: "tie" },
+          { criterionId: "tone", preference: null },
+        ],
+      });
+    });
+
+    it("hides the clear button while disabled or submitting", () => {
+      const answered = { tone: "a" } satisfies PairwiseCriteriaValues;
+      const { rerender } = render(
+        <FormHarness initialCriteriaValues={answered} disabled />
+      );
+      expect(clearButtons()).toHaveLength(0);
+
+      rerender(<FormHarness initialCriteriaValues={answered} submitting />);
+      expect(clearButtons()).toHaveLength(0);
+
+      rerender(<FormHarness initialCriteriaValues={answered} />);
+      expect(clearButtons()).toHaveLength(1);
+    });
+
+    it("never submits a surrounding form in embedded mode", async () => {
+      const user = userEvent.setup();
+      const onParentSubmit = vi.fn((event: FormEvent) =>
+        event.preventDefault()
+      );
+      render(
+        <form aria-label="Parent" onSubmit={onParentSubmit}>
+          <EmbeddedHarness initialCriteriaValues={{ tone: "tie" }} />
+        </form>
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: "Clear answer for Tone" })
+      );
+
+      expect(onParentSubmit).not.toHaveBeenCalled();
+      expect(choice("Tone (optional)", "Tie")).not.toBeChecked();
+    });
+  });
+
+  describe("criterion id validation", () => {
+    const duplicated: readonly PairwiseCriterion[] = [
+      { id: "accuracy", label: "Accuracy" },
+      { id: "accuracy", label: "Accuracy again" },
+      { id: "tone", label: "Tone", required: false },
+    ];
+
+    it("shows a configuration error instead of groups that would share an answer", async () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+
+      try {
+        render(
+          <FormHarness
+            criteria={duplicated}
+            onSubmit={onSubmit}
+            initialValue="a"
+            initialCriteriaValues={{ accuracy: "a", tone: "b" }}
+          />
+        );
+
+        const alert = screen.getByRole("alert");
+        expect(
+          within(alert)
+            .getAllByText(/./)
+            .map((paragraph) => paragraph.textContent)
+        ).toEqual([
+          "Configuration error: these questions cannot be shown, so this comparison cannot be completed.",
+          'Criterion id "accuracy" is used more than once. Each criterion needs a unique, non-blank id.',
+        ]);
+
+        // Only the overall group is left, and submit stays disabled even
+        // though every question is answered.
+        expect(screen.getAllByRole("group")).toHaveLength(1);
+        expect(group("Overall")).toBeInTheDocument();
+        expect(choice("Overall", "Prefer A")).toBeChecked();
+        expect(submitButton()).toBeDisabled();
+
+        await user.click(choice("Overall", "Prefer B"));
+        await user.keyboard("{Control>}{Enter}{/Control}");
+        fireEvent.submit(screen.getByRole("form", { name: "Compare responses" }));
+        expect(onSubmit).not.toHaveBeenCalled();
+
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(String(consoleError.mock.calls[0][0])).toContain(
+          'Criterion id "accuracy" is used more than once.'
+        );
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it("logs each configuration problem once, also under Strict Mode", () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      try {
+        const props = {
+          responseA,
+          responseB,
+          value: null,
+          onValueChange: () => {},
+          rationale: "",
+          onRationaleChange: () => {},
+          mode: "embedded" as const,
+          criteriaValues: {},
+          onCriteriaValuesChange: () => {},
+        };
+        const { rerender } = render(
+          <StrictMode>
+            <PairwiseCompare {...props} criteria={duplicated} />
+          </StrictMode>
+        );
+        rerender(
+          <StrictMode>
+            <PairwiseCompare {...props} criteria={[...duplicated]} />
+          </StrictMode>
+        );
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole("alert")).toBeInTheDocument();
+
+        // A different problem is logged again.
+        rerender(
+          <StrictMode>
+            <PairwiseCompare
+              {...props}
+              criteria={[{ id: "", label: "No id" }]}
+            />
+          </StrictMode>
+        );
+        expect(consoleError).toHaveBeenCalledTimes(2);
+        expect(String(consoleError.mock.calls[1][0])).toContain(
+          "Criterion 1 has no valid id."
+        );
+
+        // Valid criteria render their groups and log nothing more.
+        rerender(
+          <StrictMode>
+            <PairwiseCompare {...props} criteria={criteria} />
+          </StrictMode>
+        );
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        expect(group("Accuracy")).toBeInTheDocument();
+        expect(consoleError).toHaveBeenCalledTimes(2);
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it("rejects empty and blank ids in embedded mode too", () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      try {
+        render(
+          <EmbeddedHarness
+            criteria={[
+              { id: "accuracy", label: "Accuracy" },
+              { id: "", label: "Empty" },
+              { id: "   ", label: "Blank" },
+            ]}
+            showValidation
+          />
+        );
+
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Criterion 2 has no valid id. Criterion 3 has no valid id."
+        );
+        expect(
+          screen.queryByRole("group", { name: "Accuracy" })
+        ).not.toBeInTheDocument();
+        expect(consoleError).toHaveBeenCalledTimes(1);
+      } finally {
+        consoleError.mockRestore();
       }
     });
   });
@@ -1038,6 +1339,67 @@ describe("PairwiseCompare criteria", () => {
       expect(refused).toHaveLength(7);
       expect(accepted).toHaveLength(3);
     });
+
+    it("refuses criteria without criteriaValues and onCriteriaValuesChange, in both modes", () => {
+      const values: PairwiseCriteriaValues = {};
+      const onChange = (next: Record<string, Preference | null>) => {
+        void next;
+      };
+      const submit = () => {};
+
+      const refused = [
+        // @ts-expect-error Form mode: criteria alone cannot be answered.
+        <PairwiseCompare key="f1" {...shared} onSubmit={submit} criteria={criteria} />,
+        // @ts-expect-error Form mode: criteria needs onCriteriaValuesChange.
+        <PairwiseCompare key="f2" {...shared} onSubmit={submit} criteria={criteria} criteriaValues={values} />,
+        // @ts-expect-error Form mode: criteria needs criteriaValues.
+        <PairwiseCompare key="f3" {...shared} onSubmit={submit} criteria={criteria} onCriteriaValuesChange={onChange} />,
+        // @ts-expect-error Form mode: criteriaValues without criteria.
+        <PairwiseCompare key="f4" {...shared} onSubmit={submit} criteriaValues={values} />,
+        // @ts-expect-error Form mode: onCriteriaValuesChange without criteria.
+        <PairwiseCompare key="f5" {...shared} onSubmit={submit} onCriteriaValuesChange={onChange} />,
+        // @ts-expect-error Form mode: both answer props without criteria.
+        <PairwiseCompare key="f6" {...shared} onSubmit={submit} criteriaValues={values} onCriteriaValuesChange={onChange} />,
+        // @ts-expect-error Embedded mode: criteria alone cannot be answered.
+        <PairwiseCompare key="e1" {...shared} mode="embedded" criteria={criteria} />,
+        // @ts-expect-error Embedded mode: criteria needs onCriteriaValuesChange.
+        <PairwiseCompare key="e2" {...shared} mode="embedded" criteria={criteria} criteriaValues={values} />,
+        // @ts-expect-error Embedded mode: criteria needs criteriaValues.
+        <PairwiseCompare key="e3" {...shared} mode="embedded" criteria={criteria} onCriteriaValuesChange={onChange} />,
+        // @ts-expect-error Embedded mode: criteriaValues without criteria.
+        <PairwiseCompare key="e4" {...shared} mode="embedded" criteriaValues={values} />,
+        // @ts-expect-error Embedded mode: onCriteriaValuesChange without criteria.
+        <PairwiseCompare key="e5" {...shared} mode="embedded" onCriteriaValuesChange={onChange} />,
+        // @ts-expect-error Embedded mode: both answer props without criteria.
+        <PairwiseCompare key="e6" {...shared} mode="embedded" criteriaValues={values} onCriteriaValuesChange={onChange} />,
+      ];
+
+      const accepted = [
+        <PairwiseCompare key="a" {...shared} onSubmit={submit} criteria={criteria} criteriaValues={values} onCriteriaValuesChange={onChange} />,
+        <PairwiseCompare key="b" {...shared} mode="embedded" criteria={criteria} criteriaValues={values} onCriteriaValuesChange={onChange} />,
+        <PairwiseCompare key="c" {...shared} onSubmit={submit} criteria={[]} criteriaValues={values} onCriteriaValuesChange={onChange} />,
+        <PairwiseCompare key="d" {...shared} onSubmit={submit} criteria={undefined} />,
+        <PairwiseCompare key="e" {...shared} mode="embedded" />,
+      ];
+
+      // The exported names still describe each mode, criteria or not.
+      const formProps: PairwiseCompareProps = {
+        ...shared,
+        onSubmit: submit,
+        criteria,
+        criteriaValues: values,
+        onCriteriaValuesChange: onChange,
+      };
+      const embeddedProps: PairwiseCompareEmbeddedProps = {
+        ...shared,
+        mode: "embedded",
+      };
+      const onSubmitType: PairwiseCompareProps["onSubmit"] = submit;
+
+      expect(refused).toHaveLength(12);
+      expect(accepted).toHaveLength(5);
+      expect([formProps, embeddedProps, onSubmitType]).toHaveLength(3);
+    });
   });
 
   describe("multiple instances", () => {
@@ -1151,10 +1513,37 @@ describe("PairwiseCompare criteria", () => {
           <FormHarness title="Another single pair" />
         </>,
       ],
+      [
+        "an answered optional criterion with its clear button",
+        <EmbeddedHarness
+          key="c"
+          initialCriteriaValues={{ accuracy: "a", tone: "b" }}
+          showValidation
+        />,
+      ],
+      [
+        "a configuration error",
+        <FormHarness
+          key="x"
+          criteria={[
+            { id: "accuracy", label: "Accuracy" },
+            { id: "accuracy", label: "Accuracy again" },
+          ]}
+        />,
+      ],
     ])("has no axe violations: %s", async (_, tree) => {
-      const { container } = render(tree);
+      // The configuration error case logs on purpose.
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
 
-      expect(await axe(container)).toHaveNoViolations();
+      try {
+        const { container } = render(tree);
+
+        expect(await axe(container)).toHaveNoViolations();
+      } finally {
+        consoleError.mockRestore();
+      }
     });
 
     it("uses the input token for criteria option boundaries too", () => {
@@ -1180,6 +1569,7 @@ describe("getPairwiseCompletion", () => {
     expect(getPairwiseCompletion({ value: "a" })).toEqual({
       complete: true,
       missing: [],
+      errors: [],
     });
   });
 
@@ -1200,6 +1590,7 @@ describe("getPairwiseCompletion", () => {
         "overall",
         "rationale",
       ],
+      errors: [],
     });
   });
 
@@ -1210,7 +1601,11 @@ describe("getPairwiseCompletion", () => {
         criteria,
         criteriaValues: { accuracy: "a", helpfulness: null },
       })
-    ).toEqual({ complete: false, missing: ["criterion:helpfulness"] });
+    ).toEqual({
+      complete: false,
+      missing: ["criterion:helpfulness"],
+      errors: [],
+    });
 
     expect(
       getPairwiseCompletion({
@@ -1281,8 +1676,115 @@ describe("getPairwiseCompletion", () => {
   });
 });
 
+describe("getPairwiseCompletion with invalid input", () => {
+  it("reports repeated criterion ids and is never complete", () => {
+    const completion = getPairwiseCompletion({
+      value: "a",
+      criteria: [
+        { id: "accuracy", label: "Accuracy" },
+        { id: "tone", label: "Tone", required: false },
+        { id: "accuracy", label: "Accuracy again" },
+        { id: "tone", label: "Tone again" },
+        { id: "tone", label: "Tone a third time" },
+      ],
+      criteriaValues: { accuracy: "a", tone: "b" },
+    });
+
+    expect(completion).toEqual({
+      complete: false,
+      missing: [],
+      errors: [
+        { type: "duplicate-criterion-id", criterionId: "accuracy" },
+        { type: "duplicate-criterion-id", criterionId: "tone" },
+      ],
+    });
+  });
+
+  it("lists each repeated id as missing at most once", () => {
+    expect(
+      getPairwiseCompletion({
+        value: null,
+        criteria: [
+          { id: "accuracy", label: "Accuracy" },
+          { id: "accuracy", label: "Accuracy again" },
+        ],
+        criteriaValues: {},
+      }).missing
+    ).toEqual(["criterion:accuracy", "overall"]);
+  });
+
+  it("reports empty, blank and non-string ids by position", () => {
+    const fromUntypedCode = JSON.parse(
+      '[{"id":"accuracy","label":"Accuracy"},{"id":"","label":"Empty"},{"id":" \\t ","label":"Blank"},{"id":7,"label":"Number"},{"label":"Missing"}]'
+    ) as unknown as readonly PairwiseCriterion[];
+
+    expect(
+      getPairwiseCompletion({
+        value: "a",
+        criteria: fromUntypedCode,
+        criteriaValues: { accuracy: "a", "": "a", 7: "a" },
+      })
+    ).toEqual({
+      complete: false,
+      missing: [],
+      errors: [
+        { type: "invalid-criterion-id", index: 1 },
+        { type: "invalid-criterion-id", index: 2 },
+        { type: "invalid-criterion-id", index: 3 },
+        { type: "invalid-criterion-id", index: 4 },
+      ],
+    });
+  });
+
+  it("treats an overall value that is not a preference as missing", () => {
+    const invalid = "maybe" as unknown as Preference;
+
+    expect(getPairwiseCompletion({ value: invalid })).toEqual({
+      complete: false,
+      missing: ["overall"],
+      errors: [],
+    });
+    expect(
+      getPairwiseCompletion({ value: undefined as unknown as Preference })
+        .missing
+    ).toEqual(["overall"]);
+  });
+});
+
 describe("getPairwiseDecision", () => {
   const pair = { responseA, responseB };
+
+  it("returns null for repeated or invalid criterion ids, however complete", () => {
+    expect(
+      getPairwiseDecision({
+        ...pair,
+        value: "a",
+        criteria: [
+          { id: "accuracy", label: "Accuracy" },
+          { id: "accuracy", label: "Accuracy again" },
+        ],
+        criteriaValues: { accuracy: "a" },
+      })
+    ).toBeNull();
+
+    expect(
+      getPairwiseDecision({
+        ...pair,
+        value: "a",
+        criteria: [{ id: "", label: "Empty" }],
+        criteriaValues: { "": "a" },
+      })
+    ).toBeNull();
+  });
+
+  it("returns null for an overall value that is not a preference", () => {
+    expect(
+      getPairwiseDecision({
+        ...pair,
+        value: "maybe" as unknown as Preference,
+      })
+    ).toBeNull();
+  });
 
   it("returns null while the evaluation is incomplete", () => {
     expect(getPairwiseDecision({ ...pair, value: null })).toBeNull();

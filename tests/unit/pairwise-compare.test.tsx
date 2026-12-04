@@ -23,6 +23,7 @@ import {
   DIFF_WORD_LIMIT,
   PairwiseCompare,
   type CompareResponse,
+  type PairwiseCompareFormModeProps,
   type PairwiseCompareProps,
   type Preference,
 } from "../../registry/evalcn/ui/pairwise-compare";
@@ -81,8 +82,10 @@ const responseB: CompareResponse = {
 
 const submitMessage = "Could not submit. Try again.";
 
+// The form mode props without the criteria props, which this file does not
+// use: spreading a partial copy of those would not satisfy their union.
 type HarnessProps = Partial<
-  Omit<PairwiseCompareProps, "value" | "rationale">
+  Omit<PairwiseCompareFormModeProps, "value" | "rationale">
 >;
 
 /** Owns the controlled state the way a consuming application would. */

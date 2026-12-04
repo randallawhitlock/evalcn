@@ -95,7 +95,10 @@ export interface PairwiseDecision {
   criteria?: readonly PairwiseCriterionDecision[];
 }
 
-/** Props shared by both modes. */
+/**
+ * Props shared by both modes. The criteria props are not here: they come
+ * from PairwiseCompareCriteriaProps, which keeps them together.
+ */
 export interface PairwiseCompareBaseProps {
   /**
    * Heading text, which also names the form or section. Defaults to
@@ -115,18 +118,6 @@ export interface PairwiseCompareBaseProps {
   rationale: string;
   onRationaleChange: (value: string) => void;
 
-  /** Extra questions about the pair, each rendered as its own radio group. */
-  criteria?: readonly PairwiseCriterion[];
-  /** Required with criteria. A missing key means no choice. */
-  criteriaValues?: PairwiseCriteriaValues;
-  /**
-   * Required with criteria. Called with a new object holding every key of
-   * criteriaValues plus the changed one; criteriaValues is never mutated.
-   */
-  onCriteriaValuesChange?: (
-    next: Record<string, Preference | null>
-  ) => void;
-
   blind?: boolean;
   showDiff?: boolean;
   requireRationale?: boolean;
@@ -137,11 +128,48 @@ export interface PairwiseCompareBaseProps {
   className?: string;
 }
 
+/** No criteria: only the overall preference is asked. */
+export interface PairwiseCompareWithoutCriteriaProps {
+  criteria?: never;
+  criteriaValues?: never;
+  onCriteriaValuesChange?: never;
+}
+
+/** Criteria, with the answers and change handler they need. */
+export interface PairwiseCompareWithCriteriaProps {
+  /**
+   * Extra questions about the pair, each rendered as its own radio group.
+   * Ids must be unique and not blank; otherwise the questions are replaced
+   * by a configuration error and the evaluation can never be complete.
+   */
+  criteria: readonly PairwiseCriterion[];
+  /** A missing key means no choice. */
+  criteriaValues: PairwiseCriteriaValues;
+  /**
+   * Called with a new object holding every key of criteriaValues plus the
+   * changed one, which is null when an optional criterion is cleared.
+   * criteriaValues is never mutated.
+   */
+  onCriteriaValuesChange: (
+    next: Record<string, Preference | null>
+  ) => void;
+}
+
+/**
+ * Either no criteria props at all, or criteria together with criteriaValues
+ * and onCriteriaValuesChange, so criteria that could never be answered do
+ * not compile.
+ */
+export type PairwiseCompareCriteriaProps =
+  | PairwiseCompareWithoutCriteriaProps
+  | PairwiseCompareWithCriteriaProps;
+
 /**
  * Form mode, the default: the component renders its own form and submit
  * button and calls onSubmit with the decision.
  */
-export interface PairwiseCompareProps extends PairwiseCompareBaseProps {
+export interface PairwiseCompareFormModeProps
+  extends PairwiseCompareBaseProps {
   mode?: "form";
 
   onSubmit: (
@@ -175,7 +203,7 @@ export interface PairwiseCompareProps extends PairwiseCompareBaseProps {
  * one submit button of your own. Build each decision with
  * getPairwiseDecision and check completeness with getPairwiseCompletion.
  */
-export interface PairwiseCompareEmbeddedProps
+export interface PairwiseCompareEmbeddedModeProps
   extends PairwiseCompareBaseProps {
   mode: "embedded";
 
@@ -190,11 +218,30 @@ export interface PairwiseCompareEmbeddedProps
   submitting?: never;
 }
 
+/** Props of form mode, the default. */
+export type PairwiseCompareProps = PairwiseCompareFormModeProps &
+  PairwiseCompareCriteriaProps;
+
+/** Props of embedded mode. */
+export type PairwiseCompareEmbeddedProps = PairwiseCompareEmbeddedModeProps &
+  PairwiseCompareCriteriaProps;
+
 /** A part of an evaluation that still needs an answer. */
 export type PairwiseMissingField =
   | "overall"
   | "rationale"
   | `criterion:${string}`;
+
+/**
+ * A problem with the criteria themselves, which no answer can fix. Each
+ * criterion's answer is stored under its id, so ids must be unique strings
+ * with at least one non-space character.
+ */
+export type PairwiseConfigError =
+  /** Two or more criteria share this id, so they would share one answer. */
+  | { type: "duplicate-criterion-id"; criterionId: string }
+  /** The criterion at this index has an empty, blank or non-string id. */
+  | { type: "invalid-criterion-id"; index: number };
 
 export interface PairwiseCompletionInput {
   value: Preference | null;
@@ -205,9 +252,19 @@ export interface PairwiseCompletionInput {
 }
 
 export interface PairwiseCompletion {
+  /** True only when nothing is missing and the criteria are valid. */
   complete: boolean;
-  /** In the order the questions appear: criteria, overall, rationale. */
+  /**
+   * In the order the questions appear: criteria, overall, rationale. Each
+   * criterion id appears at most once; a criterion with an invalid id is
+   * reported in errors instead.
+   */
   missing: readonly PairwiseMissingField[];
+  /**
+   * Configuration problems, in criteria order. While any is present the
+   * evaluation is never complete and getPairwiseDecision returns null.
+   */
+  errors: readonly PairwiseConfigError[];
 }
 
 export interface PairwiseDecisionInput extends PairwiseCompletionInput {
@@ -250,10 +307,41 @@ function isRequired(criterion: PairwiseCriterion) {
   return criterion.required !== false;
 }
 
+/** A string with at least one non-space character. */
+function isValidCriterionId(id: unknown): id is string {
+  return typeof id === "string" && id.trim().length > 0;
+}
+
+/** Invalid and repeated criterion ids, in criteria order. */
+function findConfigErrors(
+  criteria: readonly PairwiseCriterion[]
+): PairwiseConfigError[] {
+  const counts = new Map<string, number>();
+
+  for (const { id } of criteria) {
+    if (isValidCriterionId(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+
+  const errors: PairwiseConfigError[] = [];
+  const reported = new Set<string>();
+
+  criteria.forEach(({ id }, index) => {
+    if (!isValidCriterionId(id)) {
+      errors.push({ type: "invalid-criterion-id", index });
+    } else if ((counts.get(id) ?? 0) > 1 && !reported.has(id)) {
+      reported.add(id);
+      errors.push({ type: "duplicate-criterion-id", criterionId: id });
+    }
+  });
+
+  return errors;
+}
+
 /**
- * Which required answers are still missing. Deterministic and free of side
- * effects, so a parent can validate a whole list of pairs with it; the
- * component uses it to decide when submission is allowed.
+ * Which required answers are still missing, and whether the criteria are
+ * valid. Deterministic and free of side effects, so a parent can validate a
+ * whole list of pairs with it; the component uses it to decide when
+ * submission is allowed.
  */
 export function getPairwiseCompletion({
   value,
@@ -262,37 +350,51 @@ export function getPairwiseCompletion({
   criteria = [],
   criteriaValues,
 }: PairwiseCompletionInput): PairwiseCompletion {
+  const errors = findConfigErrors(criteria);
   const missing: PairwiseMissingField[] = [];
+  const listed = new Set<string>();
 
   for (const criterion of criteria) {
+    const { id } = criterion;
+
     if (
+      isValidCriterionId(id) &&
+      !listed.has(id) &&
       isRequired(criterion) &&
-      criterionValue(criteriaValues, criterion.id) === null
+      criterionValue(criteriaValues, id) === null
     ) {
-      missing.push(`criterion:${criterion.id}`);
+      listed.add(id);
+      missing.push(`criterion:${id}`);
     }
   }
 
-  if (value === null) missing.push("overall");
+  // The same guard as for criteria, so a value that is not a preference,
+  // from untyped code, never counts as an answer.
+  if (!isPreference(value)) missing.push("overall");
 
   if (requireRationale && rationale.trim().length === 0) {
     missing.push("rationale");
   }
 
-  return { complete: missing.length === 0, missing };
+  return {
+    complete: missing.length === 0 && errors.length === 0,
+    missing,
+    errors,
+  };
 }
 
 /**
  * The decision the component would submit, or null while the evaluation is
- * incomplete. The rationale is trimmed and left out when empty; criteria
- * follow the given order and appear only when criteria were given.
+ * incomplete or its criteria are invalid. The rationale is trimmed and left
+ * out when empty; criteria follow the given order and appear only when
+ * criteria were given.
  */
 export function getPairwiseDecision(
   input: PairwiseDecisionInput
 ): PairwiseDecision | null {
   const { value, rationale = "", criteria, criteriaValues } = input;
 
-  if (value === null || !getPairwiseCompletion(input).complete) {
+  if (!isPreference(value) || !getPairwiseCompletion(input).complete) {
     return null;
   }
 
@@ -467,6 +569,19 @@ function describeDiff(diff: DiffResult): string | null {
   }
 }
 
+/** One sentence per configuration error, in criteria order. */
+function describeConfigErrors(
+  errors: readonly PairwiseConfigError[]
+): string {
+  return errors
+    .map((error) =>
+      error.type === "duplicate-criterion-id"
+        ? `Criterion id "${error.criterionId}" is used more than once.`
+        : `Criterion ${error.index + 1} has no valid id.`
+    )
+    .join(" ");
+}
+
 /**
  * Calls onError without letting an exception from it escape the submit
  * handler, where it would become an unhandled rejection.
@@ -616,6 +731,33 @@ export function PairwiseCompare(
   const canSubmit = !isDisabled && completion.complete;
   const hasTitle = title !== undefined && title.trim().length > 0;
   const hasCriteria = criteria !== undefined && criteria.length > 0;
+
+  // Invalid or repeated criterion ids would make groups share one answer,
+  // so the criteria are replaced by an error and the pair cannot complete.
+  const configError =
+    completion.errors.length > 0
+      ? describeConfigErrors(completion.errors)
+      : null;
+
+  // The message last logged, so each configuration problem is logged once,
+  // not on every render or twice under Strict Mode.
+  const loggedConfigError = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
+
+    if (configError === null) {
+      loggedConfigError.current = null;
+      return;
+    }
+
+    if (loggedConfigError.current === configError) return;
+    loggedConfigError.current = configError;
+
+    console.error(
+      `PairwiseCompare: ${configError} The criteria are not shown and the evaluation cannot be completed until every criterion has a unique, non-blank id.`
+    );
+  }, [configError]);
 
   // While the consumer still reports a pending submission, pending wins: an
   // error from the component's own submission shows once that clears.
@@ -779,9 +921,10 @@ export function PairwiseCompare(
     }
   }
 
+  /** Records a choice, or null when an optional criterion is cleared. */
   function handleCriterionChange(
     criterionId: string,
-    preference: Preference
+    preference: Preference | null
   ) {
     clearError();
     // A new object: the incoming criteriaValues is never mutated.
@@ -978,7 +1121,23 @@ export function PairwiseCompare(
         })}
       </div>
 
-      {hasCriteria && (
+      {hasCriteria && configError !== null && (
+        <div
+          role="alert"
+          data-slot="pairwise-compare-config-error"
+          className="space-y-1 rounded-lg border-2 border-destructive p-3 text-sm"
+        >
+          <p className="font-medium">
+            Configuration error: these questions cannot be shown, so this
+            comparison cannot be completed.
+          </p>
+          <p className="[overflow-wrap:anywhere]">
+            {configError} Each criterion needs a unique, non-blank id.
+          </p>
+        </div>
+      )}
+
+      {hasCriteria && configError === null && (
         <div data-slot="pairwise-compare-criteria" className="space-y-5">
           {criteria.map((criterion, index) => {
             // Index-based ids: a criterion id may hold spaces or other
@@ -988,6 +1147,7 @@ export function PairwiseCompare(
             const errorId = `${groupId}-error`;
             const required = isRequired(criterion);
             const invalid = isInvalid(`criterion:${criterion.id}`);
+            const selected = criterionValue(criteriaValues, criterion.id);
 
             const describedBy = [
               criterion.description ? descriptionId : null,
@@ -1037,12 +1197,39 @@ export function PairwiseCompare(
                   </p>
                 )}
 
-                {renderChoices(
-                  groupId,
-                  criterionValue(criteriaValues, criterion.id),
-                  required,
-                  (preference) =>
-                    handleCriterionChange(criterion.id, preference)
+                {renderChoices(groupId, selected, required, (preference) =>
+                  handleCriterionChange(criterion.id, preference)
+                )}
+
+                {/* A native radio group cannot be unchecked, so an
+                    answered optional criterion offers its own way back. */}
+                {!required && selected !== null && !isDisabled && (
+                  <button
+                    type="button"
+                    data-slot="pairwise-compare-clear"
+                    onClick={(event) => {
+                      // Read before the change: the button then unmounts.
+                      const firstChoice = event.currentTarget
+                        .closest("fieldset")
+                        ?.querySelector<HTMLInputElement>(
+                          'input[type="radio"]'
+                        );
+
+                      handleCriterionChange(criterion.id, null);
+                      // Focus would otherwise drop to the page as the
+                      // button disappears.
+                      firstChoice?.focus();
+                    }}
+                    // Not a flex container: flex would drop the space
+                    // before the hidden text from the accessible name.
+                    className={cn(
+                      "inline-block min-h-11 rounded-md px-2 py-3 text-sm leading-5 font-medium underline underline-offset-4 hover:bg-accent/50",
+                      focusRing
+                    )}
+                  >
+                    Clear answer{" "}
+                    <span className="sr-only">for {criterion.label}</span>
+                  </button>
                 )}
               </fieldset>
             );
