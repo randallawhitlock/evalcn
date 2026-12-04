@@ -48,11 +48,13 @@ export interface ComponentDoc {
 
 const pairwiseUsage = `"use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 
 import {
   PairwiseCompare,
+  getPairwiseDecision,
   type CompareResponse,
+  type PairwiseCriterion,
   type PairwiseDecision,
   type Preference,
 } from "@/components/evalcn/pairwise-compare";
@@ -64,6 +66,7 @@ interface Pair {
   responseB: CompareResponse;
 }
 
+// Form mode, the default: one pair with its own submit button.
 export function ReviewPair({
   pair,
   saveDecision,
@@ -92,7 +95,98 @@ export function ReviewPair({
 }
 
 // Key by pair id so each new pair starts with fresh state:
-// <ReviewPair key={pair.id} pair={pair} saveDecision={saveDecision} />`;
+// <ReviewPair key={pair.id} pair={pair} saveDecision={saveDecision} />
+
+// Embedded mode: many pairs listed down the page, each with the same
+// questions, sent together with one submit button.
+const criteria: readonly PairwiseCriterion[] = [
+  { id: "accuracy", label: "Accuracy" },
+  { id: "helpfulness", label: "Helpfulness" },
+  { id: "tone", label: "Tone", required: false },
+];
+
+interface Answers {
+  value: Preference | null;
+  rationale: string;
+  criteriaValues: Record<string, Preference | null>;
+}
+
+const noAnswers: Answers = { value: null, rationale: "", criteriaValues: {} };
+
+export function ReviewList({
+  pairs,
+  saveDecisions,
+}: {
+  pairs: readonly Pair[];
+  saveDecisions: (decisions: PairwiseDecision[]) => Promise<void>;
+}) {
+  const [answers, setAnswers] = useState<Record<string, Answers>>({});
+  const [showValidation, setShowValidation] = useState(false);
+
+  const answersFor = (pair: Pair) => answers[pair.id] ?? noAnswers;
+
+  const update = (pair: Pair, change: Partial<Answers>) =>
+    setAnswers((latest) => ({
+      ...latest,
+      [pair.id]: { ...(latest[pair.id] ?? noAnswers), ...change },
+    }));
+
+  async function submitAll(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    // null for every pair that is still incomplete.
+    const decisions = pairs.map((pair) =>
+      getPairwiseDecision({
+        ...answersFor(pair),
+        criteria,
+        responseA: pair.responseA,
+        responseB: pair.responseB,
+      })
+    );
+
+    if (decisions.includes(null)) {
+      setShowValidation(true);
+      return;
+    }
+
+    await saveDecisions(decisions.filter((decision) => decision !== null));
+  }
+
+  return (
+    <form noValidate aria-label="Comparisons" onSubmit={submitAll}>
+      <ol>
+        {pairs.map((pair, index) => {
+          const current = answersFor(pair);
+
+          return (
+            <li key={pair.id}>
+              <PairwiseCompare
+                mode="embedded"
+                title={\`Comparison \${index + 1} of \${pairs.length}\`}
+                prompt={pair.prompt}
+                responseA={pair.responseA}
+                responseB={pair.responseB}
+                criteria={criteria}
+                criteriaValues={current.criteriaValues}
+                onCriteriaValuesChange={(criteriaValues) =>
+                  update(pair, { criteriaValues })
+                }
+                value={current.value}
+                onValueChange={(value) => update(pair, { value })}
+                rationale={current.rationale}
+                onRationaleChange={(rationale) => update(pair, { rationale })}
+                showValidation={showValidation}
+                blind
+              />
+            </li>
+          );
+        })}
+      </ol>
+
+      <button type="submit">Submit all</button>
+    </form>
+  );
+}`;
 
 const pairwiseTypes = `type Preference = "a" | "b" | "tie" | "neither";
 
@@ -102,12 +196,52 @@ interface CompareResponse {
   label?: string;
 }
 
+interface PairwiseCriterion {
+  id: string; // stable and unique within the list
+  label: string;
+  description?: string;
+  required?: boolean; // defaults to true
+}
+
+// A missing key means no choice, the same as null.
+type PairwiseCriteriaValues = Readonly<Record<string, Preference | null>>;
+
 interface PairwiseDecision {
   responseAId: string;
   responseBId: string;
-  preference: Preference;
+  preference: Preference; // the overall preference
   rationale?: string;
-}`;
+  // In criteria order; present only when criteria were given.
+  criteria?: readonly {
+    criterionId: string;
+    preference: Preference | null;
+  }[];
+}
+
+type PairwiseMissingField = "overall" | "rationale" | \`criterion:\${string}\`;
+
+interface PairwiseCompletionInput {
+  value: Preference | null;
+  rationale?: string;
+  requireRationale?: boolean;
+  criteria?: readonly PairwiseCriterion[];
+  criteriaValues?: PairwiseCriteriaValues;
+}
+
+// Pure and deterministic. missing follows the on-screen order:
+// criteria, overall, rationale.
+function getPairwiseCompletion(input: PairwiseCompletionInput): {
+  complete: boolean;
+  missing: readonly PairwiseMissingField[];
+};
+
+// The decision the form would submit, or null while incomplete.
+function getPairwiseDecision(
+  input: PairwiseCompletionInput & {
+    responseA: { id: string };
+    responseB: { id: string };
+  }
+): PairwiseDecision | null;`;
 
 /*
  * Documentation for each published component, keyed by its registry slug.
@@ -119,7 +253,7 @@ export const componentDocs = {
     status:
       "Preview. The API may still change before the first public release.",
     summary:
-      "Show two responses to the same prompt side by side, highlight where they differ, and collect a reviewer's preference with an optional rationale.",
+      "Show two responses to the same prompt side by side, highlight where they differ, and collect a reviewer's preference, answers to your own questions and an optional rationale. List many pairs on one page under a single submit button.",
     example: <PairwiseCompareDemo />,
     install: {
       command:
@@ -139,20 +273,72 @@ export const componentDocs = {
       notes: [
         <>
           The component is fully controlled. Your application owns the
-          preference, the rationale and what happens to a submitted decision.
+          preference, the criteria answers, the rationale and what happens to
+          a decision.
         </>,
         <>
           When the pair changes, key the component by the pair id and reset
-          or re-associate the preference and rationale, so nothing from the
-          previous pair carries over.
+          or re-associate its answers, so nothing from the previous pair
+          carries over.
         </>,
         <>
-          It renders its own <code>&lt;form&gt;</code>. Do not nest it inside
-          another form.
+          Form mode, the default, renders its own <code>&lt;form&gt;</code>{" "}
+          and submit button. Do not nest it inside another form.
+        </>,
+        <>
+          Embedded mode (<code>mode=&quot;embedded&quot;</code>) renders a
+          named <code>&lt;section&gt;</code> with no form, submit button or
+          pending state, so a list of pairs can share one form and one submit
+          button of yours. Give each instance its own <code>title</code>.
+        </>,
+        <>
+          <code>getPairwiseCompletion</code> reports what each pair still
+          needs, in on-screen order, and <code>getPairwiseDecision</code>{" "}
+          builds the decision form mode would submit, or <code>null</code>{" "}
+          while the pair is incomplete. Both are pure, and the component uses
+          them itself, so your list and the component agree on what complete
+          means.
+        </>,
+        <>
+          With criteria, the overall preference stays required. It is the
+          headline judgement, labelled &ldquo;Overall&rdquo; and placed after
+          the criteria, so reviewers weigh each question before deciding.
         </>,
       ],
     },
     props: [
+      {
+        name: "mode",
+        type: '"form" | "embedded"',
+        required: false,
+        defaultValue: '"form"',
+        description: (
+          <>
+            <code>&quot;form&quot;</code> renders a form with its own submit
+            button and calls <code>onSubmit</code>.{" "}
+            <code>&quot;embedded&quot;</code> renders a named section with no
+            form, submit button, shortcut or pending state, for listing many
+            pairs under your own submit button. TypeScript refuses{" "}
+            <code>onSubmit</code>, <code>onError</code> and{" "}
+            <code>submitting</code> in embedded mode, and{" "}
+            <code>showValidation</code> in form mode.
+          </>
+        ),
+      },
+      {
+        name: "title",
+        type: "string",
+        required: false,
+        defaultValue: '"Compare responses"',
+        description: (
+          <>
+            The heading, which also names the form or section. When set, it
+            is added to the names of the response panels (&ldquo;Response A
+            Comparison 2 of 3&rdquo;), so give each comparison on a page its
+            own title.
+          </>
+        ),
+      },
       {
         name: "prompt",
         type: "string",
@@ -187,10 +373,10 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The selected preference: <code>&quot;a&quot;</code>,{" "}
+            The overall preference: <code>&quot;a&quot;</code>,{" "}
             <code>&quot;b&quot;</code>, <code>&quot;tie&quot;</code> or{" "}
             <code>&quot;neither&quot;</code>, and <code>null</code> before a
-            choice.
+            choice. Always required for a complete evaluation.
           </>
         ),
       },
@@ -198,7 +384,7 @@ export const componentDocs = {
         name: "onValueChange",
         type: "(value: Preference | null) => void",
         required: true,
-        description: "Called when the reviewer picks a preference.",
+        description: "Called when the reviewer picks an overall preference.",
       },
       {
         name: "rationale",
@@ -213,15 +399,55 @@ export const componentDocs = {
         description: "Called on every edit to the rationale.",
       },
       {
+        name: "criteria",
+        type: "readonly PairwiseCriterion[]",
+        required: false,
+        description: (
+          <>
+            Questions about the pair, such as accuracy or tone. Each renders
+            below the responses as its own radio group with the same four
+            choices, before the overall preference. A criterion is required
+            unless it sets <code>required: false</code>. Ids must be unique
+            and stable: they key the answers and the decision.
+          </>
+        ),
+      },
+      {
+        name: "criteriaValues",
+        type: "Readonly<Record<string, Preference | null>>",
+        required: false,
+        description: (
+          <>
+            Required with <code>criteria</code>. The answer to each
+            criterion, keyed by criterion id. A missing key means no answer,
+            the same as <code>null</code>; keys for other ids are ignored.
+          </>
+        ),
+      },
+      {
+        name: "onCriteriaValuesChange",
+        type: "(next: Record<string, Preference | null>) => void",
+        required: false,
+        description: (
+          <>
+            Required with <code>criteria</code>. Called with a new object
+            holding every key of <code>criteriaValues</code> plus the changed
+            one. The object you passed is never mutated.
+          </>
+        ),
+      },
+      {
         name: "onSubmit",
         type: "(decision: PairwiseDecision) => void | Promise<void>",
         required: true,
         description: (
           <>
-            Called with the decision. The rationale is trimmed and left out
-            when empty. It may return a promise: further submits are ignored
-            while it is pending, and if it rejects, an error message appears
-            and the form stays usable for a retry.
+            Form mode only. Called with the decision once the overall
+            preference, every required criterion and, if required, the
+            rationale are in. The rationale is trimmed and left out when
+            empty. It may return a promise: further submits are ignored while
+            it is pending, and if it rejects, an error message appears and the
+            form stays usable for a retry.
           </>
         ),
       },
@@ -231,8 +457,38 @@ export const componentDocs = {
         required: false,
         description: (
           <>
-            Called with the error when <code>onSubmit</code> throws or its
-            promise rejects, so you can log or report it.
+            Form mode only. Called with the error when <code>onSubmit</code>{" "}
+            throws or its promise rejects, so you can log or report it. The
+            form recovers first; an exception thrown here is reported, never
+            rethrown.
+          </>
+        ),
+      },
+      {
+        name: "submitting",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description: (
+          <>
+            Form mode only. Shows the pending state from outside, for example
+            while your own request runs. Controls are disabled while it is
+            true, and a failed submission&apos;s error message waits until it
+            clears.
+          </>
+        ),
+      },
+      {
+        name: "showValidation",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description: (
+          <>
+            Embedded mode only. Marks each unanswered required question, and
+            a required rationale left blank, with <code>aria-invalid</code>{" "}
+            and a visible message. Set it after a submit attempt finds the
+            pair incomplete.
           </>
         ),
       },
@@ -256,7 +512,7 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         defaultValue: "false",
-        description: "Requires a non-empty rationale before submission.",
+        description: "Requires a non-empty rationale for a complete evaluation.",
       },
       {
         name: "layout",
@@ -278,21 +534,14 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         defaultValue: "false",
-        description: "Disables every control.",
-      },
-      {
-        name: "submitting",
-        type: "boolean",
-        required: false,
-        defaultValue: "false",
         description:
-          "Shows the pending state from outside, for example while your own request runs. Controls are disabled while it is true.",
+          "Disables every control. In embedded mode, use it while your list is saving.",
       },
       {
         name: "className",
         type: "string",
         required: false,
-        description: "Extra classes for the root form element.",
+        description: "Extra classes for the root element.",
       },
     ],
     types: pairwiseTypes,
@@ -322,16 +571,17 @@ export const componentDocs = {
       rows: [
         {
           keys: [["Tab"], ["Shift", "Tab"]],
-          action: "Moves to the next or previous control.",
+          action:
+            "Moves to the next or previous control. Each radio group, one per question plus the overall preference, is a single stop.",
         },
         {
           keys: [["Arrow keys"]],
           action:
-            "Moves within the preference group. As in any native radio group, the preference reached is selected.",
+            "Moves within the current radio group. As in any native radio group, the choice reached is selected.",
         },
         {
           keys: [["Space"]],
-          action: "Selects the focused preference.",
+          action: "Selects the focused choice.",
         },
         {
           keys: [
@@ -339,22 +589,40 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Submits, when focus is inside the component and the form is valid.",
+            "Form mode: submits, when focus is inside the component and every required answer is in. Embedded mode has no shortcut.",
         },
       ],
       note: "Input method (IME) composition is never intercepted: while a composition is in progress, every key goes to the input method.",
     },
     accessibility: [
       <>
-        Preferences are a native radio group inside a{" "}
-        <code>&lt;fieldset&gt;</code> with a legend.
+        The overall preference and each criterion are native radio groups,
+        each a <code>&lt;fieldset&gt;</code> with a legend. A
+        criterion&apos;s description is attached with{" "}
+        <code>aria-describedby</code>. Radio names and ids come from{" "}
+        <code>useId</code>, so instances on one page never share a group.
       </>,
       <>
         Differences are marked with <code>&lt;mark&gt;</code> plus visually
         hidden &ldquo;(differs)&rdquo; text, because a highlight alone is not
         announced. A status line reports how many differences were found.
       </>,
-      "Submission errors appear in an alert.",
+      "Submission errors in form mode appear in an alert.",
+      <>
+        In embedded mode the root is a <code>&lt;section&gt;</code> named by
+        its title. With <code>showValidation</code>, each unanswered required
+        group and a blank required rationale get{" "}
+        <code>aria-invalid=&quot;true&quot;</code> and a visible text message
+        linked with <code>aria-describedby</code>; a thicker left border
+        marks the group too, so color is never the only cue.
+      </>,
+      <>
+        Option and rationale boundaries use the <code>--input</code> token.
+        On this site it measures 3.78:1 (light) and 3.93:1 (dark) against
+        the background, above the 3:1 that WCAG 1.4.11 asks of control
+        boundaries. Stock shadcn neutral sets <code>--input</code> to about
+        1.3:1 (light) and 1.5:1 (dark), so raise it in your theme.
+      </>,
       "The layout follows the width of the component's container, not the viewport, so it adapts inside sidebars and split panes.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
@@ -367,11 +635,29 @@ export const componentDocs = {
       <>
         State does not reset on its own when the pair changes. Key the
         component by the pair id and reset or re-associate the controlled
-        preference and rationale.
+        answers.
       </>,
       <>
-        It renders a <code>&lt;form&gt;</code> and must not be nested in
-        another form.
+        In form mode it renders a <code>&lt;form&gt;</code> and must not be
+        nested in another form. Embedded mode has no form, so it can be.
+      </>,
+      <>
+        Embedded mode has no submit, pending or error state of its own, and
+        never shows validation unless you set <code>showValidation</code>.
+        Your list owns submission, saving and error messages.
+      </>,
+      <>
+        Native radio buttons cannot be cleared, so once an optional criterion
+        has an answer the reviewer cannot return it to unanswered. Your
+        application can, by setting its value to <code>null</code>.
+      </>,
+      <>
+        Every criterion uses the same four choices as the overall preference.
+        There is no per-criterion rationale or numeric scale.
+      </>,
+      <>
+        Heading levels are fixed: the title is an <code>&lt;h2&gt;</code> and
+        each response panel an <code>&lt;h3&gt;</code>.
       </>,
       "Responses render as plain text. Markdown and HTML are shown literally, never parsed.",
       <>
