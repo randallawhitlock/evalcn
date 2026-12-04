@@ -5,6 +5,15 @@ import {
   PairwiseCompareDemo,
 } from "../../../components/demos/pairwise-compare-demo";
 
+const slugs = ["pairwise-compare"] as const;
+
+// Only the slugs above exist; any other path is a 404 at build time.
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return slugs.map((slug) => ({ slug }));
+}
+
 const props = [
   ["prompt", "string", "Optional evaluation prompt"],
   ["responseA", "CompareResponse", "First response"],
@@ -83,6 +92,7 @@ export default async function ComponentPage({
 
         <pre className="overflow-x-auto rounded-lg border bg-muted p-4 text-sm">
 {`<PairwiseCompare
+  key={pairId}
   prompt={prompt}
   responseA={responseA}
   responseB={responseB}
@@ -95,6 +105,19 @@ export default async function ComponentPage({
   showDiff
 />`}
         </pre>
+
+        <ul className="list-disc space-y-2 pl-5 text-sm">
+          <li>
+            Preference and rationale are controlled by your application.
+            When the response pair changes, reset them or re-associate
+            them with the new pair, and key the component by the pair id
+            so its internal pending and error state resets too.
+          </li>
+          <li>
+            The component renders its own <code>&lt;form&gt;</code>.
+            Do not nest it inside another form.
+          </li>
+        </ul>
       </section>
 
       <section className="space-y-4">
@@ -157,9 +180,21 @@ export default async function ComponentPage({
 
         <ul className="list-disc space-y-2 pl-5 text-sm">
           <li>Responses currently render as plain text.</li>
-          <li>Blind mode hides labels but does not secure identities.</li>
+          <li>
+            Blind mode only hides labels on screen. It is not a security
+            boundary: labels passed as props still reach the browser. For
+            a truly blind evaluation, do not send model identities to the
+            client.
+          </li>
           <li>The consumer controls comparison ordering.</li>
-          <li>Very large responses may require bounded diff processing.</li>
+          {/* Mirrors DIFF_WORD_LIMIT, DIFF_LINE_LIMIT and DIFF_TIMEOUT_MS. */}
+          <li>
+            Differences are computed word by word up to 20,000 combined
+            characters (both responses together), line by line up to
+            200,000, and not at all above that. Each comparison has a
+            50&nbsp;ms budget. When differences are not shown, the
+            original text renders with a short notice.
+          </li>
           <li>Evaluation persistence is the consumer&apos;s responsibility.</li>
         </ul>
       </section>
