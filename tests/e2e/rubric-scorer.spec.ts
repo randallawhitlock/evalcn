@@ -162,23 +162,38 @@ test.describe("Rubric Scorer", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  // All axe rules, including color-contrast, scoped to the harness so that
+  // site chrome around it is not part of this component's spec.
+  // resultTypes keeps full detail for violations only; the default full
+  // result also helped crash Firefox's content process on these pages.
+  const scan = (page: Page) =>
+    new AxeBuilder({ page })
+      .include('[data-testid="example"]')
+      .options({ resultTypes: ["violations"] })
+      .analyze();
+
+  // Each state gets its own page, and nothing queries the page after a scan:
+  // in Firefox, a locator run after axe crashed the content process in every
+  // CI attempt, as it did in the Pairwise Compare list spec.
   for (const theme of ["light", "dark"] as const) {
-    test(`has no axe violations in the ${theme} theme`, async ({ page }) => {
+    test(`has no axe violations in the ${theme} theme before answering`, async ({
+      page,
+    }) => {
+      await gotoExample(page, { theme });
+      expect((await scan(page)).violations).toEqual([]);
+    });
+
+    test(`has no axe violations in the ${theme} theme after answering`, async ({
+      page,
+    }) => {
       await gotoExample(page, { theme });
 
-      // All axe rules, including color-contrast, scoped to the harness so
-      // that site chrome around it is not part of this component's spec.
-      const scan = () =>
-        new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
-
-      expect((await scan()).violations, "before answering").toEqual([]);
-
-      // Scan again with answers, which shows the selected state.
+      // Answers show the selected state.
       await criterion(page, /^Factual accuracy/)
         .getByRole("radio", { name: /^5: Accurate/ })
         .check();
       await criterion(page, /^Tone/).getByRole("radio", { name: /^Warm/ }).check();
-      expect((await scan()).violations, "after answering").toEqual([]);
+      expect((await scan(page)).violations).toEqual([]);
     });
 
     test(`has no axe violations in the read-only result in the ${theme} theme`, async ({
@@ -189,10 +204,7 @@ test.describe("Rubric Scorer", () => {
       await expect(page.getByTestId("example-container")).toContainText(
         /provisional/i
       );
-      const { violations } = await new AxeBuilder({ page })
-        .include('[data-testid="example"]')
-        .analyze();
-      expect(violations).toEqual([]);
+      expect((await scan(page)).violations).toEqual([]);
     });
   }
 
