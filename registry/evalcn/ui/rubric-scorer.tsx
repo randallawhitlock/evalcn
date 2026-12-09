@@ -291,11 +291,12 @@ function describeAggregate(
   score: RubricScore,
   completion: RubricScorerCompletion
 ): string {
-  if (score.status !== "scored" || score.aggregate === null) {
-    return "Aggregate: No result";
-  }
+  if (score.status !== "scored") return "Aggregate: No result";
 
-  const text = `Aggregate ${formatPercent(score.aggregate)}`;
+  const text =
+    score.aggregate === null
+      ? "Aggregate: No result"
+      : `Aggregate ${formatPercent(score.aggregate)}`;
   if (!score.provisional) return text;
 
   const count =

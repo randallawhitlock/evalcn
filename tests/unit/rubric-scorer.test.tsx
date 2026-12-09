@@ -95,6 +95,7 @@ describe("RubricScorer", () => {
     await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(screen.getByRole("radio", { name: /3: Correct/ })).toBeChecked();
 
+    await user.tab(); // the rationale of Accuracy
     await user.tab();
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("radio", { name: /Warm/ })).toBeChecked();
