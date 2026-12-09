@@ -4,8 +4,10 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // Precaution carried over from tests/e2e/rubric-scorer.spec.ts, where axe
 // crashes Firefox's content process (signal 11) on some pages. It has not been
 // verified for this page: Firefox was not available when this spec was
-// written. Remove the skip if axe passes in Firefox in CI. Chromium and WebKit
-// run every axe test; Firefox runs every other test.
+// written. Chromium and WebKit run every axe test; Firefox runs every other
+// test, and skips the axe test unless EVALCN_E2E_FIREFOX_AXE=1 is set.
+// Setting it in a CI run checks whether the crash still happens on this page.
+// If that run passes in Firefox, remove the skip.
 const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
 
 async function gotoExample(page: Page, params: Record<string, string> = {}) {
@@ -100,7 +102,7 @@ test.describe("Review Queue", () => {
         details.getByRole("button", { name: new RegExp(`^Item ${item}: completed`) })
       ).toBeVisible();
     }
-    await expect(details.getByRole("button", { name: /: (unreviewed|skipped)/ })).toHaveCount(0);
+    await expect(details.getByRole("button", { name: /: (pending|skipped)/ })).toHaveCount(0);
   });
 
   test("keeps the draft and the item when a save fails", async ({ page }) => {
@@ -121,6 +123,41 @@ test.describe("Review Queue", () => {
     await expect(choice(page, /^Prefer B/)).toBeChecked();
     await expect(page.getByRole("region", { name: /^Item 2 of/ })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save and continue" })).toBeEnabled();
+  });
+
+  test("asks before leaving an unsaved draft, and discards it only when told to", async ({
+    page,
+  }) => {
+    await gotoExample(page, { dirty: "1" });
+    await expect(page.getByRole("region", { name: /^Item 1 of/ })).toBeVisible();
+
+    await choice(page, /^Prefer A/).check();
+    const next = page.getByRole("button", { name: /^Next item/ });
+    // The keyboard opens it, so Next is the control that focus returns to.
+    await next.focus();
+    await page.keyboard.press("Enter");
+
+    const dialog = page.getByRole("alertdialog", { name: "Unsaved changes" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Item 1 has unsaved changes.");
+    await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(next).toBeFocused();
+    await expect(page.getByRole("region", { name: /^Item 1 of/ })).toBeVisible();
+    await expect(choice(page, /^Prefer A/)).toBeChecked();
+
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("region", { name: /^Item 2 of/ })).toBeVisible();
+
+    // Item 2 has no draft, so going back doesn't ask, and item 1's choice is gone.
+    await page.getByRole("button", { name: /^Previous item/ }).click();
+    await expect(page.getByRole("region", { name: /^Item 1 of/ })).toBeVisible();
+    await expect(choice(page, /^Prefer A/)).not.toBeChecked();
   });
 
   test("uses shortcuts only when enabled and only inside the queue", async ({
@@ -187,7 +224,10 @@ test.describe("Review Queue", () => {
     page,
     browserName,
   }) => {
-    test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
+    test.skip(
+      browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1",
+      FIREFOX_AXE_CRASH
+    );
 
     const cases: Record<string, string>[] = [
       { theme: "light" },
