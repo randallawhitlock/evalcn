@@ -4,7 +4,7 @@ Accessible React components for LLM evaluation and human review, distributed as 
 
 ## Status
 
-Early development, pre-release. Pairwise Compare is the only component, and it is still being hardened. Nothing is deployed yet, so there is no public registry URL.
+Early development, pre-release. Pairwise Compare (v0.1) and Rubric Scorer (v0.2) are the components so far, and both are still being hardened. Nothing is deployed yet, so there is no public registry URL.
 
 ## What Pairwise Compare does today
 
@@ -43,6 +43,7 @@ With the default aliases this writes `components/evalcn/pairwise-compare.tsx` an
 `pnpm dev`, or `pnpm build` followed by `pnpm start`, serves the site at `http://localhost:3000`:
 
 - `/`: the landing page. It opens with a live Pairwise Compare on one synthetic case, followed by the install command and the roadmap.
+- `/docs/rubric-scorer`: the Rubric Scorer documentation, with a live example on synthetic rubrics. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-scorer.json`; it writes `components/evalcn/rubric-scorer.tsx` and `components/evalcn/rubric-scorer-scoring.ts` and adds no dependencies.
 - `/docs/pairwise-compare`: the component documentation. It has a live example with every synthetic fixture and edge case, plus installation, usage, props, keyboard interaction, accessibility notes and known limitations.
 
 Documentation content lives in `app/docs/content.tsx`, one record per component, and `app/docs/[slug]/page.tsx` renders it. Demos live in `components/demos/` and the docs building blocks in `components/docs/`; none of them is installed by the registry.
@@ -120,10 +121,11 @@ export function ReviewScreen({
 ## Roadmap
 
 1. v0.1 preview: Pairwise Compare.
-2. Public launch: Rubric Scorer and Review Queue join Pairwise Compare.
-3. Second wave: Eval Matrix and Model Leaderboard.
-4. Third wave: Span Annotator.
-5. v1.0: API freeze.
+2. v0.2: Rubric Scorer.
+3. Public launch: Review Queue joins Pairwise Compare and Rubric Scorer.
+4. Second wave: Eval Matrix and Model Leaderboard.
+5. Third wave: Span Annotator.
+6. v1.0: API freeze.
 
 ## Accessibility
 

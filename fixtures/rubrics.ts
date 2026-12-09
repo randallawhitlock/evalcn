@@ -95,7 +95,7 @@ export const supportReplyRubric: Rubric = {
     {
       id: "style-notes",
       kind: "categorical",
-      label: "Formatting notes (optional)",
+      label: "Formatting notes",
       required: false,
       options: [
         { value: "plain", label: "Plain text", score: 1 },
