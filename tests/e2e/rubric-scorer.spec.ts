@@ -54,6 +54,16 @@ async function answerWithKeyboard(
   await expect(target).toBeChecked();
 }
 
+/** Answers every required criterion of the default rubric by keyboard. */
+async function completeRequiredCriteria(page: Page) {
+  await answerWithKeyboard(page, criterion(page, /^Factual accuracy/), /^5: Accurate/);
+  await answerWithKeyboard(page, criterion(page, /^Excess words/), /^0: None/);
+  await answerWithKeyboard(page, criterion(page, /^Greets the customer/), /^Yes/);
+  await answerWithKeyboard(page, criterion(page, /^Tone/), /^Neutral/);
+  await answerWithKeyboard(page, criterion(page, /^Escalates when/), /^Not applicable/);
+  await answerWithKeyboard(page, criterion(page, /^Reviewer confidence/), /^4(?!\d)/);
+}
+
 async function expectNoHorizontalOverflow(page: Page) {
   const widths = await page.getByTestId("example-container").evaluate((container) => {
     const component = container.firstElementChild;
@@ -182,6 +192,84 @@ test.describe("Rubric Scorer", () => {
       const { violations } = await new AxeBuilder({ page })
         .include('[data-testid="example"]')
         .analyze();
+      expect(violations).toEqual([]);
+    });
+  }
+
+  test("names a radio by its anchor label alone", async ({ page }) => {
+    await gotoExample(page);
+
+    const accuracy = criterion(page, /^Factual accuracy/);
+    const accurate = accuracy.getByRole("radio", { name: "5: Accurate", exact: true });
+    await accurate.check();
+    // Selecting does not change the name, and the description stays a description.
+    await expect(accuracy.getByRole("radio", { name: "5: Accurate", exact: true })).toBeChecked();
+    await expect(accurate).toHaveAccessibleDescription("Every claim is supported.");
+  });
+
+  test("clears an optional answer with the keyboard", async ({ page }) => {
+    await gotoExample(page);
+
+    const notes = criterion(page, /^Formatting notes/);
+    await answerWithKeyboard(page, notes, /^Plain text/);
+    await page.keyboard.press("Tab");
+    const clear = notes.getByRole("button", { name: "Clear answer" });
+    await expect(clear).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(notes.getByRole("radio", { checked: true })).toHaveCount(0);
+  });
+
+  test("submits with Enter on the focused button and announces success", async ({
+    page,
+  }) => {
+    await gotoExample(page);
+
+    await completeRequiredCriteria(page);
+
+    const submit = page.getByRole("button", { name: "Submit scores" });
+    await expect(submit).toBeEnabled();
+    await submit.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByRole("status").filter({ hasText: "Scores submitted." })).toBeVisible();
+    await expect(page.getByTestId("submitted")).not.toHaveText("null");
+  });
+
+  test("announces success after Ctrl+Enter too", async ({ page }) => {
+    await gotoExample(page);
+
+    await completeRequiredCriteria(page);
+    await page.getByRole("button", { name: "Submit scores" }).focus();
+    await page.keyboard.press("Control+Enter");
+
+    await expect(page.getByRole("status").filter({ hasText: "Scores submitted." })).toBeVisible();
+  });
+});
+
+test.describe("Rubric Scorer docs page", () => {
+  test("lists every reason for an invalid rubric in an alert", async ({ page }) => {
+    await page.goto("/docs/rubric-scorer");
+
+    const alert = page
+      .getByRole("alert")
+      .filter({ hasText: "must be greater than min" });
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("tone");
+    await expect(alert).toContainText(/duplicate|more than once|unique/i);
+    // No inputs for an invalid rubric.
+    await expect(alert.getByRole("radio")).toHaveCount(0);
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`has no axe violations in the ${scheme} theme with several scorers`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/docs/rubric-scorer");
+      await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
       expect(violations).toEqual([]);
     });
   }
