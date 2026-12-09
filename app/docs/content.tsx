@@ -1331,7 +1331,7 @@ export const componentDocs = {
         {
           keys: [["Tab"], ["Shift", "Tab"]],
           action:
-            "Moves through the toolbar, the item list, the active item and the save button.",
+            "Moves through the toolbar, the active item, the save button and then the item list. An open unsaved-draft confirmation comes right after the toolbar.",
         },
         {
           keys: [
