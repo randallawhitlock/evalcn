@@ -42,6 +42,12 @@ interface HarnessProps {
   shortcuts?: boolean | ReviewShortcuts;
   onDraftDiscard?: (itemId: string) => void;
   renderItem?: (item: TestItem, ctx: ReviewItemContext) => ReactNode;
+  /**
+   * Record onActiveIdChange without committing it, as a consumer behind a
+   * transition or a router would until its update lands. Commit with
+   * setActiveId.
+   */
+  deferActiveId?: boolean;
 }
 
 function deferred() {
@@ -95,6 +101,7 @@ function Harness({
   shortcuts,
   onDraftDiscard,
   renderItem,
+  deferActiveId = false,
 }: HarnessProps) {
   const [items, setItems] = useState(initialItems);
   const [activeId, setActiveId] = useState(initialActiveId);
@@ -110,7 +117,7 @@ function Harness({
     activeId,
     onActiveIdChange: (id: string, reason: ReviewNavigationReason) => {
       recorder.calls.push([id, reason]);
-      setActiveId(id);
+      if (!deferActiveId) setActiveId(id);
     },
     statuses,
     renderItem: (item: TestItem, ctx: ReviewItemContext) => {
@@ -283,6 +290,42 @@ describe("ReviewQueue rendering and navigation", () => {
     ).not.toThrow();
   });
 
+  it("treats item ids that are Object.prototype keys as ordinary ids", async () => {
+    const { user } = renderHarness({
+      items: [
+        { id: "constructor", text: "First" },
+        { id: "__proto__", text: "Second" },
+        { id: "toString", text: "Third" },
+        { id: "valueOf", text: "Fourth" },
+      ],
+      initialActiveId: "constructor",
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("First (1 of 4, pending)")).toBeInTheDocument();
+    expect(
+      screen.getByText("0 of 4 completed, 0 skipped, 0 flagged"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByText("All items (4)"));
+    for (const name of [
+      "Item 1: pending",
+      "Item 2: pending",
+      "Item 3: pending",
+      "Item 4: pending",
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("button", { name: "Item 2: pending" }));
+    expect(screen.getByText("Second (2 of 4, pending)")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("counts only flagged ids that are items, once each", () => {
+    render(<Harness initialActiveId="a" initialFlagged={["b", "b", "gone"]} />);
+    expect(
+      screen.getByText("0 of 3 completed, 0 skipped, 1 flagged"),
+    ).toBeInTheDocument();
+  });
+
   it("has no axe violations", async () => {
     const { container } = render(<Harness initialActiveId="a" />);
     expect(await axe(container)).toHaveNoViolations();
@@ -358,6 +401,40 @@ describe("ReviewQueue saving", () => {
       ["b", "next"],
       ["c", "next"],
     ]);
+  });
+
+  it("does not advance when the reviewer asked to move before the save resolved, even before that move commits", async () => {
+    const pending = deferred();
+    const { user, calls, setActiveId } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+      deferActiveId: true,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    // The consumer has not committed "b" yet, so "a" is still active.
+    expect(screen.getByRole("region", { name: "Item 1 of 3" })).toBeInTheDocument();
+    await act(async () => pending.resolve());
+    expect(calls).toEqual([["b", "next"]]);
+    act(() => setActiveId("b"));
+    expect(screen.getByRole("region", { name: "Item 2 of 3" })).toBeInTheDocument();
+  });
+
+  it("does not advance when the reviewer left and came back before the save resolved", async () => {
+    const pending = deferred();
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    await act(async () => pending.resolve());
+    expect(calls).toEqual([
+      ["b", "next"],
+      ["a", "previous"],
+    ]);
+    expect(screen.getByRole("region", { name: "Item 1 of 3" })).toBeInTheDocument();
   });
 
   it("allows a second item to save while the first is still pending", async () => {
@@ -619,10 +696,63 @@ describe("ReviewQueue list changes during a save", () => {
       ]),
     );
     await user.click(screen.getByText("All items (3)"));
-    await user.click(screen.getByRole("button", { name: "Item 3: pending" }));
+    await user.click(
+      screen.getByRole("button", { name: "Item 3: pending, not saved" }),
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Item 3 was not saved. Your answers are kept, so you can try again.",
     );
+  });
+
+  it("announces a rejected save for an item that is no longer active, numbered where the item is now", async () => {
+    const pending = deferred();
+    const { user, setItems } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+      onError: () => undefined,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    act(() =>
+      setItems([
+        { id: "b", text: "Second" },
+        { id: "c", text: "Third" },
+        { id: "a", text: "First" },
+      ]),
+    );
+    await act(async () => pending.reject(new Error("offline")));
+    const announcement = screen.getByText("Item 3 was not saved.");
+    expect(announcement.closest("[aria-live]")).not.toBeNull();
+    // The reviewer is on another item, so there is no alert for this one.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("marks a failed save in the item list until the item saves", async () => {
+    const first = deferred();
+    const onComplete = vi
+      .fn<(item: TestItem) => Promise<void>>()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(undefined);
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      initialFlagged: ["a"],
+      onComplete,
+      onError: () => undefined,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await act(async () => first.reject(new Error("offline")));
+    await user.click(screen.getByText("All items (3)"));
+    await user.click(
+      screen.getByRole("button", { name: "Item 1: pending, flagged, not saved" }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Item 1 was not saved.");
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(calls.at(-1)).toEqual(["b", "advance"]));
+    expect(
+      screen.getByRole("button", { name: "Item 1: pending, flagged" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Item 1 was not saved.")).not.toBeInTheDocument();
   });
 
   it("does not advance after a reorder unless the saved item is still active", async () => {
@@ -746,6 +876,40 @@ describe("ReviewQueue skip, flag and undo", () => {
     expect(recorder.flagChanges.at(-1)).toEqual(["b", true]);
   });
 
+  it("disables Undo when every record belongs to an item that left the queue", async () => {
+    const { user, recorder } = renderHarness({
+      initialActiveId: "b",
+      shortcuts: true,
+    });
+    await user.click(screen.getByRole("button", { name: "Flag item" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+    act(() => {
+      recorder.setItems([{ id: "a", text: "First" }, { id: "c", text: "Third" }]);
+      recorder.setActiveId("a");
+    });
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo).toBeDisabled();
+    screen.getByRole("button", { name: "Next item" }).focus();
+    await user.keyboard("z");
+    expect(recorder.undos).toEqual([]);
+  });
+
+  it("disables Skip and its shortcut while the active item is saving", async () => {
+    const pending = deferred();
+    const { user, recorder } = renderHarness({
+      initialActiveId: "a",
+      shortcuts: true,
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(screen.getByRole("button", { name: /^Skip item/ })).toBeDisabled();
+    screen.getByRole("button", { name: /^Flag item/ }).focus();
+    await user.keyboard("s");
+    expect(recorder.skips).toEqual([]);
+    await act(async () => pending.resolve());
+    expect(screen.getByRole("button", { name: /^Skip item/ })).toBeEnabled();
+  });
+
   it("caps the undo stack at 50 records", async () => {
     const { user, recorder } = renderHarness({ initialActiveId: "a" });
     const flag = screen.getByRole("button", { name: "Flag item" });
@@ -846,6 +1010,76 @@ describe("ReviewQueue draft protection", () => {
       ["c", "next"],
       ["b", "undo"],
     ]);
+  });
+
+  it("does not ask when leaving an item whose save is in flight, and never discards it", async () => {
+    const pending = deferred();
+    const onDraftDiscard = vi.fn();
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+      onDraftDiscard,
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls).toEqual([["b", "next"]]);
+    await act(async () => pending.resolve());
+    expect(onDraftDiscard).not.toHaveBeenCalled();
+    expect(calls).toEqual([["b", "next"]]);
+  });
+
+  it("drops a confirmation when the active item changes under it, and never shows it again", async () => {
+    const onDraftDiscard = vi.fn();
+    const { user, calls, setActiveId } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+      onDraftDiscard,
+    });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    act(() => setActiveId("b"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    // Focus goes back to the control that opened it, not to the page.
+    expect(screen.getByRole("button", { name: "Next item" })).toHaveFocus();
+    act(() => setActiveId("a"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onDraftDiscard).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
+  it("works out where to go when the reviewer decides, so a list change while asking is respected", async () => {
+    const onDraftDiscard = vi.fn();
+    const { user, calls, setItems } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+      onDraftDiscard,
+    });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    act(() => setItems([{ id: "a", text: "First" }, { id: "c", text: "Third" }]));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onDraftDiscard).toHaveBeenCalledWith("a");
+    expect(calls).toEqual([["c", "next"]]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Item 2 of 2" })).toBeInTheDocument();
+  });
+
+  it("keeps the draft when the chosen item left the list while asking", async () => {
+    const onDraftDiscard = vi.fn();
+    const { user, calls, setItems } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+      onDraftDiscard,
+    });
+    await user.click(screen.getByText("All items (3)"));
+    await user.click(screen.getByRole("button", { name: "Item 3: pending" }));
+    act(() => setItems([{ id: "a", text: "First" }, { id: "b", text: "Second" }]));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onDraftDiscard).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Item 1 of 2" })).toBeInTheDocument();
   });
 
   it("selecting the active item does nothing: no callback, no undo, no prompt", async () => {

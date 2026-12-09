@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   adjacentItemId,
+  getItemStatus,
   getReviewQueueCompletion,
   isTextEntryTarget,
   matchReviewShortcut,
   resolveReviewShortcuts,
   validateReviewQueue,
+  type ReviewItemStatus,
+  type ReviewStatuses,
 } from "@/registry/evalcn/ui/review-queue-state";
 
 describe("validateReviewQueue", () => {
@@ -45,10 +48,33 @@ describe("getReviewQueueCompletion", () => {
       getReviewQueueCompletion({ items, statuses: { a: "completed", b: "completed", c: "completed" } }).complete
     ).toBe(true);
   });
+  it("counts ids that are Object.prototype keys as pending, not as inherited values", () => {
+    const items = [{ id: "constructor" }, { id: "__proto__" }, { id: "toString" }, { id: "valueOf" }];
+    expect(getReviewQueueCompletion({ items, statuses: {} })).toEqual({
+      complete: false, total: 4, completed: 0, skipped: 0, pending: 4,
+    });
+  });
   it("is not complete when there are no items", () => {
     expect(getReviewQueueCompletion({ items: [], statuses: {} })).toEqual({
       complete: false, total: 0, completed: 0, skipped: 0, pending: 0,
     });
+  });
+});
+
+describe("getItemStatus", () => {
+  it("reads only the record's own entries, so Object.prototype keys are pending", () => {
+    for (const id of ["constructor", "__proto__", "toString", "valueOf", "hasOwnProperty"]) {
+      expect(getItemStatus({}, id)).toBe("pending");
+    }
+  });
+  it("returns an own entry, including one named __proto__", () => {
+    // A computed "__proto__" key defines an own property instead of setting the prototype.
+    const completed: ReviewItemStatus = "completed";
+    const skipped: ReviewItemStatus = "skipped";
+    const statuses: ReviewStatuses = { ["__proto__"]: completed, constructor: skipped };
+    expect(Object.hasOwn(statuses, "__proto__")).toBe(true);
+    expect(getItemStatus(statuses, "__proto__")).toBe("completed");
+    expect(getItemStatus(statuses, "constructor")).toBe("skipped");
   });
 });
 

@@ -78,8 +78,9 @@ export interface ReviewQueueCompletion {
   pending: number;
 }
 
+/** Reads only the record's own entries, so an id such as "constructor" is never an inherited value. */
 export function getItemStatus(statuses: ReviewStatuses, id: string): ReviewItemStatus {
-  return statuses[id] ?? "pending";
+  return (Object.hasOwn(statuses, id) ? statuses[id] : undefined) ?? "pending";
 }
 
 export function resolveReviewShortcuts(

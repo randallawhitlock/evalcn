@@ -32,6 +32,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -125,10 +126,21 @@ type ItemError = { kind: "incomplete"; message: string } | { kind: "save-failed"
 /** Where the reviewer's focus last was inside the queue. */
 type FocusZone = "item" | "submit" | "other";
 
+/**
+ * A guarded move, kept as what the reviewer asked for rather than where it
+ * led when they asked. Its target is worked out when it runs.
+ */
+type NavigationIntent =
+  | { type: "next" }
+  | { type: "previous" }
+  | { type: "select"; id: string }
+  | { type: "skip" }
+  | { type: "undo" };
+
 /** A guarded move waiting for the reviewer's answer about an unsaved draft. */
 interface PendingNavigation {
   itemId: string;
-  proceed: () => void;
+  intent: NavigationIntent;
   opener: HTMLElement | null;
 }
 
@@ -139,13 +151,38 @@ function isFocusLost(): boolean {
   return !active.isConnected || active.matches(":disabled");
 }
 
-function withoutKey(
-  record: Readonly<Record<string, ItemError>>,
+// Keyed by item id in a Map or Set, never a plain object, so an id such as
+// "constructor" or "__proto__" can't collide with an inherited property.
+function withEntry<V>(
+  map: ReadonlyMap<string, V>,
   key: string,
-): Record<string, ItemError> {
-  return Object.fromEntries(
-    Object.entries(record).filter(([entryKey]) => entryKey !== key),
-  );
+  value: V,
+): ReadonlyMap<string, V> {
+  return new Map(map).set(key, value);
+}
+
+function withoutEntry<V>(
+  map: ReadonlyMap<string, V>,
+  key: string,
+): ReadonlyMap<string, V> {
+  if (!map.has(key)) return map;
+  const next = new Map(map);
+  next.delete(key);
+  return next;
+}
+
+function withMember(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  return set.has(key) ? set : new Set(set).add(key);
+}
+
+function withoutMember(
+  set: ReadonlySet<string>,
+  key: string,
+): ReadonlySet<string> {
+  if (!set.has(key)) return set;
+  const next = new Set(set);
+  next.delete(key);
+  return next;
 }
 
 function reportCallbackError(error: unknown) {
@@ -200,20 +237,30 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [errors, setErrors] = useState<Readonly<Record<string, ItemError>>>({});
+  const [errors, setErrors] = useState<ReadonlyMap<string, ItemError>>(
+    () => new Map(),
+  );
+  /** Items whose last save was rejected, until a save for them succeeds. */
+  const [saveFailed, setSaveFailed] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [validated, setValidated] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const [announcement, setAnnouncement] = useState("");
-  const [undoDepth, setUndoDepth] = useState(0);
+  const [undoRecords, setUndoRecords] = useState<readonly UndoRecord[]>([]);
   const [pending, setPending] = useState<PendingNavigation | null>(null);
 
-  // Async save callbacks read these, so they must see the latest render.
+  // Async save callbacks read these, so they must see the latest commit.
   const mountedRef = useRef(false);
   const activeIdRef = useRef(activeId);
   const itemsRef = useRef(items);
   const inFlightRef = useRef<Set<string>>(new Set());
-  const undoStackRef = useRef<UndoRecord[]>([]);
+  const undoStackRef = useRef<readonly UndoRecord[]>([]);
+  // Counts the moves the reviewer has asked for. A save advances only if no
+  // move was asked for since it started, even one the consumer has not
+  // committed yet (behind a transition or a router, say).
+  const navigationEpochRef = useRef(0);
   const itemRegionRef = useRef<HTMLElement | null>(null);
   const submitRef = useRef<HTMLButtonElement | null>(null);
   const focusZoneRef = useRef<FocusZone>("other");
@@ -227,7 +274,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     onUndo: props.onUndo,
   });
 
-  useEffect(() => {
+  // A layout effect, so there is no gap after a commit in which a resolving
+  // save could still read the previous active id or items.
+  useLayoutEffect(() => {
     activeIdRef.current = activeId;
     itemsRef.current = items;
     callbacksRef.current = {
@@ -269,6 +318,15 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     }
   }, [inFlight]);
 
+  // A confirmation belongs to the item it was opened on. When the active item
+  // changes under it, it is dropped for good, so it can never come back later
+  // with a stale answer. Focus that it took goes back to its opener.
+  useEffect(() => {
+    if (pending === null || pending.itemId === activeId) return;
+    restoreFocusRef.current = isFocusLost() ? pending.opener : null;
+    setPending(null);
+  }, [pending, activeId]);
+
   // The confirmation takes focus, and gives it back to the control that opened
   // it once it closes (or to the item when that control is gone or disabled).
   useEffect(() => {
@@ -286,7 +344,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     }
   }, [pending]);
   const flagsWired = flagged !== undefined;
-  const flaggedIds = flagged ?? [];
+  const flaggedSet: ReadonlySet<string> = new Set(flagged);
 
   const configErrors = validateReviewQueue({ items, activeId, shortcuts });
   const rootClass = cn(
@@ -320,9 +378,14 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   }
 
   const completion = getReviewQueueCompletion({ items, statuses });
+  // Only ids that are items count, once each.
+  const flaggedCount = items.filter((item) => flaggedSet.has(item.id)).length;
   const progress = `${completion.completed} of ${completion.total} completed, ${completion.skipped} skipped${
-    flagsWired ? `, ${flaggedIds.length} flagged` : ""
+    flagsWired ? `, ${flaggedCount} flagged` : ""
   }`;
+  const itemIds: ReadonlySet<string> = new Set(items.map((item) => item.id));
+  // Records whose item has left the queue can't be undone, so they don't count.
+  const canUndo = undoRecords.some((record) => itemIds.has(record.itemId));
 
   const activeIndex =
     activeId === null ? -1 : items.findIndex((item) => item.id === activeId);
@@ -331,6 +394,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     activeItem === null ? null : adjacentItemId(items, activeItem.id, -1);
   const nextId =
     activeItem === null ? null : adjacentItemId(items, activeItem.id, 1);
+  const activeSaving = activeItem !== null && inFlight.has(activeItem.id);
 
   // An answer for an item that is no longer active is stale.
   const confirming =
@@ -338,31 +402,75 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const queueDisabled = disabled || submitting || confirming;
 
   function changeActiveId(id: string, reason: ReviewNavigationReason) {
+    // Every move but an advance is the reviewer's own, and stops a save that
+    // started before it from advancing.
+    if (reason !== "advance") navigationEpochRef.current += 1;
     callbacksRef.current.onActiveIdChange(id, reason);
   }
 
+  function setUndoStack(next: readonly UndoRecord[]) {
+    undoStackRef.current = next;
+    setUndoRecords(next);
+  }
+
   function pushUndo(record: UndoRecord) {
-    undoStackRef.current = [...undoStackRef.current, record].slice(
-      -MAX_UNDO_RECORDS,
-    );
-    setUndoDepth(undoStackRef.current.length);
+    setUndoStack([...undoStackRef.current, record].slice(-MAX_UNDO_RECORDS));
+  }
+
+  /** The newest undo record whose item is still in the queue. */
+  function latestUndoRecord(): UndoRecord | undefined {
+    return [...undoStackRef.current]
+      .reverse()
+      .find((record) => itemIds.has(record.itemId));
+  }
+
+  /**
+   * What a move does with the items as they are now, or null when it can no
+   * longer happen (its target left the list, say).
+   */
+  function resolveIntent(intent: NavigationIntent): (() => void) | null {
+    switch (intent.type) {
+      case "next":
+        return nextId === null ? null : () => performNavigate(nextId, "next");
+      case "previous":
+        return previousId === null
+          ? null
+          : () => performNavigate(previousId, "previous");
+      case "select": {
+        const { id } = intent;
+        return id === activeId || !itemIds.has(id)
+          ? null
+          : () => performNavigate(id, "select");
+      }
+      case "skip":
+        return activeItem === null || props.onSkip === undefined
+          ? null
+          : performSkip;
+      case "undo":
+        return latestUndoRecord() === undefined ? null : undoLast;
+    }
   }
 
   /**
    * Every guarded move goes through here: it runs at once, or after the
    * reviewer decides what to do with the unsaved draft.
    */
-  function requestNavigation(proceed: () => void) {
-    if (activeItem !== null && props.isDirty?.(activeItem) === true) {
+  function requestNavigation(intent: NavigationIntent) {
+    if (
+      activeItem !== null &&
+      // A saving item's draft is the one being saved, so leaving never asks.
+      !inFlightRef.current.has(activeItem.id) &&
+      props.isDirty?.(activeItem) === true
+    ) {
       const active = document.activeElement;
       setPending({
         itemId: activeItem.id,
-        proceed,
+        intent,
         opener: active instanceof HTMLElement ? active : null,
       });
       return;
     }
-    proceed();
+    resolveIntent(intent)?.();
   }
 
   function keepEditing() {
@@ -371,19 +479,20 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   }
 
   function discardDraft() {
-    if (pending === null || activeItem === null) return;
-    const { proceed, opener, itemId } = pending;
+    if (pending === null || !confirming) return;
+    const { intent, opener, itemId } = pending;
     restoreFocusRef.current = opener;
     setPending(null);
-    props.onDraftDiscard?.(itemId);
-    proceed();
+    // Worked out now, not when the confirmation opened: the list may have
+    // changed since. With nowhere left to go, the draft is kept.
+    const move = resolveIntent(intent);
+    if (move === null) return;
+    // A saving item's draft is the one being saved, so it is never discarded.
+    if (!inFlightRef.current.has(itemId)) props.onDraftDiscard?.(itemId);
+    move();
   }
 
   /** Move by the reviewer's own action, remembering where they were. */
-  function navigate(id: string, reason: "next" | "previous" | "select") {
-    requestNavigation(() => performNavigate(id, reason));
-  }
-
   function performNavigate(id: string, reason: "next" | "previous" | "select") {
     if (activeItem !== null) {
       pushUndo({
@@ -396,13 +505,16 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   }
 
   function skipActive() {
-    if (activeItem === null || props.onSkip === undefined) return;
-    requestNavigation(performSkip);
+    if (activeItem === null || props.onSkip === undefined || activeSaving) {
+      return;
+    }
+    requestNavigation({ type: "skip" });
   }
 
   function performSkip() {
     const { onSkip } = props;
     if (activeItem === null || onSkip === undefined) return;
+    if (inFlightRef.current.has(activeItem.id)) return;
     onSkip(activeItem.id);
     pushUndo({
       action: "skip",
@@ -415,7 +527,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   function toggleFlag() {
     const { onFlaggedChange } = props;
     if (activeItem === null || onFlaggedChange === undefined) return;
-    const wasFlagged = flaggedIds.includes(activeItem.id);
+    const wasFlagged = flaggedSet.has(activeItem.id);
     pushUndo({
       action: "flag",
       itemId: activeItem.id,
@@ -427,9 +539,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   /** Undo asks first only when it would move away from an unsaved draft. */
   function requestUndo() {
-    const record = [...undoStackRef.current]
-      .reverse()
-      .find((entry) => items.some((item) => item.id === entry.itemId));
+    const record = latestUndoRecord();
     const target =
       record === undefined
         ? null
@@ -439,7 +549,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
             ? record.previousActiveId
             : record.itemId;
     if (target !== null && target !== activeIdRef.current) {
-      requestNavigation(undoLast);
+      requestNavigation({ type: "undo" });
     } else {
       undoLast();
     }
@@ -450,11 +560,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     let record: UndoRecord | undefined;
     // A record whose item has left the queue is dropped; try the one before.
     while ((record = stack.pop()) !== undefined) {
-      const target = record.itemId;
-      if (items.some((item) => item.id === target)) break;
+      if (itemIds.has(record.itemId)) break;
     }
-    undoStackRef.current = stack;
-    setUndoDepth(stack.length);
+    setUndoStack(stack);
     if (record === undefined) return;
 
     if (record.action === "flag") {
@@ -473,17 +581,27 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     });
   }
 
-  function finishSave(startedId: string, failure: { error: unknown } | null) {
+  function finishSave(
+    startedId: string,
+    startedEpoch: number,
+    failure: { error: unknown } | null,
+  ) {
     if (!mountedRef.current) return;
     inFlightRef.current.delete(startedId);
     setInFlight(new Set(inFlightRef.current));
     const position = itemsRef.current.findIndex((i) => i.id === startedId);
+    const stillActive = activeIdRef.current === startedId;
 
     if (failure !== null) {
-      setErrors((current) => ({
-        ...current,
-        [startedId]: { kind: "save-failed" },
-      }));
+      setErrors((current) =>
+        withEntry(current, startedId, { kind: "save-failed" }),
+      );
+      setSaveFailed((current) => withMember(current, startedId));
+      // The active item's failure shows in an alert. Any other item's would
+      // pass unnoticed, so it is announced, numbered where the item is now.
+      if (!stillActive && position !== -1) {
+        setAnnouncement(`Item ${position + 1} was not saved.`);
+      }
       needsFocusCheckRef.current = true;
       const { onError } = callbacksRef.current;
       if (onError) {
@@ -496,7 +614,8 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       return;
     }
 
-    setErrors((current) => withoutKey(current, startedId));
+    setErrors((current) => withoutEntry(current, startedId));
+    setSaveFailed((current) => withoutMember(current, startedId));
     pushUndo({
       action: "complete",
       itemId: startedId,
@@ -504,8 +623,13 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     });
     if (position !== -1) setAnnouncement(`Saved item ${position + 1}.`);
 
-    // Move only from the item that was saved, and only if it is still active.
-    if (activeIdRef.current === startedId && position !== -1) {
+    // Move only from the item that was saved, only if it is still active, and
+    // only if the reviewer has not asked to move since the save started.
+    if (
+      stillActive &&
+      position !== -1 &&
+      navigationEpochRef.current === startedEpoch
+    ) {
       const after = adjacentItemId(itemsRef.current, startedId, 1);
       if (after !== null) {
         changeActiveId(after, "advance");
@@ -523,31 +647,32 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
     const result = props.getCompletion(item);
     if (!result.complete) {
-      setErrors((current) => ({
-        ...current,
-        [startedId]: { kind: "incomplete", message: result.message },
-      }));
-      setValidated((current) => new Set(current).add(startedId));
+      setErrors((current) =>
+        withEntry(current, startedId, {
+          kind: "incomplete",
+          message: result.message,
+        }),
+      );
+      setValidated((current) => withMember(current, startedId));
       return;
     }
 
-    setErrors((current) => withoutKey(current, startedId));
-    setValidated(
-      (current) => new Set([...current].filter((id) => id !== startedId)),
-    );
+    setErrors((current) => withoutEntry(current, startedId));
+    setValidated((current) => withoutMember(current, startedId));
     inFlightRef.current.add(startedId);
     setInFlight(new Set(inFlightRef.current));
+    const startedEpoch = navigationEpochRef.current;
 
-    let pending: void | Promise<void>;
+    let saveResult: void | Promise<void>;
     try {
-      pending = props.onComplete(item);
+      saveResult = props.onComplete(item);
     } catch (error) {
-      finishSave(startedId, { error });
+      finishSave(startedId, startedEpoch, { error });
       return;
     }
-    Promise.resolve(pending).then(
-      () => finishSave(startedId, null),
-      (error: unknown) => finishSave(startedId, { error }),
+    Promise.resolve(saveResult).then(
+      () => finishSave(startedId, startedEpoch, null),
+      (error: unknown) => finishSave(startedId, startedEpoch, { error }),
     );
   }
 
@@ -574,9 +699,13 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const actionAvailable: Record<ReviewShortcutAction, boolean> = {
     next: !queueDisabled && nextId !== null,
     previous: !queueDisabled && previousId !== null,
-    skip: !queueDisabled && activeItem !== null && props.onSkip !== undefined,
+    skip:
+      !queueDisabled &&
+      activeItem !== null &&
+      !activeSaving &&
+      props.onSkip !== undefined,
     flag: !queueDisabled && activeItem !== null && flagsWired,
-    undo: !queueDisabled && undoDepth > 0,
+    undo: !queueDisabled && canUndo,
   };
 
   function handleShortcutKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -598,10 +727,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     // The same handlers the toolbar buttons use, so draft protection applies.
     switch (action) {
       case "next":
-        if (nextId !== null) navigate(nextId, "next");
+        requestNavigation({ type: "next" });
         break;
       case "previous":
-        if (previousId !== null) navigate(previousId, "previous");
+        requestNavigation({ type: "previous" });
         break;
       case "skip":
         skipActive();
@@ -644,8 +773,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       <p className="text-sm text-muted-foreground">No item selected.</p>
     );
   } else {
-    const saving = inFlight.has(activeItem.id);
-    const itemError = errors[activeItem.id];
+    const itemError = errors.get(activeItem.id);
     const activeError =
       itemError === undefined
         ? undefined
@@ -656,10 +784,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       index: activeIndex,
       total: items.length,
       status: getItemStatus(statuses, activeItem.id),
-      flagged: flaggedIds.includes(activeItem.id),
-      saving,
+      flagged: flaggedSet.has(activeItem.id),
+      saving: activeSaving,
       showValidation: validated.has(activeItem.id),
-      disabled: queueDisabled || saving,
+      disabled: queueDisabled || activeSaving,
     };
     itemArea = (
       <form
@@ -687,14 +815,14 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           <button
             ref={submitRef}
             type="submit"
-            disabled={queueDisabled || saving}
+            disabled={queueDisabled || activeSaving}
             data-slot="review-queue-submit"
             className={cn(
               "min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50",
               focusRing,
             )}
           >
-            {saving ? "Saving…" : "Save and continue"}
+            {activeSaving ? "Saving…" : "Save and continue"}
           </button>
         </div>
       </form>
@@ -735,9 +863,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           <button
             type="button"
             disabled={queueDisabled || previousId === null}
-            onClick={() => {
-              if (previousId !== null) navigate(previousId, "previous");
-            }}
+            onClick={() => requestNavigation({ type: "previous" })}
             aria-keyshortcuts={shortcutKey("previous") ?? undefined}
             className={buttonClass}
           >
@@ -747,9 +873,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           <button
             type="button"
             disabled={queueDisabled || nextId === null}
-            onClick={() => {
-              if (nextId !== null) navigate(nextId, "next");
-            }}
+            onClick={() => requestNavigation({ type: "next" })}
             aria-keyshortcuts={shortcutKey("next") ?? undefined}
             className={buttonClass}
           >
@@ -759,7 +883,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           {props.onSkip !== undefined && (
             <button
               type="button"
-              disabled={queueDisabled || activeItem === null}
+              disabled={queueDisabled || activeItem === null || activeSaving}
               onClick={skipActive}
               aria-keyshortcuts={shortcutKey("skip") ?? undefined}
               className={buttonClass}
@@ -772,19 +896,17 @@ export function ReviewQueue<T extends ReviewQueueItem>(
             <button
               type="button"
               disabled={queueDisabled || activeItem === null}
-              aria-pressed={
-                activeItem !== null && flaggedIds.includes(activeItem.id)
-              }
+              aria-pressed={activeItem !== null && flaggedSet.has(activeItem.id)}
               onClick={toggleFlag}
               aria-keyshortcuts={shortcutKey("flag") ?? undefined}
               className={cn(
                 buttonClass,
                 activeItem !== null &&
-                  flaggedIds.includes(activeItem.id) &&
+                  flaggedSet.has(activeItem.id) &&
                   "border-2 border-primary font-semibold",
               )}
             >
-              {activeItem !== null && flaggedIds.includes(activeItem.id) && (
+              {activeItem !== null && flaggedSet.has(activeItem.id) && (
                 <span aria-hidden="true">{"\u2713 "}</span>
               )}
               Flag item
@@ -793,7 +915,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           )}
           <button
             type="button"
-            disabled={queueDisabled || undoDepth === 0}
+            disabled={queueDisabled || !canUndo}
             onClick={requestUndo}
             aria-keyshortcuts={shortcutKey("undo") ?? undefined}
             className={buttonClass}
@@ -868,7 +990,8 @@ export function ReviewQueue<T extends ReviewQueueItem>(
             <ol className="mt-2 space-y-1">
               {items.map((item, index) => {
                 const status = getItemStatus(statuses, item.id);
-                const isFlagged = flaggedIds.includes(item.id);
+                const isFlagged = flaggedSet.has(item.id);
+                const notSaved = saveFailed.has(item.id);
                 const isActive = item.id === activeId;
                 return (
                   <li key={item.id}>
@@ -877,7 +1000,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
                       disabled={queueDisabled}
                       aria-current={isActive ? "true" : undefined}
                       onClick={() => {
-                        if (!isActive) navigate(item.id, "select");
+                        if (!isActive) {
+                          requestNavigation({ type: "select", id: item.id });
+                        }
                       }}
                       className={cn(
                         "min-h-11 w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
@@ -887,7 +1012,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
                         focusRing,
                       )}
                     >
-                      {`Item ${index + 1}: ${status}${isFlagged ? ", flagged" : ""}`}
+                      {`Item ${index + 1}: ${status}${isFlagged ? ", flagged" : ""}${notSaved ? ", not saved" : ""}`}
                     </button>
                   </li>
                 );
