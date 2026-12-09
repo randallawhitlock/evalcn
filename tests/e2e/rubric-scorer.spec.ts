@@ -3,6 +3,13 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { rubricFixtures } from "../../fixtures/rubrics";
 
+// axe checks the DOM, so its findings do not depend on the browser engine.
+// In Firefox, axe on the answered and docs pages crashes the content process
+// itself (signal 11 in CI, reproducible locally with axe-core 4.12), which
+// says nothing about the component. Chromium and WebKit run every axe test;
+// Firefox runs every other test.
+const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
+
 // The harness renders the first rubric of fixtures/rubrics.ts by default.
 const defaultFixture = rubricFixtures[0];
 
@@ -164,28 +171,25 @@ test.describe("Rubric Scorer", () => {
 
   // All axe rules, including color-contrast, scoped to the harness so that
   // site chrome around it is not part of this component's spec.
-  // resultTypes keeps full detail for violations only; the default full
-  // result also helped crash Firefox's content process on these pages.
   const scan = (page: Page) =>
-    new AxeBuilder({ page })
-      .include('[data-testid="example"]')
-      .options({ resultTypes: ["violations"] })
-      .analyze();
+    new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
 
-  // Each state gets its own page, and nothing queries the page after a scan:
-  // in Firefox, a locator run after axe crashed the content process in every
-  // CI attempt, as it did in the Pairwise Compare list spec.
+  // Each state gets its own page, so a scan never runs after another.
   for (const theme of ["light", "dark"] as const) {
     test(`has no axe violations in the ${theme} theme before answering`, async ({
       page,
+      browserName,
     }) => {
+      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
       await gotoExample(page, { theme });
       expect((await scan(page)).violations).toEqual([]);
     });
 
     test(`has no axe violations in the ${theme} theme after answering`, async ({
       page,
+      browserName,
     }) => {
+      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
       await gotoExample(page, { theme });
 
       // Answers show the selected state.
@@ -198,7 +202,9 @@ test.describe("Rubric Scorer", () => {
 
     test(`has no axe violations in the read-only result in the ${theme} theme`, async ({
       page,
+      browserName,
     }) => {
+      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
       await gotoExample(page, { theme, readonly: "1" });
 
       await expect(page.getByTestId("example-container")).toContainText(
@@ -276,7 +282,9 @@ test.describe("Rubric Scorer docs page", () => {
   for (const scheme of ["light", "dark"] as const) {
     test(`has no axe violations in the ${scheme} theme with several scorers`, async ({
       page,
+      browserName,
     }) => {
+      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/docs/rubric-scorer");
       await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
