@@ -80,16 +80,21 @@ function Harness({ initial = {}, ...rest }: Overrides) {
   return <RubricScorer {...props} />;
 }
 
-const submit = () => screen.getByRole("button", { name: /submit scores|submitting/i });
+const submit = () =>
+  screen.getByRole("button", { name: /submit scores|submitting/i });
 
 describe("RubricScorer", () => {
   it("completes and submits with the keyboard alone", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
-    render(<Harness onSubmit={onSubmit} response={{ id: "r1", content: "hi" }} />);
+    render(
+      <Harness onSubmit={onSubmit} response={{ id: "r1", content: "hi" }} />,
+    );
 
     expect(submit()).toBeDisabled();
-    expect(screen.getByText("2 required criteria not scored")).toBeInTheDocument();
+    expect(
+      screen.getByText("2 required criteria not scored"),
+    ).toBeInTheDocument();
 
     await user.tab();
     await user.keyboard("{ArrowRight}{ArrowRight}");
@@ -104,10 +109,14 @@ describe("RubricScorer", () => {
     await user.keyboard("{Control>}{Enter}{/Control}");
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0]).toEqual(
-      getRubricScorerDecision(rubric, {
-        accuracy: { answer: { status: "scored", value: 3 }, rationale: "" },
-        tone: { answer: { status: "scored", value: "warm" }, rationale: "" },
-      }, { responseId: "r1" })
+      getRubricScorerDecision(
+        rubric,
+        {
+          accuracy: { answer: { status: "scored", value: 3 }, rationale: "" },
+          tone: { answer: { status: "scored", value: "warm" }, rationale: "" },
+        },
+        { responseId: "r1" },
+      ),
     );
   });
 
@@ -120,7 +129,7 @@ describe("RubricScorer", () => {
         value={{}}
         onValueChange={onValueChange}
         onSubmit={() => {}}
-      />
+      />,
     );
 
     await user.click(screen.getByRole("radio", { name: /3: Correct/ }));
@@ -136,26 +145,37 @@ describe("RubricScorer", () => {
     render(
       <RubricScorer
         rubric={rubric}
-        value={{ cites: { answer: { status: "scored", value: true }, rationale: "x" } }}
+        value={{
+          cites: { answer: { status: "scored", value: true }, rationale: "x" },
+        }}
         onValueChange={onValueChange}
         onSubmit={() => {}}
-      />
+      />,
     );
 
-    expect(screen.getAllByRole("button", { name: "Clear answer" })).toHaveLength(2);
+    expect(
+      screen.getAllByRole("button", { name: "Clear answer" }),
+    ).toHaveLength(2);
     await user.click(
-      within(screen.getByRole("group", { name: /Cites a source/ })).getByRole("button", {
-        name: "Clear answer",
-      })
+      within(screen.getByRole("group", { name: /Cites a source/ })).getByRole(
+        "button",
+        {
+          name: "Clear answer",
+        },
+      ),
     );
     expect(onValueChange).toHaveBeenCalledWith(
-      expect.objectContaining({ cites: { answer: { status: "unscored" }, rationale: "x" } })
+      expect.objectContaining({
+        cites: { answer: { status: "unscored" }, rationale: "x" },
+      }),
     );
   });
 
   it("offers Not applicable only where allowed", () => {
     render(<Harness />);
-    expect(screen.getAllByRole("radio", { name: "Not applicable" })).toHaveLength(1);
+    expect(
+      screen.getAllByRole("radio", { name: "Not applicable" }),
+    ).toHaveLength(1);
   });
 
   it("renders a number input past the radio limit and passes out-of-range through", async () => {
@@ -166,7 +186,9 @@ describe("RubricScorer", () => {
     const input = screen.getByRole("spinbutton");
     await user.type(input, "150");
 
-    expect(screen.getByText(/150/, { selector: "p[role=alert]" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/150/, { selector: "p[role=alert]" }),
+    ).toBeInTheDocument();
     expect(submit()).toBeDisabled();
     expect(screen.getByText("Aggregate: No result")).toBeInTheDocument();
   });
@@ -184,11 +206,13 @@ describe("RubricScorer", () => {
   it("says provisional and No result in text", () => {
     render(<Harness initial={{ tone: complete.tone }} />);
     expect(
-      screen.getByText(/provisional: 1 required criterion not scored/)
+      screen.getByText(/provisional: 1 required criterion not scored/),
     ).toBeInTheDocument();
 
     render(<Harness rubric={{ id: "r", criteria: [rubric.criteria[3]!] }} />);
-    expect(screen.getAllByText("Aggregate: No result").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Aggregate: No result").length).toBeGreaterThan(
+      0,
+    );
   });
 
   it("marks criteria without a mapping as not part of the aggregate", () => {
@@ -201,14 +225,30 @@ describe("RubricScorer", () => {
     const bad: Rubric = {
       id: "",
       criteria: [
-        { id: "a", kind: "numeric", label: "A", min: 5, max: 1, direction: "higher-is-better" },
-        { id: "a", kind: "numeric", label: "A2", min: 0, max: 1, direction: "higher-is-better" },
+        {
+          id: "a",
+          kind: "numeric",
+          label: "A",
+          min: 5,
+          max: 1,
+          direction: "higher-is-better",
+        },
+        {
+          id: "a",
+          kind: "numeric",
+          label: "A2",
+          min: 0,
+          max: 1,
+          direction: "higher-is-better",
+        },
       ],
     };
     render(<Harness rubric={bad} />);
 
     const alert = screen.getByRole("alert");
-    expect(within(alert).getAllByRole("listitem").length).toBeGreaterThanOrEqual(3);
+    expect(
+      within(alert).getAllByRole("listitem").length,
+    ).toBeGreaterThanOrEqual(3);
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -218,7 +258,9 @@ describe("RubricScorer", () => {
     expect(container.querySelector("form")).toBeNull();
     expect(screen.queryByRole("button", { name: /submit/i })).toBeNull();
     expect(screen.getAllByText("Required, not scored")).toHaveLength(2);
-    expect(screen.getByRole("group", { name: "Support reply rubric" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "Support reply rubric" }),
+    ).toBeInTheDocument();
   });
 
   it("hides required notes in embedded mode unless asked", () => {
@@ -229,7 +271,9 @@ describe("RubricScorer", () => {
   it("refuses a double submit", async () => {
     const user = userEvent.setup();
     let release: () => void = () => {};
-    const onSubmit = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
+    const onSubmit = vi.fn(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
     render(<Harness initial={complete} onSubmit={onSubmit} />);
 
     await user.click(submit());
@@ -249,11 +293,13 @@ describe("RubricScorer", () => {
         initial={complete}
         onSubmit={() => Promise.reject(new Error("down"))}
         onError={onError}
-      />
+      />,
     );
 
     await user.click(submit());
-    expect(await screen.findByText("Could not submit. Try again.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Could not submit. Try again."),
+    ).toBeInTheDocument();
     expect(onError).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("radio", { name: /3: Correct/ })).toBeChecked();
     expect(submit()).toHaveFocus();
@@ -272,16 +318,20 @@ describe("RubricScorer", () => {
     render(<Harness initial={complete} onSubmit={onSubmit} />);
     await user.click(submit());
     expect(onSubmit.mock.calls[0]![0]).toEqual(
-      getRubricScorerDecision(rubric, complete, { responseId: undefined })
+      getRubricScorerDecision(rubric, complete, { responseId: undefined }),
     );
   });
 
   it("renders a response as text, never markup", () => {
     const { container } = render(
-      <Harness response={{ id: "r", content: "<img src=x onerror=alert(1)>" }} />
+      <Harness
+        response={{ id: "r", content: "<img src=x onerror=alert(1)>" }}
+      />,
     );
     expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(
+      screen.getByText("<img src=x onerror=alert(1)>"),
+    ).toBeInTheDocument();
   });
 
   it("drops the muted color on the description of the selected option", () => {
@@ -293,8 +343,71 @@ describe("RubricScorer", () => {
     expect(other).toHaveClass("text-muted-foreground");
   });
 
+  it("names each radio by its anchor label and describes it once", () => {
+    render(<Harness initial={complete} />);
+    const radio = screen.getByRole("radio", { name: "3: Correct" });
+    expect(radio).toBeChecked();
+    expect(radio).toHaveAccessibleDescription("Every claim checks out");
+  });
+
+  it("announces success after a resolved submit and clears it on a value change", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={complete} onSubmit={() => {}} />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    await user.click(submit());
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Scores submitted."),
+    );
+
+    await user.click(screen.getByRole("radio", { name: "Cold" }));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("never claims success after a rejection", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={complete}
+        onSubmit={() => Promise.reject(new Error("x"))}
+      />,
+    );
+    await user.click(submit());
+    await screen.findByText("Could not submit. Try again.");
+    expect(screen.queryByText("Scores submitted.")).toBeNull();
+  });
+
+  it("separates the legend label from its marker", () => {
+    render(<Harness />);
+    expect(
+      screen.getByRole("group", { name: "Cites a source (optional)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", {
+        name: "Tone (required) · Not part of the aggregate",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("has no axe violations", async () => {
     const { container } = render(<Harness initial={complete} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("has no axe violations with two scorers and responses on one page", async () => {
+    const { container } = render(
+      <>
+        <Harness
+          initial={complete}
+          response={{ id: "a", content: "one", label: "R" }}
+        />
+        <Harness
+          initial={complete}
+          rubric={{ ...rubric, id: "other", label: "Second rubric" }}
+          response={{ id: "b", content: "two", label: "R" }}
+        />
+      </>,
+    );
     expect(await axe(container)).toHaveNoViolations();
   });
 });
@@ -306,9 +419,12 @@ describe("RubricScorerResult", () => {
         rubric={rubric}
         value={{
           ...complete,
-          cites: { answer: { status: "scored", value: true }, rationale: "see doc" },
+          cites: {
+            answer: { status: "scored", value: true },
+            rationale: "see doc",
+          },
         }}
-      />
+      />,
     );
 
     expect(container.querySelector("input, textarea, button")).toBeNull();
@@ -320,7 +436,9 @@ describe("RubricScorerResult", () => {
   });
 
   it("says provisional in words", () => {
-    render(<RubricScorerResult rubric={rubric} value={{ tone: complete.tone }} />);
+    render(
+      <RubricScorerResult rubric={rubric} value={{ tone: complete.tone }} />,
+    );
     expect(screen.getByText(/provisional/)).toBeInTheDocument();
   });
 });
