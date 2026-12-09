@@ -1,3 +1,6 @@
+// Keep this statement above the license: the shadcn CLI drops a leading comment when no statement precedes it.
+export {};
+
 /**
  * Rubric Scorer scoring, from evalcn
  * https://github.com/randallawhitlock/evalcn
