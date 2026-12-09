@@ -5,6 +5,10 @@ import type { PairwiseCompareProps } from "../../../registry/evalcn/ui/pairwise-
 import { criteriaPairFixtures } from "../../../fixtures/criteria-pairs";
 import { edgeCasePairs } from "../../../fixtures/edge-cases";
 import { pairwiseFixtures } from "../../../fixtures/evaluations";
+import {
+  reviewQueueFixtures,
+  reviewQueueStatusFixtures,
+} from "../../../fixtures/review-items";
 import { rubricFixtures } from "../../../fixtures/rubrics";
 import {
   PairwiseCompareExample,
@@ -14,6 +18,7 @@ import {
   PairwiseCompareListExample,
   type ExampleListPair,
 } from "../pairwise-compare-list-example";
+import { ReviewQueueExample } from "../review-queue-example";
 import { RubricScorerExample } from "../rubric-scorer-example";
 
 /**
@@ -41,12 +46,24 @@ import { RubricScorerExample } from "../rubric-scorer-example";
  *   fixture=<id>                        an id from fixtures/rubrics.ts;
  *                                       default is the first rubric
  *   readonly=1                          show the read-only result
+ *
+ * review-queue accepts width, theme and:
+ *   state=fresh|partly-done|finished|empty|invalid
+ *                                       starting statuses, or an empty or
+ *                                       invalid (duplicate ids) item list;
+ *                                       default fresh
+ *   shortcuts=1                         turn the keyboard shortcuts on
+ *   fail=<itemId>                       the fake backend rejects this item's
+ *                                       save; an id from fixtures/review-items.ts
+ *   dirty=1                             report an item as dirty while its
+ *                                       draft differs from what was last saved
  */
 
 const slugs = [
   "pairwise-compare",
   "pairwise-compare-list",
   "rubric-scorer",
+  "review-queue",
 ] as const;
 
 // Only the slugs above exist; any other path is a 404.
@@ -60,6 +77,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "pairwise-compare": "Pairwise Compare example",
   "pairwise-compare-list": "Pairwise Compare list example",
   "rubric-scorer": "Rubric Scorer example",
+  "review-queue": "Review Queue example",
 };
 
 export async function generateMetadata({
@@ -139,6 +157,7 @@ export default async function ExamplePage({
   const query = await searchParams;
 
   if (slug === "rubric-scorer") return <RubricScorerPage query={query} />;
+  if (slug === "review-queue") return <ReviewQueuePage query={query} />;
 
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -235,6 +254,72 @@ function RubricScorerPage({ query }: { query: SearchParams }) {
         fixture={fixture}
         width={parseWidth(single(query, "width"))}
         readOnly={parseFlag(single(query, "readonly"))}
+      />
+    </main>
+  );
+}
+
+const reviewQueueStates = [
+  "fresh",
+  "partly-done",
+  "finished",
+  "empty",
+  "invalid",
+] as const;
+
+function ReviewQueuePage({ query }: { query: SearchParams }) {
+  const stateParam = single(query, "state") ?? "fresh";
+  const state = reviewQueueStates.find((item) => item === stateParam);
+
+  const failParam = single(query, "fail");
+  const failIds: string[] = [];
+  if (failParam !== undefined) {
+    if (!reviewQueueFixtures.some((item) => item.id === failParam)) notFound();
+    failIds.push(failParam);
+  }
+
+  const themeParam = single(query, "theme") ?? "light";
+
+  if (state === undefined || (themeParam !== "light" && themeParam !== "dark")) {
+    notFound();
+  }
+
+  const dark = themeParam === "dark";
+
+  const items =
+    state === "empty"
+      ? []
+      : state === "invalid"
+        ? // A repeated id, which the queue rejects.
+          [reviewQueueFixtures[0], reviewQueueFixtures[0]]
+        : reviewQueueFixtures;
+
+  const initialStatuses =
+    state === "empty" || state === "invalid"
+      ? {}
+      : reviewQueueStatusFixtures[state];
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Review Queue example</h1>
+
+      <p className="mb-4 text-xs text-muted-foreground">
+        Synthetic items from review-items. Not real model output.
+      </p>
+
+      <ReviewQueueExample
+        // A new state starts a fresh queue.
+        key={`${state}-${failIds.join()}`}
+        items={items}
+        initialStatuses={initialStatuses}
+        width={parseWidth(single(query, "width"))}
+        shortcuts={parseFlag(single(query, "shortcuts"))}
+        failIds={failIds}
+        trackDirty={parseFlag(single(query, "dirty"))}
       />
     </main>
   );

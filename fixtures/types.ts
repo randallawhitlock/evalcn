@@ -7,9 +7,25 @@
  * `registry/evalcn/ui/pairwise-compare.tsx`.
  */
 
+import type { CompareResponse } from "../registry/evalcn/ui/pairwise-compare";
+
 export type EvaluatorType = "human" | "llm" | "code";
 
 export type ReviewStatus = "pending" | "completed" | "skipped";
+
+/**
+ * One synthetic pair in the Review Queue fixtures. The queue itself is
+ * generic over its item; this shape exists only for the demo and the
+ * end-to-end harness.
+ */
+export interface ReviewFixtureItem {
+  id: string;
+  title: string;
+  prompt: string;
+  responseA: CompareResponse;
+  responseB: CompareResponse;
+  source: "synthetic";
+}
 
 export interface EvalCase {
   id: string;

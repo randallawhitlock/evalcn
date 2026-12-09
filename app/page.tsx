@@ -36,7 +36,8 @@ const roadmap: ReadonlyArray<{
         name: "Review Queue",
         summary:
           "Work through a batch of items, with flags kept apart from completion.",
-        status: "planned",
+        status: "preview",
+        href: "/docs/review-queue",
       },
     ],
   },
