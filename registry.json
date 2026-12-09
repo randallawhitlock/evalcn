@@ -19,6 +19,28 @@
         }
       ],
       "categories": ["evaluation", "human-review", "ai"]
+    },
+    {
+      "name": "rubric-scorer",
+      "type": "registry:component",
+      "title": "Rubric Scorer",
+      "author": "evalcn",
+      "description": "Accessible rubric completion for a human reviewer: anchored numeric, boolean and categorical criteria, N/A, optional criteria, per-criterion rationale and a deterministic weighted aggregate.",
+      "dependencies": [],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "registry/evalcn/ui/rubric-scorer.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/rubric-scorer.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/rubric-scorer-scoring.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/rubric-scorer-scoring.ts"
+        }
+      ],
+      "categories": ["evaluation", "human-review", "ai"]
     }
   ]
 }

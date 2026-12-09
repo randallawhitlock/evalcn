@@ -5,6 +5,7 @@ import type { PairwiseCompareProps } from "../../../registry/evalcn/ui/pairwise-
 import { criteriaPairFixtures } from "../../../fixtures/criteria-pairs";
 import { edgeCasePairs } from "../../../fixtures/edge-cases";
 import { pairwiseFixtures } from "../../../fixtures/evaluations";
+import { rubricFixtures } from "../../../fixtures/rubrics";
 import {
   PairwiseCompareExample,
   type ExamplePair,
@@ -13,6 +14,7 @@ import {
   PairwiseCompareListExample,
   type ExampleListPair,
 } from "../pairwise-compare-list-example";
+import { RubricScorerExample } from "../rubric-scorer-example";
 
 /**
  * Bare test harnesses on synthetic fixtures, without site chrome. Used by
@@ -34,9 +36,18 @@ import {
  *   fixture=<id>                        an id from fixtures/evaluations.ts or
  *                                       fixtures/edge-cases.ts; default is the
  *                                       first case in fixtures/evaluations.ts
+ *
+ * rubric-scorer accepts width, theme and:
+ *   fixture=<id>                        an id from fixtures/rubrics.ts;
+ *                                       default is the first rubric
+ *   readonly=1                          show the read-only result
  */
 
-const slugs = ["pairwise-compare", "pairwise-compare-list"] as const;
+const slugs = [
+  "pairwise-compare",
+  "pairwise-compare-list",
+  "rubric-scorer",
+] as const;
 
 // Only the slugs above exist; any other path is a 404.
 export const dynamicParams = false;
@@ -45,10 +56,25 @@ export function generateStaticParams() {
   return slugs.map((slug) => ({ slug }));
 }
 
-export const metadata: Metadata = {
-  title: "Pairwise Compare example",
-  robots: { index: false, follow: false },
+const titles: Record<(typeof slugs)[number], string> = {
+  "pairwise-compare": "Pairwise Compare example",
+  "pairwise-compare-list": "Pairwise Compare list example",
+  "rubric-scorer": "Rubric Scorer example",
 };
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const title = slugs.find((item) => item === slug);
+
+  return {
+    title: title === undefined ? undefined : titles[title],
+    robots: { index: false, follow: false },
+  };
+}
 
 type Layout = NonNullable<PairwiseCompareProps["layout"]>;
 
@@ -112,6 +138,8 @@ export default async function ExamplePage({
   const { slug } = await params;
   const query = await searchParams;
 
+  if (slug === "rubric-scorer") return <RubricScorerPage query={query} />;
+
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
   const dark = themeParam === "dark";
@@ -170,6 +198,43 @@ export default async function ExamplePage({
         showDiff={parseFlag(single(query, "diff"))}
         blind={parseFlag(single(query, "blind"))}
         width={width}
+      />
+    </main>
+  );
+}
+
+function RubricScorerPage({ query }: { query: SearchParams }) {
+  const fixtureParam = single(query, "fixture");
+  const fixture =
+    fixtureParam === undefined
+      ? rubricFixtures[0]
+      : rubricFixtures.find((item) => item.id === fixtureParam);
+
+  const themeParam = single(query, "theme") ?? "light";
+
+  if (fixture === undefined || (themeParam !== "light" && themeParam !== "dark")) {
+    notFound();
+  }
+
+  const dark = themeParam === "dark";
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Rubric Scorer example</h1>
+
+      <p className="mb-4 text-xs text-muted-foreground">
+        Synthetic rubric {fixture.id}. Not real model output.
+      </p>
+
+      <RubricScorerExample
+        key={fixture.id}
+        fixture={fixture}
+        width={parseWidth(single(query, "width"))}
+        readOnly={parseFlag(single(query, "readonly"))}
       />
     </main>
   );

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { PairwiseCompareDemo } from "@/components/demos/pairwise-compare-demo";
+import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
 
 export interface PropDoc {
   name: string;
@@ -270,6 +271,95 @@ function getPairwiseDecision(
     responseB: { id: string };
   }
 ): PairwiseDecision | null;`;
+
+const rubricScorerUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  RubricScorer,
+  type Rubric,
+  type RubricScorerValue,
+} from "@/components/evalcn/rubric-scorer";
+
+const rubric: Rubric = {
+  id: "support-reply-v1",
+  criteria: [
+    {
+      id: "accuracy",
+      kind: "numeric",
+      label: "Accuracy",
+      min: 1,
+      max: 5,
+      direction: "higher-is-better",
+      weight: 3,
+    },
+    {
+      id: "greeting",
+      kind: "boolean",
+      label: "Greets by name",
+      scores: { true: 1, false: 0 },
+    },
+  ],
+};
+
+export function ReviewReply({ reply }: { reply: { id: string; text: string } }) {
+  const [value, setValue] = useState<RubricScorerValue>({});
+
+  return (
+    <RubricScorer
+      key={reply.id}
+      rubric={rubric}
+      response={{ id: reply.id, content: reply.text }}
+      value={value}
+      onValueChange={setValue}
+      onSubmit={async (decision) => {
+        // decision.responseId is reply.id; decision.aggregate is 0 to 1, or null.
+        await saveDecision(decision);
+      }}
+      onError={(error) => console.error(error)}
+    />
+  );
+}
+
+// Embedded mode: your own form owns the submit.
+// <RubricScorer mode="embedded" rubric={rubric} value={value}
+//   onValueChange={setValue} showValidation={attempted} />
+//
+// Server or client gate, the same logic the component submits with:
+// import { getRubricScorerDecision } from "@/components/evalcn/rubric-scorer-scoring";
+// const decision = getRubricScorerDecision(rubric, value, { responseId });`;
+
+const rubricScorerTypes = `type CriterionAnswer =
+  | { status: "unscored" }
+  | { status: "not-applicable" }
+  | { status: "scored"; value: number | boolean | string };
+
+interface CriterionValue {
+  answer: CriterionAnswer;
+  rationale: string;
+}
+
+// Keyed by criterion id. A missing key means unscored with no rationale.
+type RubricScorerValue = Readonly<Record<string, CriterionValue | undefined>>;
+
+interface Rubric {
+  id: string;
+  label?: string;
+  criteria: readonly RubricCriterion[]; // numeric, boolean or categorical
+}
+
+interface RubricScorerDecision {
+  rubricId: string;
+  responseId: string | null;
+  criteria: readonly {
+    criterionId: string;
+    answer: CriterionAnswer;
+    normalized: number | null;
+    rationale?: string;
+  }[];
+  aggregate: number | null;
+}`;
 
 /*
  * Documentation for each published component, keyed by its registry slug.
@@ -727,6 +817,207 @@ export const componentDocs = {
         characters, line by line up to 200,000, and not at all above that.
         Each comparison has a 50&nbsp;ms budget. When differences are not
         shown, the original text renders with a short notice.
+      </>,
+    ],
+  },
+  "rubric-scorer": {
+    title: "Rubric Scorer",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "A reviewer completes an existing rubric: anchored numeric, boolean and categorical criteria, N/A and optional answers, a rationale per criterion, and a deterministic weighted aggregate.",
+    example: <RubricScorerDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-scorer.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/rubric-scorer.tsx</code> and{" "}
+          <code>components/evalcn/rubric-scorer-scoring.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: rubricScorerUsage,
+      notes: [
+        <>
+          The component is fully controlled. Your application owns the value
+          and what happens to a submitted decision. The submit payload is{" "}
+          <code>getRubricScorerDecision(rubric, value, {"{"} responseId {"}"})</code>
+          , the same call you can make yourself.
+        </>,
+        <>
+          The scoring functions live in{" "}
+          <code>rubric-scorer-scoring.ts</code>, which has no React and no{" "}
+          <code>&quot;use client&quot;</code>, so a server route can validate
+          and score with the same logic.
+        </>,
+        <>
+          Form mode renders its own <code>&lt;form&gt;</code>. In embedded
+          mode there is no form and no submit button: the outer component owns
+          the single form.
+        </>,
+        <>
+          When the response changes, key the component by the response id and
+          reset the value.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "rubric",
+        type: "Rubric",
+        required: true,
+        description:
+          "The rubric to complete. An invalid rubric is rejected: the component lists every reason and renders no inputs.",
+      },
+      {
+        name: "value",
+        type: "RubricScorerValue",
+        required: true,
+        description: (
+          <>
+            The answers and rationales, keyed by criterion id. Start with{" "}
+            <code>{"{}"}</code>.
+          </>
+        ),
+      },
+      {
+        name: "onValueChange",
+        type: "(value: RubricScorerValue) => void",
+        required: true,
+        description: "Called with the next value on every change.",
+      },
+      {
+        name: "mode",
+        type: '"form" | "embedded"',
+        required: false,
+        defaultValue: '"form"',
+        description:
+          "Form mode owns the form and submit. Embedded mode renders the criteria only.",
+      },
+      {
+        name: "onSubmit",
+        type: "(decision: RubricScorerDecision) => void | Promise<void>",
+        required: true,
+        description:
+          "Form mode only. Called once with the decision when the rubric is complete.",
+      },
+      {
+        name: "onError",
+        type: "(error: unknown) => void",
+        required: false,
+        description:
+          "Form mode only. Called when onSubmit rejects. The value is kept.",
+      },
+      {
+        name: "submitting",
+        type: "boolean",
+        required: false,
+        description:
+          "Form mode only. Shows a pending state from outside and disables the controls.",
+      },
+      {
+        name: "showValidation",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          'Embedded mode only. Marks each unscored required criterion "Required, not scored".',
+      },
+      {
+        name: "response",
+        type: "{ id: string; content: string; label?: string }",
+        required: false,
+        description:
+          "The response being scored, shown as plain text. Its id is carried into the decision.",
+      },
+      {
+        name: "prompt",
+        type: "string",
+        required: false,
+        description: "The prompt the response answers.",
+      },
+      {
+        name: "disabled",
+        type: "boolean",
+        required: false,
+        description: "Disables every control.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Extra classes for the root element.",
+      },
+    ],
+    types: rubricScorerTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action: "Moves to the next or previous control.",
+        },
+        {
+          keys: [["Arrow keys"]],
+          action:
+            "Moves within a criterion's radio group. The answer reached is selected.",
+        },
+        {
+          keys: [
+            ["Ctrl", "Enter"],
+            ["Cmd", "Enter"],
+          ],
+          action:
+            "Submits in form mode, when focus is inside the component and the rubric is complete.",
+        },
+      ],
+      note: "Input method (IME) composition is never intercepted.",
+    },
+    accessibility: [
+      <>
+        Each criterion is a <code>&lt;fieldset&gt;</code> with a legend that
+        says whether it is required or optional. Answers are native radios or a
+        native number input, with anchor descriptions as visible text.
+      </>,
+      "Aggregate, provisional state, missing results and unmapped criteria are all stated in words. A missing aggregate reads as \"No result\", never as a number.",
+      "Submission errors and rubric problems appear in an alert.",
+      "The layout follows the width of the component's container, not the viewport.",
+      "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    limitations: [
+      <>
+        An invalid rubric is never repaired. A score outside its range, or a
+        categorical answer with no matching option, is reported and withholds
+        the aggregate. Nothing is clamped or skipped.
+      </>,
+      <>
+        Boolean and categorical criteria join the aggregate only through an
+        explicit score mapping in the rubric. Without one they are recorded
+        and left out.
+      </>,
+      <>
+        The rubric is completed here, not built. Rubric building is a separate
+        component.
+      </>,
+      "Two scorers with the same rubric label on one page repeat the form landmark's name (axe reports landmark-unique), so give each scorer on a page a distinct rubric label.",
+      "Responses render as plain text. Markdown and HTML are shown literally, never parsed.",
+      <>
+        A numeric criterion shows radios only when its steps land exactly on
+        min and max, with at most 11 choices. Otherwise it shows a number
+        input. <code>step</code> is a hint for the choices and is never
+        validated, so the number input accepts any value in range, including
+        inside a parent form that uses native validation.
+      </>,
+      <>
+        The value is yours, so the scorer never drops answers from it. If the
+        rubric changes and the value still holds an answer for a criterion it
+        no longer has, the scorer shows an alert and withholds the aggregate
+        until you remove that answer from the value.
       </>,
     ],
   },

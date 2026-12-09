@@ -29,7 +29,8 @@ const roadmap: ReadonlyArray<{
       {
         name: "Rubric Scorer",
         summary: "Score one response against weighted criteria.",
-        status: "planned",
+        status: "preview",
+        href: "/docs/rubric-scorer",
       },
       {
         name: "Review Queue",

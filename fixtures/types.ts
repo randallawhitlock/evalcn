@@ -32,34 +32,6 @@ export interface ModelResponse {
   costUsd?: number;
 }
 
-export interface RubricCriterion {
-  id: string;
-  label: string;
-  description?: string;
-  min: number;
-  max: number;
-  step?: number;
-  weight?: number;
-  required?: boolean;
-}
-
-export interface CriterionScore {
-  criterionId: string;
-  value: number | null;
-  rationale?: string;
-}
-
-export interface EvalResult {
-  id: string;
-  caseId: string;
-  responseId: string;
-  evaluatorType: EvaluatorType;
-  evaluatorId?: string;
-  rubricVersion?: string;
-  scores: readonly CriterionScore[];
-  createdAt: string;
-}
-
 export interface ReviewItem<T = unknown> {
   id: string;
   status: ReviewStatus;
