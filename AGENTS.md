@@ -396,3 +396,17 @@ Report completed work, executed checks, known limitations and unresolved issues.
 Never fabricate implementation status or test results.
 
 One work package per branch and pull request. Edit only the files your package owns.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues and are managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels, unrenamed: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created when first needed. See `docs/agents/domain.md`.
