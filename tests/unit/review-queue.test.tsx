@@ -976,14 +976,19 @@ describe("ReviewQueue shortcuts", () => {
     expect(recorder.undos).toEqual([]);
   });
 
-  it("does nothing while the whole queue is disabled", async () => {
+  it.each([
+    ["disabled", { disabled: true }],
+    ["submitting", { submitting: true }],
+  ])("does nothing while the queue is %s, even with focus inside it", async (_name, flags) => {
     const { user, calls } = renderHarness({
       initialActiveId: "a",
       shortcuts: true,
-      disabled: true,
+      renderItem: () => <input type="checkbox" aria-label="Looks right" />,
+      ...flags,
     });
-    screen.getByRole("heading", { name: "Review queue" }).focus();
-    await user.click(screen.getByRole("heading", { name: "Review queue" }));
+    const checkbox = screen.getByRole("checkbox", { name: "Looks right" });
+    checkbox.focus();
+    expect(checkbox).toHaveFocus();
     await user.keyboard("j");
     expect(calls).toEqual([]);
   });
