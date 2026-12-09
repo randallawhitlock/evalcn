@@ -44,7 +44,7 @@ With the default aliases this writes `components/evalcn/pairwise-compare.tsx` an
 
 - `/`: the landing page. It opens with a live Pairwise Compare on one synthetic case, followed by the install command and the roadmap.
 - `/docs/rubric-scorer`: the Rubric Scorer documentation, with a live example on synthetic rubrics. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-scorer.json`; it writes `components/evalcn/rubric-scorer.tsx` and `components/evalcn/rubric-scorer-scoring.ts` and adds no dependencies.
-- `/docs/review-queue`: the Review Queue documentation, with a live example on synthetic tickets. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/review-queue.json`; it writes `components/evalcn/review-queue.tsx` and `components/evalcn/review-queue-state.ts` and adds no dependencies.
+- `/docs/review-queue`: the Review Queue documentation, with a live example on synthetic response pairs. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/review-queue.json`; it writes `components/evalcn/review-queue.tsx` and `components/evalcn/review-queue-state.ts` and adds no dependencies.
 - `/docs/pairwise-compare`: the component documentation. It has a live example with every synthetic fixture and edge case, plus installation, usage, props, keyboard interaction, accessibility notes and known limitations.
 
 Documentation content lives in `app/docs/content.tsx`, one record per component, and `app/docs/[slug]/page.tsx` renders it. Demos live in `components/demos/` and the docs building blocks in `components/docs/`; none of them is installed by the registry.

@@ -453,7 +453,24 @@ interface ReviewUndoEntry {
 type ReviewShortcutAction = "next" | "previous" | "skip" | "flag" | "undo";
 
 // Overrides per action. null turns one action off.
-type ReviewShortcuts = Readonly<Partial<Record<ReviewShortcutAction, string | null>>>;`;
+type ReviewShortcuts = Readonly<Partial<Record<ReviewShortcutAction, string | null>>>;
+
+// Returned by getReviewQueueCompletion({ items, statuses }).
+interface ReviewQueueCompletion {
+  complete: boolean; // true only when every item is completed
+  total: number;
+  completed: number;
+  skipped: number;
+  pending: number;
+}
+
+// Returned, as a readonly array, by validateReviewQueue({ items, activeId, shortcuts }).
+type ReviewQueueConfigError =
+  | { type: "invalid-item-id"; index: number }
+  | { type: "duplicate-item-id"; itemId: string }
+  | { type: "unknown-active-id"; activeId: string }
+  | { type: "invalid-shortcut"; action: ReviewShortcutAction }
+  | { type: "duplicate-shortcut"; key: string; actions: readonly ReviewShortcutAction[] };`;
 
 export const componentDocs = {
   "pairwise-compare": {
@@ -1163,9 +1180,9 @@ export const componentDocs = {
         </>,
         <>
           <code>onComplete</code> receives the item it was started for. A save
-          that resolves after the reviewer has moved elsewhere never moves the
-          queue, and the queue advances only from the saved item to the one
-          after it. Set the item&apos;s status to <code>completed</code> in
+          that resolves after the reviewer has moved elsewhere, or asked to,
+          never moves the queue, and the queue advances only from the saved
+          item to the one after it. Set the item&apos;s status to <code>completed</code> in
           your own state when the save resolves.
         </>,
         <>
@@ -1174,9 +1191,39 @@ export const componentDocs = {
         </>,
         <>
           Undo reverts the last local action: navigation, skip or flag. It
-          calls <code>onUndo</code> with the item id and the action, and never
+          also steps back over a save: it returns to the saved item and
+          reports the action <code>&quot;complete&quot;</code>. Each undo calls{" "}
+          <code>onUndo</code> with the item id and the action, and never
           assumes your backend reverted anything. Clearing a skipped status, or
           deciding what to do about a saved judgment, is up to you.
+        </>,
+        <>
+          A save joins the undo history when it resolves, not when it starts.
+          So a save that resolves after the reviewer has moved on sits above
+          that move: save item 1, go to item 2, and once the save resolves,
+          Undo goes back to item 1 and reports{" "}
+          <code>&quot;complete&quot;</code>, not{" "}
+          <code>&quot;navigate&quot;</code>.
+        </>,
+        <>
+          Two helpers use the same logic as the queue.{" "}
+          <code>getReviewQueueCompletion({"{"} items, statuses {"}"})</code>{" "}
+          returns the counts behind the progress line,{" "}
+          <code>{"{"} complete, total, completed, skipped, pending {"}"}</code>
+          . <code>complete</code> is true only when every item is completed,
+          so a skipped item keeps the queue incomplete.{" "}
+          <code>validateReviewQueue({"{"} items, activeId, shortcuts {"}"})</code>{" "}
+          returns the configuration errors the queue would show in its alert,
+          as typed objects, and an empty array when the configuration is
+          valid.
+        </>,
+        <>
+          Both helpers live in <code>review-queue-state.ts</code>, which has no
+          React and no <code>&quot;use client&quot;</code>. In a Server
+          Component, import them from <code>review-queue-state</code>, not from{" "}
+          <code>review-queue</code>. <code>review-queue</code> re-exports them,
+          but it is a client module, and calling a function imported from it
+          on the server fails when the page prerenders.
         </>,
       ],
     },
@@ -1283,13 +1330,14 @@ export const componentDocs = {
         type: "(item: T) => boolean",
         required: false,
         description:
-          "Whether the item has an unsaved draft. When true, leaving the item asks the reviewer to keep or discard it first.",
+          "Whether the item has an unsaved draft. When true, leaving the item asks the reviewer to keep or discard it first. Leaving an item whose save is in flight never asks, because that draft is the one being saved.",
       },
       {
         name: "onDraftDiscard",
         type: "(itemId: string) => void",
         required: false,
-        description: "Called when the reviewer chooses to discard a draft.",
+        description:
+          "Called when the reviewer chooses to discard a draft. Never called for an item whose save is in flight.",
       },
       {
         name: "shortcuts",
@@ -1339,7 +1387,7 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Saves the active item, when focus is inside the queue. It works from a text field.",
+            "Saves the active item when focus is inside the queue's form: in the item or on the save button. It works from a text field. It does nothing from the toolbar or the item list.",
         },
         {
           keys: [["J"], ["K"], ["S"], ["F"], ["Z"]],
@@ -1354,8 +1402,8 @@ export const componentDocs = {
         The queue is one native <code>&lt;form&gt;</code> with a label. Position,
         status and flags are written as text, never shown by color alone.
       </>,
-      "The item list is a disclosure with native buttons, and each item reads its status and flag in words.",
-      "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save, an incomplete item and a configuration error appear in an alert.",
+      "The item list is a disclosure with native buttons, and each item reads its status, its flag and a failed save in words.",
+      "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item, an incomplete item and a configuration error appear in an alert. A save that fails after the reviewer has moved to another item is announced in the live region instead (\"Item 2 was not saved.\"), and that item reads \"not saved\" in the item list until a save for it succeeds.",
       "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from.",
       "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page.",
       "Motion: the queue doesn't animate, so there is nothing for a reduced-motion preference to switch off.",
@@ -1366,7 +1414,22 @@ export const componentDocs = {
       "No virtualization. A list of a few thousand items renders in full, so page or window very large batches yourself.",
       "The item list is a disclosure, not a sidebar. It expands below the active item instead of staying beside it.",
       "Drafts belong to you, so the queue can only warn about them. It asks before the reviewer leaves an unsaved draft when you pass isDirty, and it never stores or restores a draft.",
-      "Undo is local. It reverses navigation, skip and flag, and reports them through onUndo. Undoing a judgment that is already saved is your decision.",
+      "Undo is local. It reverses navigation, skip and flag, steps back over a save, and reports each through onUndo. Undoing a judgment that is already saved is your decision. A save joins the undo history when it resolves, so a save that finishes in the background comes before a later move in the undo order.",
+      <>
+        Shortcuts stand aside for native text fields and contenteditable
+        regions only. A custom widget with <code>role=&quot;textbox&quot;</code>{" "}
+        or <code>role=&quot;combobox&quot;</code> inside{" "}
+        <code>renderItem</code> is not detected as a text field, so letters
+        typed into it can trigger queue actions. Turn shortcuts off, or use
+        native fields.
+      </>,
+      <>
+        Shortcut keys should be single printable characters. The queue does
+        not check this: a multi-character key such as{" "}
+        <code>&quot;ArrowDown&quot;</code>, or <code>&quot; &quot;</code>{" "}
+        (Space), would take over a key that native controls inside the queue
+        rely on.
+      </>,
       "Invalid configuration is rejected, not repaired: duplicate or empty item ids, an active id that is not an item, and conflicting shortcut keys each show an alert that says why.",
       "Items render as whatever your renderItem returns. Treat model-generated text as untrusted and render it as plain text.",
     ],
