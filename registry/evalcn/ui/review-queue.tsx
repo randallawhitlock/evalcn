@@ -1,0 +1,328 @@
+"use client";
+
+/**
+ * Review Queue, from evalcn
+ * https://github.com/randallawhitlock/evalcn
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 Randall Whitlock
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * Keep this notice below "use client": the shadcn CLI drops comments above it.
+ */
+
+import { useId, type FormEvent, type ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
+
+import {
+  adjacentItemId,
+  getItemStatus,
+  getReviewQueueCompletion,
+  validateReviewQueue,
+  type ReviewItemStatus,
+  type ReviewNavigationReason,
+  type ReviewQueueConfigError,
+  type ReviewQueueItem,
+  type ReviewShortcuts,
+  type ReviewStatuses,
+  type ReviewUndoEntry,
+} from "./review-queue-state";
+
+export * from "./review-queue-state";
+
+export interface ReviewItemContext {
+  /** Zero-based position in `items`. */
+  index: number;
+  total: number;
+  status: ReviewItemStatus;
+  flagged: boolean;
+  /** This item's save is in flight. */
+  saving: boolean;
+  showValidation: boolean;
+  /** The queue is disabled, submitting, or this item is saving. */
+  disabled: boolean;
+}
+
+export type ReviewCompletion =
+  | { complete: true }
+  | { complete: false; message: string };
+
+interface ReviewQueueBaseProps<T extends ReviewQueueItem> {
+  label: string;
+  items: readonly T[];
+  activeId: string | null;
+  onActiveIdChange: (id: string, reason: ReviewNavigationReason) => void;
+  statuses: ReviewStatuses;
+  renderItem: (item: T, context: ReviewItemContext) => ReactNode;
+  getCompletion: (item: T) => ReviewCompletion;
+  onComplete: (item: T) => void | Promise<void>;
+  onError?: (error: unknown, itemId: string) => void;
+  submitting?: boolean;
+  isDirty?: (item: T) => boolean;
+  onDraftDiscard?: (itemId: string) => void;
+  onUndo?: (entry: ReviewUndoEntry) => void;
+  shortcuts?: boolean | ReviewShortcuts;
+  disabled?: boolean;
+  className?: string;
+}
+
+type ReviewQueueFlagProps =
+  | {
+      flagged: readonly string[];
+      onFlaggedChange: (id: string, flagged: boolean) => void;
+    }
+  | { flagged?: never; onFlaggedChange?: never };
+
+type ReviewQueueSkipProps =
+  | { onSkip: (id: string) => void }
+  | { onSkip?: never };
+
+export type ReviewQueueProps<T extends ReviewQueueItem> =
+  ReviewQueueBaseProps<T> & ReviewQueueFlagProps & ReviewQueueSkipProps;
+
+const focusRing =
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+
+const buttonClass = cn(
+  "min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
+  focusRing,
+);
+
+function describeConfigError(error: ReviewQueueConfigError): string {
+  switch (error.type) {
+    case "invalid-item-id":
+      return `Item ${error.index + 1} has no id.`;
+    case "duplicate-item-id":
+      return `Two items share the id "${error.itemId}".`;
+    case "unknown-active-id":
+      return `The active item "${error.activeId}" is not in the queue.`;
+    case "invalid-shortcut":
+      return `The ${error.action} shortcut is empty.`;
+    case "duplicate-shortcut":
+      return `"${error.key}" is assigned to more than one action.`;
+  }
+}
+
+export function ReviewQueue<T extends ReviewQueueItem>(
+  props: ReviewQueueProps<T>,
+) {
+  const {
+    label,
+    items,
+    activeId,
+    onActiveIdChange,
+    statuses,
+    renderItem,
+    submitting = false,
+    shortcuts,
+    disabled = false,
+    className,
+    flagged,
+  } = props;
+
+  const headingId = useId();
+  const flagsWired = flagged !== undefined;
+  const flaggedIds = flagged ?? [];
+
+  const configErrors = validateReviewQueue({ items, activeId, shortcuts });
+  const rootClass = cn(
+    "@container rounded-xl border bg-card text-card-foreground",
+    className,
+  );
+
+  const heading = (
+    <h2 id={headingId} className="text-base font-semibold">
+      {label}
+    </h2>
+  );
+
+  if (configErrors.length > 0) {
+    return (
+      <section
+        data-slot="review-queue"
+        aria-labelledby={headingId}
+        className={rootClass}
+      >
+        <div className="space-y-3 p-4 @min-[32rem]:p-6">
+          {heading}
+          <div role="alert" className="space-y-1 text-sm text-destructive">
+            {configErrors.map((error, index) => (
+              <p key={index}>{describeConfigError(error)}</p>
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const completion = getReviewQueueCompletion({ items, statuses });
+  const progress = `${completion.completed} of ${completion.total} completed, ${completion.skipped} skipped${
+    flagsWired ? `, ${flaggedIds.length} flagged` : ""
+  }`;
+
+  const activeIndex =
+    activeId === null ? -1 : items.findIndex((item) => item.id === activeId);
+  const activeItem = activeIndex === -1 ? null : items[activeIndex];
+  const previousId =
+    activeItem === null ? null : adjacentItemId(items, activeItem.id, -1);
+  const nextId =
+    activeItem === null ? null : adjacentItemId(items, activeItem.id, 1);
+
+  const queueDisabled = disabled || submitting;
+
+  // Saving, skip, flag, undo and drafts arrive in later work packages.
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+  }
+
+  let itemArea: ReactNode;
+  if (items.length === 0) {
+    itemArea = (
+      <p className="text-sm text-muted-foreground">No items to review.</p>
+    );
+  } else if (activeItem === null) {
+    itemArea = (
+      <p className="text-sm text-muted-foreground">No item selected.</p>
+    );
+  } else {
+    const context: ReviewItemContext = {
+      index: activeIndex,
+      total: items.length,
+      status: getItemStatus(statuses, activeItem.id),
+      flagged: flaggedIds.includes(activeItem.id),
+      saving: false,
+      showValidation: false,
+      disabled: queueDisabled,
+    };
+    itemArea = (
+      <form
+        aria-labelledby={headingId}
+        onSubmit={handleSubmit}
+        className="space-y-4"
+      >
+        <section
+          aria-label={`Item ${activeIndex + 1} of ${items.length}`}
+          data-slot="review-queue-item"
+        >
+          {renderItem(activeItem, context)}
+        </section>
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={queueDisabled}
+            data-slot="review-queue-submit"
+            className={cn(
+              "min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50",
+              focusRing,
+            )}
+          >
+            Save and continue
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <section
+      data-slot="review-queue"
+      aria-labelledby={headingId}
+      className={rootClass}
+    >
+      <div className="space-y-4 p-4 @min-[32rem]:p-6">
+        {heading}
+
+        <div
+          role="toolbar"
+          aria-label={`${label} navigation`}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <button
+            type="button"
+            disabled={queueDisabled || previousId === null}
+            onClick={() => {
+              if (previousId !== null) onActiveIdChange(previousId, "previous");
+            }}
+            className={buttonClass}
+          >
+            Previous item
+          </button>
+          <button
+            type="button"
+            disabled={queueDisabled || nextId === null}
+            onClick={() => {
+              if (nextId !== null) onActiveIdChange(nextId, "next");
+            }}
+            className={buttonClass}
+          >
+            Next item
+          </button>
+        </div>
+
+        <p aria-live="polite" className="text-sm text-muted-foreground">
+          {progress}
+        </p>
+
+        {itemArea}
+
+        {items.length > 0 && (
+          <details data-slot="review-queue-list">
+            <summary
+              className={cn(
+                "min-h-11 cursor-pointer rounded-md py-2 text-sm font-medium",
+                focusRing,
+              )}
+            >
+              All items ({items.length})
+            </summary>
+            <ol className="mt-2 space-y-1">
+              {items.map((item, index) => {
+                const status = getItemStatus(statuses, item.id);
+                const isFlagged = flaggedIds.includes(item.id);
+                const isActive = item.id === activeId;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      disabled={queueDisabled}
+                      aria-current={isActive ? "true" : undefined}
+                      onClick={() => onActiveIdChange(item.id, "select")}
+                      className={cn(
+                        "min-h-11 w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
+                        isActive
+                          ? "border-2 border-primary font-semibold"
+                          : "border-input",
+                        focusRing,
+                      )}
+                    >
+                      {`Item ${index + 1}: ${status}${isFlagged ? ", flagged" : ""}`}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </details>
+        )}
+      </div>
+    </section>
+  );
+}
