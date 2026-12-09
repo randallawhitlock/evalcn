@@ -122,6 +122,13 @@ type ItemError = { kind: "incomplete"; message: string } | { kind: "save-failed"
 /** Where the reviewer's focus last was inside the queue. */
 type FocusZone = "item" | "submit" | "other";
 
+/** A guarded move waiting for the reviewer's answer about an unsaved draft. */
+interface PendingNavigation {
+  itemId: string;
+  proceed: () => void;
+  opener: HTMLElement | null;
+}
+
 /** Focus is gone when nothing has it, or what has it was disabled or removed. */
 function isFocusLost(): boolean {
   const active = document.activeElement;
@@ -196,6 +203,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   );
   const [announcement, setAnnouncement] = useState("");
   const [undoDepth, setUndoDepth] = useState(0);
+  const [pending, setPending] = useState<PendingNavigation | null>(null);
 
   // Async save callbacks read these, so they must see the latest render.
   const mountedRef = useRef(false);
@@ -206,6 +214,8 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const itemRegionRef = useRef<HTMLElement | null>(null);
   const submitRef = useRef<HTMLButtonElement | null>(null);
   const focusZoneRef = useRef<FocusZone>("other");
+  const keepEditingRef = useRef<HTMLButtonElement | null>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
   const previousActiveIdRef = useRef(activeId);
   const needsFocusCheckRef = useRef(false);
   const callbacksRef = useRef({
@@ -255,6 +265,23 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       submitRef.current?.focus();
     }
   }, [inFlight]);
+
+  // The confirmation takes focus, and gives it back to the control that opened
+  // it once it closes (or to the item when that control is gone or disabled).
+  useEffect(() => {
+    if (pending !== null) {
+      keepEditingRef.current?.focus();
+      return;
+    }
+    const opener = restoreFocusRef.current;
+    restoreFocusRef.current = null;
+    if (opener === null) return;
+    if (opener.isConnected && !opener.matches(":disabled")) {
+      opener.focus();
+    } else {
+      itemRegionRef.current?.focus();
+    }
+  }, [pending]);
   const flagsWired = flagged !== undefined;
   const flaggedIds = flagged ?? [];
 
@@ -302,7 +329,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const nextId =
     activeItem === null ? null : adjacentItemId(items, activeItem.id, 1);
 
-  const queueDisabled = disabled || submitting;
+  // An answer for an item that is no longer active is stale.
+  const confirming =
+    pending !== null && activeItem !== null && pending.itemId === activeItem.id;
+  const queueDisabled = disabled || submitting || confirming;
 
   function changeActiveId(id: string, reason: ReviewNavigationReason) {
     callbacksRef.current.onActiveIdChange(id, reason);
@@ -315,8 +345,43 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     setUndoDepth(undoStackRef.current.length);
   }
 
+  /**
+   * Every guarded move goes through here: it runs at once, or after the
+   * reviewer decides what to do with the unsaved draft.
+   */
+  function requestNavigation(proceed: () => void) {
+    if (activeItem !== null && props.isDirty?.(activeItem) === true) {
+      const active = document.activeElement;
+      setPending({
+        itemId: activeItem.id,
+        proceed,
+        opener: active instanceof HTMLElement ? active : null,
+      });
+      return;
+    }
+    proceed();
+  }
+
+  function keepEditing() {
+    restoreFocusRef.current = pending?.opener ?? null;
+    setPending(null);
+  }
+
+  function discardDraft() {
+    if (pending === null || activeItem === null) return;
+    const { proceed, opener, itemId } = pending;
+    restoreFocusRef.current = opener;
+    setPending(null);
+    props.onDraftDiscard?.(itemId);
+    proceed();
+  }
+
   /** Move by the reviewer's own action, remembering where they were. */
   function navigate(id: string, reason: "next" | "previous" | "select") {
+    requestNavigation(() => performNavigate(id, reason));
+  }
+
+  function performNavigate(id: string, reason: "next" | "previous" | "select") {
     if (activeItem !== null) {
       pushUndo({
         action: "navigate",
@@ -328,6 +393,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   }
 
   function skipActive() {
+    if (activeItem === null || props.onSkip === undefined) return;
+    requestNavigation(performSkip);
+  }
+
+  function performSkip() {
     const { onSkip } = props;
     if (activeItem === null || onSkip === undefined) return;
     onSkip(activeItem.id);
@@ -350,6 +420,26 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       previousFlagged: wasFlagged,
     });
     onFlaggedChange(activeItem.id, !wasFlagged);
+  }
+
+  /** Undo asks first only when it would move away from an unsaved draft. */
+  function requestUndo() {
+    const record = [...undoStackRef.current]
+      .reverse()
+      .find((entry) => items.some((item) => item.id === entry.itemId));
+    const target =
+      record === undefined
+        ? null
+        : record.action === "flag"
+          ? null
+          : record.action === "navigate"
+            ? record.previousActiveId
+            : record.itemId;
+    if (target !== null && target !== activeIdRef.current) {
+      requestNavigation(undoLast);
+    } else {
+      undoLast();
+    }
   }
 
   function undoLast() {
@@ -626,7 +716,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           <button
             type="button"
             disabled={queueDisabled || undoDepth === 0}
-            onClick={undoLast}
+            onClick={requestUndo}
             className={buttonClass}
           >
             Undo
@@ -638,6 +728,50 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           {announcement !== "" && <p>{announcement}</p>}
           {completion.complete && <p>All items reviewed.</p>}
         </div>
+
+        {confirming && activeItem !== null && (
+          <div
+            role="alertdialog"
+            aria-labelledby={`${headingId}-unsaved-title`}
+            aria-describedby={`${headingId}-unsaved-message`}
+            data-slot="review-queue-unsaved"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                keepEditing();
+              }
+            }}
+            className="space-y-3 rounded-md border-2 border-primary p-4"
+          >
+            <h3
+              id={`${headingId}-unsaved-title`}
+              className="text-sm font-semibold"
+            >
+              Unsaved changes
+            </h3>
+            <p id={`${headingId}-unsaved-message`} className="text-sm">
+              {`Item ${activeIndex + 1} has unsaved changes.`}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                ref={keepEditingRef}
+                type="button"
+                onClick={keepEditing}
+                className={buttonClass}
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                onClick={discardDraft}
+                className={buttonClass}
+              >
+                Discard changes
+              </button>
+            </div>
+          </div>
+        )}
 
         {itemArea}
 
@@ -662,7 +796,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
                       type="button"
                       disabled={queueDisabled}
                       aria-current={isActive ? "true" : undefined}
-                      onClick={() => navigate(item.id, "select")}
+                      onClick={() => {
+                        if (!isActive) navigate(item.id, "select");
+                      }}
                       className={cn(
                         "min-h-11 w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
                         isActive

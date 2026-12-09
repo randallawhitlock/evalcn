@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { useState, type ReactNode } from "react";
@@ -37,6 +37,8 @@ interface HarnessProps {
   onError?: (error: unknown, itemId: string) => void;
   submitting?: boolean;
   disabled?: boolean;
+  isDirty?: (item: TestItem) => boolean;
+  onDraftDiscard?: (itemId: string) => void;
   renderItem?: (item: TestItem, ctx: ReviewItemContext) => ReactNode;
 }
 
@@ -87,6 +89,8 @@ function Harness({
   onError,
   submitting,
   disabled,
+  isDirty,
+  onDraftDiscard,
   renderItem,
 }: HarnessProps) {
   const [items, setItems] = useState(initialItems);
@@ -120,6 +124,8 @@ function Harness({
     onError,
     submitting,
     disabled,
+    isDirty,
+    onDraftDiscard,
     onUndo: (entry: ReviewUndoEntry) => {
       recorder.undos.push(entry);
     },
@@ -744,5 +750,109 @@ describe("ReviewQueue skip, flag and undo", () => {
     for (let i = 0; i < 50; i += 1) await user.click(undo);
     expect(undo).toBeDisabled();
     expect(recorder.undos).toHaveLength(50);
+  });
+});
+
+describe("ReviewQueue draft protection", () => {
+  it("asks before leaving an item with unsaved changes, and Keep editing stays", async () => {
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      isDirty: (item) => item.id === "a",
+    });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Unsaved changes" });
+    expect(dialog).toHaveTextContent("Item 1 has unsaved changes.");
+    expect(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    ).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Save and continue" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(calls).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next item" })).toHaveFocus();
+  });
+
+  it("Discard changes reports the discard, then moves", async () => {
+    const onDraftDiscard = vi.fn();
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+      onDraftDiscard,
+    });
+    await user.click(screen.getByRole("button", { name: "Skip item" }));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onDraftDiscard).toHaveBeenCalledWith("a");
+    expect(calls).toEqual([["b", "skip"]]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip item" })).toHaveFocus();
+  });
+
+  it("Escape in the confirmation keeps editing", async () => {
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+    });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls).toEqual([]);
+    expect(screen.getByRole("button", { name: "Next item" })).toHaveFocus();
+  });
+
+  it("never asks when advancing after a save", async () => {
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+      onComplete: async () => {},
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(calls).toEqual([["b", "advance"]]));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("guards previous, select and undo, but not flagging or a clean item", async () => {
+    const dirty = { current: false };
+    const { user, calls } = renderHarness({
+      initialActiveId: "b",
+      isDirty: () => dirty.current,
+    });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    expect(calls).toEqual([["c", "next"]]);
+    dirty.current = true;
+
+    await user.click(screen.getByRole("button", { name: "Flag item" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
+    await user.click(screen.getByText("All items (3)"));
+    await user.click(screen.getByRole("button", { name: "Item 1: pending" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(calls).toEqual([["c", "next"]]);
+
+    // Undoing the flag stays on the item, so it does not ask.
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    // Undoing the navigation leaves the item, so it asks.
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(calls).toEqual([
+      ["c", "next"],
+      ["b", "undo"],
+    ]);
+  });
+
+  it("selecting the active item does nothing: no callback, no undo, no prompt", async () => {
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+    });
+    await user.click(screen.getByText("All items (3)"));
+    await user.click(screen.getByRole("button", { name: "Item 1: pending" }));
+    expect(calls).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
   });
 });
