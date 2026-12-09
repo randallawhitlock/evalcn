@@ -284,6 +284,15 @@ describe("RubricScorer", () => {
     expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
   });
 
+  it("drops the muted color on the description of the selected option", () => {
+    render(<Harness initial={complete} />);
+    const selected = screen.getByText("Every claim checks out");
+    const other = screen.getByText("Contains false claims");
+    expect(selected).toHaveClass("text-accent-foreground");
+    expect(selected).not.toHaveClass("text-muted-foreground");
+    expect(other).toHaveClass("text-muted-foreground");
+  });
+
   it("has no axe violations", async () => {
     const { container } = render(<Harness initial={complete} />);
     expect(await axe(container)).toHaveNoViolations();

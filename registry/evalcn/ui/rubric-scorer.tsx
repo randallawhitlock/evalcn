@@ -497,7 +497,13 @@ function CriterionFields({
                   {choice.description && (
                     <span
                       id={choiceDescriptionId}
-                      className="block text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                      className={cn(
+                        "block text-xs [overflow-wrap:anywhere]",
+                        // Muted text on the selected background fails contrast in dark mode.
+                        selected
+                          ? "text-accent-foreground"
+                          : "text-muted-foreground"
+                      )}
                     >
                       {choice.description}
                     </span>
