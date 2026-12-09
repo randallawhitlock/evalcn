@@ -124,6 +124,7 @@ export type RubricIssueCode =
   | "duplicate-criterion-id"
   | "non-finite-bound"
   | "max-not-above-min"
+  | "range-too-wide"
   | "invalid-step"
   | "invalid-anchor"
   | "invalid-weight"
@@ -227,6 +228,12 @@ function validateNumericCriterion(
     report(
       "max-not-above-min",
       `Criterion "${id}": max (${max}) must be greater than min (${min}).`,
+    );
+  } else if (!Number.isFinite(max - min)) {
+    // Normalizing divides by max - min, which would overflow to Infinity.
+    report(
+      "range-too-wide",
+      `Criterion "${id}": the range from min (${min}) to max (${max}) is too wide to score; max - min must be a finite number.`,
     );
   }
   if (step !== undefined && !(Number.isFinite(step) && step > 0)) {
@@ -489,12 +496,19 @@ export function scoreRubric(
   }
   if (issues.length > 0) return { status: "invalid-answers", issues };
 
+  // Weights are divided by the largest eligible weight first, so summing
+  // large finite weights cannot overflow. The ratio is unchanged.
+  let maxWeight = 0;
+  for (const c of criteria) {
+    if (c.eligible && c.weight > maxWeight) maxWeight = c.weight;
+  }
   let weightedSum = 0;
   let weightSum = 0;
   for (const c of criteria) {
     if (c.eligible && c.normalized !== null) {
-      weightedSum += c.weight * c.normalized;
-      weightSum += c.weight;
+      const w = c.weight / maxWeight;
+      weightedSum += w * c.normalized;
+      weightSum += w;
     }
   }
   return {

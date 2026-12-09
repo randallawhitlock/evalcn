@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { useState } from "react";
@@ -409,6 +409,119 @@ describe("RubricScorer", () => {
       </>,
     );
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+function numericRubric(
+  extra: Partial<Extract<Rubric["criteria"][number], { kind: "numeric" }>>,
+): Rubric {
+  return {
+    id: "numeric",
+    criteria: [
+      {
+        id: "score",
+        kind: "numeric",
+        label: "Score",
+        min: 0,
+        max: 3,
+        direction: "higher-is-better",
+        ...extra,
+      },
+    ],
+  };
+}
+
+describe("RubricScorer review regressions", () => {
+  it("gives tiny decimal steps distinct radio values", () => {
+    render(
+      <Harness rubric={numericRubric({ min: 0, max: 3e-7, step: 1e-7 })} />,
+    );
+    const names = screen
+      .getAllByRole("radio")
+      .map((radio) => radio.getAttribute("aria-labelledby"))
+      .map((ids) => document.getElementById(ids ?? "")?.textContent);
+    expect(names).toEqual(["0", "1e-7", "2e-7", "3e-7"]);
+  });
+
+  it("falls back to a number input when the step cannot reach max", () => {
+    render(<Harness rubric={numericRubric({ min: 0, max: 10, step: 3 })} />);
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(screen.getByRole("spinbutton")).toBeInTheDocument();
+  });
+
+  it("lets native validation accept any value the scoring accepts", async () => {
+    const user = userEvent.setup();
+    const onParentSubmit = vi.fn((event: React.FormEvent) =>
+      event.preventDefault(),
+    );
+    function Parent() {
+      const [value, setValue] = useState<RubricScorerValue>({});
+      return (
+        <form onSubmit={onParentSubmit}>
+          <RubricScorer
+            mode="embedded"
+            rubric={numericRubric({ min: 0, max: 100, step: 1 })}
+            value={value}
+            onValueChange={setValue}
+          />
+          <button type="submit">Save all</button>
+        </form>
+      );
+    }
+    render(<Parent />);
+    const input = screen.getByRole("spinbutton");
+    expect(input).toHaveAttribute("step", "any");
+    await user.type(input, "2.5");
+    expect((input as HTMLInputElement).validity.valid).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Save all" }));
+    expect(onParentSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns focus to submit once an external submitting clears", async () => {
+    const user = userEvent.setup();
+    let fail: (error: Error) => void = () => {};
+    const onSubmit = () =>
+      new Promise<void>((_, reject) => (fail = reject));
+    const { rerender } = render(
+      <Harness initial={complete} onSubmit={onSubmit} submitting={false} />,
+    );
+
+    await user.click(submit());
+    rerender(<Harness initial={complete} onSubmit={onSubmit} submitting />);
+    // Browsers drop focus from a control when it is disabled.
+    act(() => submit().blur());
+    await act(async () => fail(new Error("down")));
+    expect(
+      await screen.findByText("Could not submit. Try again."),
+    ).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+
+    rerender(
+      <Harness initial={complete} onSubmit={onSubmit} submitting={false} />,
+    );
+    await waitFor(() => expect(submit()).toHaveFocus());
+  });
+
+  it("keeps aria references intact when a criterion id has a space", () => {
+    const { container } = render(
+      <Harness rubric={numericRubric({ id: "factual accuracy" })} />,
+    );
+    for (const element of container.querySelectorAll("[id]")) {
+      expect(element.id).not.toMatch(/\s/);
+    }
+    expect(screen.getByRole("radio", { name: "2" })).toBeInTheDocument();
+  });
+
+  it("shows answers for unknown criteria in embedded mode", () => {
+    render(
+      <Harness
+        mode="embedded"
+        initial={{ ...complete, retired: { answer: { status: "unscored" }, rationale: "" } }}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveAttribute("data-slot", "rubric-scorer-unknown-answers");
+    expect(alert).toHaveTextContent(/"retired"/);
   });
 });
 

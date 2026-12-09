@@ -447,3 +447,31 @@ describe("getRubricScorerDecision", () => {
     });
   });
 });
+
+describe("numeric overflow", () => {
+  it("rejects a range whose width overflows instead of scoring NaN", () => {
+    expect(
+      issueCodes(
+        rubricOf(numeric("a", { min: -Number.MAX_VALUE, max: Number.MAX_VALUE })),
+      ),
+    ).toEqual(["range-too-wide"]);
+  });
+
+  it("keeps the weighted mean when the weights would overflow if summed", () => {
+    const rubric = rubricOf(
+      numeric("a", { weight: Number.MAX_VALUE }),
+      numeric("b", { weight: Number.MAX_VALUE }),
+    );
+    expect(scoreRubric(rubric, { a: scored(3), b: scored(3) })).toMatchObject({
+      status: "scored",
+      aggregate: 0.5,
+    });
+    const mixed = rubricOf(
+      numeric("a", { weight: Number.MAX_VALUE }),
+      numeric("b", { weight: Number.MAX_VALUE / 2 }),
+    );
+    // (1 * 1 + 0.5 * 0) / 1.5
+    const result = scoreRubric(mixed, { a: scored(5), b: scored(1) });
+    expect(result.status === "scored" && result.aggregate).toBeCloseTo(2 / 3, 12);
+  });
+});

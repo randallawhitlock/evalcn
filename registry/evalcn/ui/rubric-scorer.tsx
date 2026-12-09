@@ -48,6 +48,7 @@ import {
   type AnswerIssue,
   type CriterionAnswer,
   type CriterionValue,
+  type NumericCriterion,
   type RubricCriterion,
   type RubricIssue,
   type RubricScorerCompletion,
@@ -169,25 +170,37 @@ function valueOf(
   return value[criterionId] ?? UNSCORED;
 }
 
-function stepCount(criterion: RubricCriterion): number | null {
-  if (criterion.kind !== "numeric") return null;
-  const step = criterion.step ?? 1;
-  const span = (criterion.max - criterion.min) / step;
-  return Number.isFinite(span) ? Math.floor(span + 1e-9) + 1 : null;
-}
-
-function usesNumberInput(criterion: RubricCriterion): boolean {
-  const steps = stepCount(criterion);
-  return (
-    criterion.kind === "numeric" &&
-    (steps === null || steps > NUMERIC_RADIO_LIMIT)
-  );
-}
-
+/** Decimal places needed to write n exactly, including exponent forms such as 1e-7. */
 function decimalsOf(n: number): number {
-  const text = String(n);
-  const dot = text.indexOf(".");
-  return dot === -1 ? 0 : text.length - dot - 1;
+  const [mantissa, exponent = "0"] = String(n).split("e");
+  const dot = mantissa.indexOf(".");
+  const fraction = dot === -1 ? 0 : mantissa.length - dot - 1;
+  return Math.min(100, Math.max(0, fraction - Number(exponent)));
+}
+
+/**
+ * The values a numeric criterion offers as radios, or null when radios cannot
+ * represent it faithfully: too many steps, a step that does not reach max
+ * exactly, or rounding that would make two choices record the same score.
+ */
+function numericChoiceValues(criterion: NumericCriterion): number[] | null {
+  const { min, max } = criterion;
+  const step = criterion.step ?? 1;
+  const span = (max - min) / step;
+  if (!Number.isFinite(span)) return null;
+  const count = Math.round(span) + 1;
+  if (count < 2 || count > NUMERIC_RADIO_LIMIT) return null;
+
+  const decimals = Math.max(decimalsOf(step), decimalsOf(min), decimalsOf(max));
+  const values = Array.from({ length: count }, (_, index) =>
+    Number((min + index * step).toFixed(decimals)),
+  );
+  const faithful =
+    values[0] === min &&
+    values[count - 1] === max &&
+    new Set(values).size === count &&
+    values.every((n) => n >= min && n <= max);
+  return faithful ? values : null;
 }
 
 /** The radio choices of a criterion; empty when it uses a number input. */
@@ -213,13 +226,10 @@ function choicesOf(criterion: RubricCriterion): ChoiceOption[] {
         description: option.description,
       }));
     case "numeric": {
-      if (usesNumberInput(criterion)) return [];
-      const step = criterion.step ?? 1;
-      const steps = stepCount(criterion) ?? 0;
-      const decimals = Math.max(decimalsOf(step), decimalsOf(criterion.min));
+      const values = numericChoiceValues(criterion);
+      if (values === null) return [];
 
-      return Array.from({ length: steps }, (_, index) => {
-        const n = Number((criterion.min + index * step).toFixed(decimals));
+      return values.map((n) => {
         const anchor = criterion.anchors?.find(
           (candidate) => candidate.value === n,
         );
@@ -545,7 +555,9 @@ function CriterionFields({
               type="number"
               min={criterion.min}
               max={criterion.max}
-              step={criterion.step ?? 1}
+              // "any": the scoring never checks step, so native validation
+              // must not block a parent form over an off-step value.
+              step="any"
               value={
                 answer.status === "scored" && typeof answer.value === "number"
                   ? String(answer.value)
@@ -716,8 +728,17 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   const score = scoreRubric(rubric, value);
   const canSubmit = !isDisabled && completion.status === "complete";
 
+  // The failed submission whose focus has been dealt with.
+  const focusHandled = useRef<Submission | null>(null);
+
+  // After a rejection, return focus to submit only if the submission took it
+  // away. While the controls are still disabled (an external `submitting` or
+  // `disabled`), submit cannot take focus, so this waits until they are
+  // enabled again, and then acts once.
   useEffect(() => {
-    if (current?.status !== "error") return;
+    if (current?.status !== "error" || isDisabled) return;
+    if (focusHandled.current === current) return;
+    focusHandled.current = current;
 
     const button = submitRef.current;
     const previous = current.focus;
@@ -733,7 +754,7 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
         (!previous.isConnected || previous.matches(":disabled")));
 
     if (lost) button.focus();
-  }, [current]);
+  }, [current, isDisabled]);
 
   function clearError() {
     setSubmission((latest) => (latest?.status === "error" ? null : latest));
@@ -846,6 +867,12 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
     );
   }
 
+  const knownIds = new Set(rubric.criteria.map((criterion) => criterion.id));
+  const strayIssues =
+    completion.status === "invalid-answers"
+      ? completion.issues.filter((issue) => !knownIds.has(issue.criterionId))
+      : [];
+
   const statusText =
     completion.status === "incomplete"
       ? `${pluralCriteria(completion.unscored.length)} not scored`
@@ -859,8 +886,28 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
 
       <Context prompt={prompt} response={response} />
 
+      {strayIssues.length > 0 && (
+        <div
+          role="alert"
+          data-slot="rubric-scorer-unknown-answers"
+          className="space-y-1 rounded-lg border border-destructive p-3 text-sm text-destructive"
+        >
+          <p className="font-medium">
+            The value has answers for criteria this rubric does not have.
+            Remove them from the value to continue.
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            {strayIssues.map((issue) => (
+              <li key={issue.criterionId} className="[overflow-wrap:anywhere]">
+                {issue.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="space-y-4">
-        {rubric.criteria.map((criterion) => (
+        {rubric.criteria.map((criterion, index) => (
           <CriterionFields
             key={criterion.id}
             criterion={criterion}
@@ -868,7 +915,9 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
             issues={issuesFor(completion, criterion.id)}
             missingRequired={showValidation && missing.has(criterion.id)}
             disabled={isDisabled}
-            groupId={`${id}-${criterion.id}`}
+            // Criterion ids can contain spaces, which would split an
+            // aria-labelledby reference, so DOM ids use the index.
+            groupId={`${id}-criterion-${index}`}
             onChange={(next) => {
               clearError();
               onValueChange({ ...value, [criterion.id]: next });

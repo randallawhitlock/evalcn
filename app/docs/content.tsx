@@ -1006,6 +1006,19 @@ export const componentDocs = {
       </>,
       "Two scorers with the same rubric label on one page repeat the form landmark's name (axe reports landmark-unique), so give each scorer on a page a distinct rubric label.",
       "Responses render as plain text. Markdown and HTML are shown literally, never parsed.",
+      <>
+        A numeric criterion shows radios only when its steps land exactly on
+        min and max, with at most 11 choices. Otherwise it shows a number
+        input. <code>step</code> is a hint for the choices and is never
+        validated, so the number input accepts any value in range, including
+        inside a parent form that uses native validation.
+      </>,
+      <>
+        The value is yours, so the scorer never drops answers from it. If the
+        rubric changes and the value still holds an answer for a criterion it
+        no longer has, the scorer shows an alert and withholds the aggregate
+        until you remove that answer from the value.
+      </>,
     ],
   },
 } satisfies Record<string, ComponentDoc>;
