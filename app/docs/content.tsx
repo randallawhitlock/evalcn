@@ -656,6 +656,7 @@ export const componentDocs = {
         The rubric is completed here, not built. Rubric building is a separate
         component.
       </>,
+      "Two scorers with the same rubric label on one page repeat the form landmark's name (axe reports landmark-unique), so give each scorer on a page a distinct rubric label.",
       "Responses render as plain text. Markdown and HTML are shown literally, never parsed.",
     ],
   },
