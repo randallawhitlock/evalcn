@@ -261,7 +261,7 @@ The option grid gains columns as the container widens. Every option is at least 
 **Submit (form mode).**
 
 - The submit button stays enabled unless the component is `disabled` or submitting. This differs from Pairwise Compare, on purpose, to match the packet.
-- Submitting with missing required answers or with answer errors renders an error summary at the top of the form ("2 criteria need an answer") and moves focus to it. It holds one link per problem, and each link moves focus to that criterion's first control. Each affected fieldset also gets `aria-invalid` and an inline message.
+- Submitting with missing required answers or with answer errors renders an error summary at the top of the form ("2 criteria need attention") and moves focus to it. It holds one link per problem, and each link moves focus to that criterion's first control. Each affected fieldset also gets `aria-invalid` and an inline message.
 - When submission is allowed, it follows Pairwise Compare's contract exactly:
   - A ref lock refuses a second submit in the same tick.
   - Pending state disables the controls and sets `aria-busy` on the form, with a polite live region outside the form.
