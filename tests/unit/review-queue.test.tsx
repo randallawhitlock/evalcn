@@ -1,11 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { useState, type ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ReviewQueue,
+  type ReviewCompletion,
   type ReviewItemContext,
   type ReviewNavigationReason,
   type ReviewQueueItem,
@@ -31,6 +32,22 @@ interface HarnessProps {
   withFlags?: boolean;
   withSkip?: boolean;
   recorder?: Recorder;
+  getCompletion?: (item: TestItem) => ReviewCompletion;
+  onComplete?: (item: TestItem) => void | Promise<void>;
+  onError?: (error: unknown, itemId: string) => void;
+  submitting?: boolean;
+  disabled?: boolean;
+  renderItem?: (item: TestItem, ctx: ReviewItemContext) => ReactNode;
+}
+
+function deferred() {
+  let resolve: () => void = () => {};
+  let reject: (reason: unknown) => void = () => {};
+  const promise = new Promise<void>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
 }
 
 interface Recorder {
@@ -63,6 +80,12 @@ function Harness({
   withFlags = true,
   withSkip = true,
   recorder = createRecorder(),
+  getCompletion = () => ({ complete: true as const }),
+  onComplete = () => undefined,
+  onError,
+  submitting,
+  disabled,
+  renderItem,
 }: HarnessProps) {
   const [items, setItems] = useState(initialItems);
   const [activeId, setActiveId] = useState(initialActiveId);
@@ -82,14 +105,18 @@ function Harness({
     statuses,
     renderItem: (item: TestItem, ctx: ReviewItemContext) => {
       recorder.contexts.set(item.id, ctx);
+      if (renderItem) return renderItem(item, ctx);
       return (
         <p>
           {item.text} ({ctx.index + 1} of {ctx.total}, {ctx.status})
         </p>
       );
     },
-    getCompletion: () => ({ complete: true as const }),
-    onComplete: () => undefined,
+    getCompletion,
+    onComplete,
+    onError,
+    submitting,
+    disabled,
     onUndo: (entry: ReviewUndoEntry) => {
       recorder.undos.push(entry);
     },
@@ -116,7 +143,20 @@ function renderHarness(props: HarnessProps = {}) {
   const user = userEvent.setup();
   const recorder = createRecorder();
   const view = render(<Harness {...props} recorder={recorder} />);
-  return { user, recorder, calls: recorder.calls, ...view };
+  const lastContext = (id: string): ReviewItemContext => {
+    const ctx = recorder.contexts.get(id);
+    if (!ctx) throw new Error(`No context recorded for ${id}`);
+    return ctx;
+  };
+  return {
+    user,
+    recorder,
+    calls: recorder.calls,
+    setItems: recorder.setItems,
+    setStatuses: recorder.setStatuses,
+    lastContext,
+    ...view,
+  };
 }
 
 describe("ReviewQueue rendering and navigation", () => {
@@ -232,5 +272,231 @@ describe("ReviewQueue rendering and navigation", () => {
   it("has no axe violations", async () => {
     const { container } = render(<Harness initialActiveId="a" />);
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("ReviewQueue disabled and submitting", () => {
+  it.each([
+    ["disabled", { disabled: true }],
+    ["submitting", { submitting: true }],
+  ])("disables every control and flags ctx.disabled when %s", async (_name, flags) => {
+    const { user, lastContext } = renderHarness({ initialActiveId: "b", ...flags });
+    expect(screen.getByRole("button", { name: "Previous item" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next item" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save and continue" })).toBeDisabled();
+    await user.click(screen.getByText("All items (3)"));
+    for (const name of ["Item 1: pending", "Item 2: pending", "Item 3: pending"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    expect(lastContext("b").disabled).toBe(true);
+  });
+});
+
+describe("ReviewQueue saving", () => {
+  it("blocks an incomplete item, shows why, and turns on showValidation", async () => {
+    const onComplete = vi.fn();
+    const { user, lastContext } = renderHarness({
+      initialActiveId: "a",
+      getCompletion: () => ({ complete: false, message: "Choose a preference." }),
+      onComplete,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Item 1 is not complete: Choose a preference.",
+    );
+    expect(lastContext("a").showValidation).toBe(true);
+  });
+
+  it("saves once however many times submit fires while pending", async () => {
+    const pending = deferred();
+    const onComplete = vi.fn(() => pending.promise);
+    const { user } = renderHarness({ initialActiveId: "a", onComplete });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await act(async () => pending.resolve());
+  });
+
+  it("advances to the item after the saved one when the save resolves", async () => {
+    const pending = deferred();
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await act(async () => pending.resolve());
+    expect(calls).toEqual([["b", "advance"]]);
+  });
+
+  it("does not move when the reviewer navigated away before the save resolved", async () => {
+    const pending = deferred();
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await act(async () => pending.resolve());
+    expect(calls).toEqual([
+      ["b", "next"],
+      ["c", "next"],
+    ]);
+  });
+
+  it("allows a second item to save while the first is still pending", async () => {
+    const first = deferred();
+    const second = deferred();
+    const onComplete = vi
+      .fn<(item: TestItem) => Promise<void>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const { user } = renderHarness({ initialActiveId: "a", onComplete });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(onComplete.mock.calls.map(([item]) => item.id)).toEqual(["a", "b"]);
+    await act(async () => {
+      first.resolve();
+      second.resolve();
+    });
+  });
+
+  it("keeps the active item and reports a rejected save", async () => {
+    const pending = deferred();
+    const onError = vi.fn();
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+      onError,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await act(async () => pending.reject(new Error("offline")));
+    expect(calls).toEqual([]);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Item 1 was not saved. Your answers are kept, so you can try again.",
+    );
+    expect(onError).toHaveBeenCalledWith(new Error("offline"), "a");
+    expect(screen.getByRole("button", { name: "Save and continue" })).toBeEnabled();
+  });
+
+  it("treats a synchronous throw from onComplete as a failed save", async () => {
+    const onError = vi.fn();
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => {
+        throw new Error("boom");
+      },
+      onError,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(calls).toEqual([]);
+    expect(onError).toHaveBeenCalledWith(new Error("boom"), "a");
+    expect(screen.getByRole("alert")).toHaveTextContent("Item 1 was not saved.");
+  });
+
+  it("does not let a throwing onError break recovery", async () => {
+    const reportError = vi.fn();
+    vi.stubGlobal("reportError", reportError);
+    try {
+      const { user } = renderHarness({
+        initialActiveId: "a",
+        onComplete: () => Promise.reject(new Error("offline")),
+        onError: () => {
+          throw new Error("handler broke");
+        },
+      });
+      await user.click(screen.getByRole("button", { name: "Save and continue" }));
+      await waitFor(() => expect(reportError).toHaveBeenCalledWith(new Error("handler broke")));
+      expect(screen.getByRole("button", { name: "Save and continue" })).toBeEnabled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not move when the saved item left the list before the save resolved", async () => {
+    const pending = deferred();
+    const { user, calls, setItems } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    act(() =>
+      setItems([
+        { id: "b", text: "Second" },
+        { id: "c", text: "Third" },
+      ]),
+    );
+    await act(async () => pending.resolve());
+    expect(calls.filter(([, reason]) => reason === "advance")).toEqual([]);
+  });
+
+  it("makes no call and no state update after unmount", async () => {
+    const pending = deferred();
+    const consoleError = vi.spyOn(console, "error");
+    const { user, calls, unmount } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    unmount();
+    await act(async () => pending.resolve());
+    expect(calls).toEqual([]);
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("stays on the last item after saving it and announces the queue is done only when every item is completed", async () => {
+    const { user, calls, setStatuses } = renderHarness({
+      initialActiveId: "c",
+      statuses: { a: "completed", b: "completed" },
+      onComplete: async () =>
+        setStatuses({ a: "completed", b: "completed", c: "completed" }),
+    });
+    expect(screen.queryByText("All items reviewed.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(calls).toEqual([]);
+    expect(await screen.findByText("All items reviewed.")).toBeInTheDocument();
+    expect(screen.getByText("3 of 3 completed, 0 skipped, 0 flagged")).toBeInTheDocument();
+  });
+
+  it("does not announce completion when the last item saves but others are pending", async () => {
+    const { user } = renderHarness({ initialActiveId: "c", onComplete: async () => undefined });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await screen.findByText("Saved item 3.");
+    expect(screen.queryByText("All items reviewed.")).not.toBeInTheDocument();
+  });
+
+  it("disables saving while submitting is true", () => {
+    render(<Harness initialActiveId="a" submitting />);
+    expect(screen.getByRole("button", { name: "Save and continue" })).toBeDisabled();
+  });
+
+  it("moves focus to the new item when focus was inside the item that was saved", async () => {
+    const { user } = renderHarness({
+      initialActiveId: "a",
+      onComplete: async () => {},
+      renderItem: (item) => (
+        <label>
+          Note for {item.id}
+          <input />
+        </label>
+      ),
+    });
+    screen.getByRole("textbox", { name: "Note for a" }).focus();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Item 2 of 3" })).toHaveFocus(),
+    );
+  });
+
+  it("leaves focus on the submit button when the save started there", async () => {
+    const { user } = renderHarness({ initialActiveId: "a", onComplete: async () => {} });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save and continue" })).toHaveFocus(),
+    );
   });
 });

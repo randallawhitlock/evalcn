@@ -29,7 +29,15 @@
  * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
 
-import { useId, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -99,6 +107,30 @@ type ReviewQueueSkipProps =
 export type ReviewQueueProps<T extends ReviewQueueItem> =
   ReviewQueueBaseProps<T> & ReviewQueueFlagProps & ReviewQueueSkipProps;
 
+/** One local action, kept so a later undo can reverse it. */
+interface UndoRecord extends ReviewUndoEntry {
+  previousActiveId: string | null;
+}
+
+const MAX_UNDO_RECORDS = 50;
+
+function withoutKey(
+  record: Readonly<Record<string, string>>,
+  key: string,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(record).filter(([entryKey]) => entryKey !== key),
+  );
+}
+
+function reportCallbackError(error: unknown) {
+  if (typeof globalThis.reportError === "function") {
+    globalThis.reportError(error);
+  } else {
+    console.error(error);
+  }
+}
+
 const focusRing =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
@@ -140,6 +172,49 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   } = props;
 
   const headingId = useId();
+  const [inFlight, setInFlight] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [validated, setValidated] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [announcement, setAnnouncement] = useState("");
+
+  // Async save callbacks read these, so they must see the latest render.
+  const mountedRef = useRef(false);
+  const activeIdRef = useRef(activeId);
+  const itemsRef = useRef(items);
+  const inFlightRef = useRef<Set<string>>(new Set());
+  const undoStackRef = useRef<UndoRecord[]>([]);
+  const itemRegionRef = useRef<HTMLElement | null>(null);
+  const restoreFocusRef = useRef(false);
+  const callbacksRef = useRef({
+    onActiveIdChange,
+    onError: props.onError,
+  });
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+    itemsRef.current = items;
+    callbacksRef.current = { onActiveIdChange, onError: props.onError };
+  });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // After the active item changes, bring focus back to the item region if it
+  // was inside the previous one. Toolbar and submit buttons keep their focus.
+  useEffect(() => {
+    if (restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      itemRegionRef.current?.focus();
+    }
+  }, [activeId]);
   const flagsWired = flagged !== undefined;
   const flaggedIds = flagged ?? [];
 
@@ -189,9 +264,104 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   const queueDisabled = disabled || submitting;
 
-  // Saving, skip, flag, undo and drafts arrive in later work packages.
+  function changeActiveId(id: string, reason: ReviewNavigationReason) {
+    const region = itemRegionRef.current;
+    restoreFocusRef.current =
+      region !== null && region.contains(document.activeElement);
+    callbacksRef.current.onActiveIdChange(id, reason);
+  }
+
+  function finishSave(startedId: string, failure: { error: unknown } | null) {
+    if (!mountedRef.current) return;
+    inFlightRef.current.delete(startedId);
+    setInFlight(new Set(inFlightRef.current));
+    const position = itemsRef.current.findIndex((i) => i.id === startedId);
+
+    if (failure !== null) {
+      setErrors((current) => ({
+        ...current,
+        [startedId]: `Item ${position + 1} was not saved. Your answers are kept, so you can try again.`,
+      }));
+      const { onError } = callbacksRef.current;
+      if (onError) {
+        try {
+          onError(failure.error, startedId);
+        } catch (callbackError) {
+          reportCallbackError(callbackError);
+        }
+      }
+      return;
+    }
+
+    setErrors((current) => withoutKey(current, startedId));
+    const record: UndoRecord = {
+      action: "complete",
+      itemId: startedId,
+      previousActiveId: startedId,
+    };
+    undoStackRef.current = [...undoStackRef.current, record].slice(
+      -MAX_UNDO_RECORDS,
+    );
+    if (position !== -1) setAnnouncement(`Saved item ${position + 1}.`);
+
+    // Move only from the item that was saved, and only if it is still active.
+    if (activeIdRef.current === startedId && position !== -1) {
+      const after = adjacentItemId(itemsRef.current, startedId, 1);
+      if (after !== null) changeActiveId(after, "advance");
+    }
+  }
+
+  function submitActive() {
+    if (activeItem === null || queueDisabled) return;
+    const item = activeItem;
+    const startedId = item.id;
+    if (inFlightRef.current.has(startedId)) return;
+
+    const result = props.getCompletion(item);
+    if (!result.complete) {
+      setErrors((current) => ({
+        ...current,
+        [startedId]: `Item ${activeIndex + 1} is not complete: ${result.message}`,
+      }));
+      setValidated((current) => new Set(current).add(startedId));
+      return;
+    }
+
+    setErrors((current) => withoutKey(current, startedId));
+    setValidated(
+      (current) => new Set([...current].filter((id) => id !== startedId)),
+    );
+    inFlightRef.current.add(startedId);
+    setInFlight(new Set(inFlightRef.current));
+
+    let pending: void | Promise<void>;
+    try {
+      pending = props.onComplete(item);
+    } catch (error) {
+      finishSave(startedId, { error });
+      return;
+    }
+    Promise.resolve(pending).then(
+      () => finishSave(startedId, null),
+      (error: unknown) => finishSave(startedId, { error }),
+    );
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    submitActive();
+  }
+
+  function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (
+      event.key === "Enter" &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.defaultPrevented &&
+      !event.nativeEvent.isComposing
+    ) {
+      event.preventDefault();
+      submitActive();
+    }
   }
 
   let itemArea: ReactNode;
@@ -204,38 +374,50 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       <p className="text-sm text-muted-foreground">No item selected.</p>
     );
   } else {
+    const saving = inFlight.has(activeItem.id);
+    const activeError = errors[activeItem.id];
     const context: ReviewItemContext = {
       index: activeIndex,
       total: items.length,
       status: getItemStatus(statuses, activeItem.id),
       flagged: flaggedIds.includes(activeItem.id),
-      saving: false,
-      showValidation: false,
-      disabled: queueDisabled,
+      saving,
+      showValidation: validated.has(activeItem.id),
+      disabled: queueDisabled || saving,
     };
     itemArea = (
       <form
         aria-labelledby={headingId}
         onSubmit={handleSubmit}
+        onKeyDown={handleFormKeyDown}
         className="space-y-4"
       >
         <section
+          ref={itemRegionRef}
+          role="region"
+          tabIndex={-1}
           aria-label={`Item ${activeIndex + 1} of ${items.length}`}
           data-slot="review-queue-item"
+          className={focusRing}
         >
           {renderItem(activeItem, context)}
         </section>
+        {activeError !== undefined && (
+          <p role="alert" className="text-sm text-destructive">
+            {activeError}
+          </p>
+        )}
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={queueDisabled}
+            disabled={queueDisabled || saving}
             data-slot="review-queue-submit"
             className={cn(
               "min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50",
               focusRing,
             )}
           >
-            Save and continue
+            {saving ? "Saving…" : "Save and continue"}
           </button>
         </div>
       </form>
@@ -260,7 +442,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
             type="button"
             disabled={queueDisabled || previousId === null}
             onClick={() => {
-              if (previousId !== null) onActiveIdChange(previousId, "previous");
+              if (previousId !== null) changeActiveId(previousId, "previous");
             }}
             className={buttonClass}
           >
@@ -270,7 +452,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
             type="button"
             disabled={queueDisabled || nextId === null}
             onClick={() => {
-              if (nextId !== null) onActiveIdChange(nextId, "next");
+              if (nextId !== null) changeActiveId(nextId, "next");
             }}
             className={buttonClass}
           >
@@ -278,9 +460,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           </button>
         </div>
 
-        <p aria-live="polite" className="text-sm text-muted-foreground">
-          {progress}
-        </p>
+        <div aria-live="polite" className="text-sm text-muted-foreground">
+          <p>{progress}</p>
+          {announcement !== "" && <p>{announcement}</p>}
+          {completion.complete && <p>All items reviewed.</p>}
+        </div>
 
         {itemArea}
 
@@ -305,7 +489,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
                       type="button"
                       disabled={queueDisabled}
                       aria-current={isActive ? "true" : undefined}
-                      onClick={() => onActiveIdChange(item.id, "select")}
+                      onClick={() => changeActiveId(item.id, "select")}
                       className={cn(
                         "min-h-11 w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
                         isActive
