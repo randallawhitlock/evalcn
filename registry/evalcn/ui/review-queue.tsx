@@ -114,10 +114,23 @@ interface UndoRecord extends ReviewUndoEntry {
 
 const MAX_UNDO_RECORDS = 50;
 
+/** Per-item message, stored by kind so the item number is formatted at render time. */
+type ItemError = { kind: "incomplete"; message: string } | { kind: "save-failed" };
+
+/** Where the reviewer's focus last was inside the queue. */
+type FocusZone = "item" | "submit" | "other";
+
+/** Focus is gone when nothing has it, or what has it was disabled or removed. */
+function isFocusLost(): boolean {
+  const active = document.activeElement;
+  if (active === null || active === document.body) return true;
+  return !active.isConnected || active.matches(":disabled");
+}
+
 function withoutKey(
-  record: Readonly<Record<string, string>>,
+  record: Readonly<Record<string, ItemError>>,
   key: string,
-): Record<string, string> {
+): Record<string, ItemError> {
   return Object.fromEntries(
     Object.entries(record).filter(([entryKey]) => entryKey !== key),
   );
@@ -175,7 +188,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [errors, setErrors] = useState<Readonly<Record<string, ItemError>>>({});
   const [validated, setValidated] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -188,7 +201,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const inFlightRef = useRef<Set<string>>(new Set());
   const undoStackRef = useRef<UndoRecord[]>([]);
   const itemRegionRef = useRef<HTMLElement | null>(null);
-  const restoreFocusRef = useRef(false);
+  const submitRef = useRef<HTMLButtonElement | null>(null);
+  const focusZoneRef = useRef<FocusZone>("other");
+  const previousActiveIdRef = useRef(activeId);
+  const needsFocusCheckRef = useRef(false);
   const callbacksRef = useRef({
     onActiveIdChange,
     onError: props.onError,
@@ -207,14 +223,30 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     };
   }, []);
 
-  // After the active item changes, bring focus back to the item region if it
-  // was inside the previous one. Toolbar and submit buttons keep their focus.
+  // Disabling a focused control while a save is pending can drop focus to the
+  // body, or leave it on the disabled element. So focus is judged by where it
+  // last was (tracked below), and put back once the item or the save settles.
   useEffect(() => {
-    if (restoreFocusRef.current) {
-      restoreFocusRef.current = false;
-      itemRegionRef.current?.focus();
+    if (previousActiveIdRef.current === activeId) return;
+    previousActiveIdRef.current = activeId;
+    const zone = focusZoneRef.current;
+    const region = itemRegionRef.current;
+    if (zone === "item") {
+      if (isFocusLost() || region?.contains(document.activeElement)) {
+        region?.focus();
+      }
+    } else if (zone === "submit" && isFocusLost()) {
+      submitRef.current?.focus();
     }
   }, [activeId]);
+
+  useEffect(() => {
+    if (!needsFocusCheckRef.current) return;
+    needsFocusCheckRef.current = false;
+    if (focusZoneRef.current !== "other" && isFocusLost()) {
+      submitRef.current?.focus();
+    }
+  }, [inFlight]);
   const flagsWired = flagged !== undefined;
   const flaggedIds = flagged ?? [];
 
@@ -265,9 +297,6 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const queueDisabled = disabled || submitting;
 
   function changeActiveId(id: string, reason: ReviewNavigationReason) {
-    const region = itemRegionRef.current;
-    restoreFocusRef.current =
-      region !== null && region.contains(document.activeElement);
     callbacksRef.current.onActiveIdChange(id, reason);
   }
 
@@ -280,8 +309,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     if (failure !== null) {
       setErrors((current) => ({
         ...current,
-        [startedId]: `Item ${position + 1} was not saved. Your answers are kept, so you can try again.`,
+        [startedId]: { kind: "save-failed" },
       }));
+      needsFocusCheckRef.current = true;
       const { onError } = callbacksRef.current;
       if (onError) {
         try {
@@ -307,8 +337,12 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     // Move only from the item that was saved, and only if it is still active.
     if (activeIdRef.current === startedId && position !== -1) {
       const after = adjacentItemId(itemsRef.current, startedId, 1);
-      if (after !== null) changeActiveId(after, "advance");
+      if (after !== null) {
+        changeActiveId(after, "advance");
+        return;
+      }
     }
+    needsFocusCheckRef.current = true;
   }
 
   function submitActive() {
@@ -321,7 +355,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     if (!result.complete) {
       setErrors((current) => ({
         ...current,
-        [startedId]: `Item ${activeIndex + 1} is not complete: ${result.message}`,
+        [startedId]: { kind: "incomplete", message: result.message },
       }));
       setValidated((current) => new Set(current).add(startedId));
       return;
@@ -375,7 +409,13 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     );
   } else {
     const saving = inFlight.has(activeItem.id);
-    const activeError = errors[activeItem.id];
+    const itemError = errors[activeItem.id];
+    const activeError =
+      itemError === undefined
+        ? undefined
+        : itemError.kind === "incomplete"
+          ? `Item ${activeIndex + 1} is not complete: ${itemError.message}`
+          : `Item ${activeIndex + 1} was not saved. Your answers are kept, so you can try again.`;
     const context: ReviewItemContext = {
       index: activeIndex,
       total: items.length,
@@ -409,6 +449,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
         )}
         <div className="flex justify-end">
           <button
+            ref={submitRef}
             type="submit"
             disabled={queueDisabled || saving}
             data-slot="review-queue-submit"
@@ -426,6 +467,22 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   return (
     <section
+      onFocus={(event) => {
+        const target = event.target;
+        focusZoneRef.current = itemRegionRef.current?.contains(target)
+          ? "item"
+          : target === submitRef.current
+            ? "submit"
+            : "other";
+      }}
+      onBlur={(event) => {
+        // A null relatedTarget means focus was lost (for example by disabling
+        // the control), not moved, so the last zone is kept.
+        const next = event.relatedTarget;
+        if (next instanceof Node && !event.currentTarget.contains(next)) {
+          focusZoneRef.current = "other";
+        }
+      }}
       data-slot="review-queue"
       aria-labelledby={headingId}
       className={rootClass}

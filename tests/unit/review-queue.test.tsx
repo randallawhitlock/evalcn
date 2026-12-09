@@ -57,6 +57,7 @@ interface Recorder {
   undos: ReviewUndoEntry[];
   contexts: Map<string, ReviewItemContext>;
   setItems: (items: readonly TestItem[]) => void;
+  setActiveId: (id: string | null) => void;
   setStatuses: (statuses: ReviewStatuses) => void;
 }
 
@@ -68,6 +69,7 @@ function createRecorder(): Recorder {
     undos: [],
     contexts: new Map(),
     setItems: () => undefined,
+    setActiveId: () => undefined,
     setStatuses: () => undefined,
   };
 }
@@ -92,6 +94,7 @@ function Harness({
   const [statuses, setStatuses] = useState(initialStatuses);
   const [flagged, setFlagged] = useState(initialFlagged);
   recorder.setItems = setItems;
+  recorder.setActiveId = setActiveId;
   recorder.setStatuses = setStatuses;
 
   const common = {
@@ -153,6 +156,7 @@ function renderHarness(props: HarnessProps = {}) {
     recorder,
     calls: recorder.calls,
     setItems: recorder.setItems,
+    setActiveId: recorder.setActiveId,
     setStatuses: recorder.setStatuses,
     lastContext,
     ...view,
@@ -498,5 +502,135 @@ describe("ReviewQueue saving", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Save and continue" })).toHaveFocus(),
     );
+  });
+});
+
+describe("ReviewQueue focus recovery", () => {
+  const disabledField = (item: TestItem, ctx: ReviewItemContext) => (
+    <label>
+      Note for {item.id}
+      <textarea disabled={ctx.disabled} />
+    </label>
+  );
+  const loseFocus = () => {
+    // Browsers drop focus when the focused control is disabled; jsdom does not.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  };
+
+  it("moves focus to the next item when a field that disables itself while saving had focus", async () => {
+    const pending = deferred();
+    const { user } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+      renderItem: disabledField,
+    });
+    screen.getByRole("textbox", { name: "Note for a" }).focus();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    loseFocus();
+    await act(async () => pending.resolve());
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Item 2 of 3" })).toHaveFocus(),
+    );
+  });
+
+  it("returns focus to Save and continue after a rejected save started there", async () => {
+    const pending = deferred();
+    const { user } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+      onError: () => undefined,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    loseFocus();
+    await act(async () => pending.reject(new Error("offline")));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save and continue" })).toHaveFocus(),
+    );
+  });
+
+  it("returns focus to Save and continue when the last item saves and nothing advances", async () => {
+    const pending = deferred();
+    const { user } = renderHarness({
+      initialActiveId: "c",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    loseFocus();
+    await act(async () => pending.resolve());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save and continue" })).toHaveFocus(),
+    );
+  });
+
+  it("moves focus to the new item when the consumer changes activeId from outside", () => {
+    const { setActiveId } = renderHarness({
+      initialActiveId: "a",
+      renderItem: (item) => (
+        <label>
+          Note for {item.id}
+          <input />
+        </label>
+      ),
+    });
+    screen.getByRole("textbox", { name: "Note for a" }).focus();
+    act(() => setActiveId("c"));
+    expect(screen.getByRole("region", { name: "Item 3 of 3" })).toHaveFocus();
+  });
+
+  it("does not take focus from the toolbar when activeId changes", async () => {
+    const { user } = renderHarness({ initialActiveId: "a" });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    expect(screen.getByRole("button", { name: "Next item" })).toHaveFocus();
+  });
+});
+
+describe("ReviewQueue list changes during a save", () => {
+  it("keeps a rejected save's error with its item id, and numbers it at render time", async () => {
+    const pending = deferred();
+    const onError = vi.fn();
+    const { user, setItems, setActiveId } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+      onError,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    act(() => {
+      setItems([{ id: "b", text: "Second" }, { id: "c", text: "Third" }]);
+      setActiveId("b");
+    });
+    await act(async () => pending.reject(new Error("offline")));
+    expect(onError).toHaveBeenCalledWith(new Error("offline"), "a");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    act(() =>
+      setItems([
+        { id: "b", text: "Second" },
+        { id: "c", text: "Third" },
+        { id: "a", text: "First" },
+      ]),
+    );
+    await user.click(screen.getByText("All items (3)"));
+    await user.click(screen.getByRole("button", { name: "Item 3: pending" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Item 3 was not saved. Your answers are kept, so you can try again.",
+    );
+  });
+
+  it("does not advance after a reorder unless the saved item is still active", async () => {
+    const pending = deferred();
+    const { user, calls, setItems } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    act(() =>
+      setItems([
+        { id: "c", text: "Third" },
+        { id: "a", text: "First" },
+        { id: "b", text: "Second" },
+      ]),
+    );
+    await act(async () => pending.resolve());
+    // "a" is still active, so it advances to the item now after it.
+    expect(calls).toEqual([["b", "advance"]]);
   });
 });
