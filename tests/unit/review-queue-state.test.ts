@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   adjacentItemId,
   getReviewQueueCompletion,
+  isTextEntryTarget,
   matchReviewShortcut,
   resolveReviewShortcuts,
   validateReviewQueue,
@@ -87,5 +88,31 @@ describe("matchReviewShortcut", () => {
     expect(matchReviewShortcut({ ...base, key: "j", isComposing: true }, keys)).toBeNull();
     expect(matchReviewShortcut({ ...base, key: "j", defaultPrevented: true }, keys)).toBeNull();
     expect(matchReviewShortcut({ ...base, key: "j", target: textarea }, keys)).toBeNull();
+  });
+});
+
+describe("isTextEntryTarget", () => {
+  function make(html: string): Element {
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    document.body.append(host);
+    const element = host.querySelector("[data-target]");
+    if (element === null) throw new Error("Missing target");
+    return element;
+  }
+  it("treats a checkbox input as not text entry", () => {
+    expect(isTextEntryTarget(make('<input data-target type="checkbox">'))).toBe(false);
+  });
+  it("treats a text input as text entry", () => {
+    expect(isTextEntryTarget(make('<input data-target type="text">'))).toBe(true);
+  });
+  it("treats an element inside contenteditable as text entry", () => {
+    expect(isTextEntryTarget(make('<div contenteditable=""><b data-target>x</b></div>'))).toBe(true);
+  });
+  it("treats an element inside contenteditable=false as not text entry", () => {
+    expect(isTextEntryTarget(make('<div contenteditable="false"><b data-target>x</b></div>'))).toBe(false);
+  });
+  it("treats null as not text entry", () => {
+    expect(isTextEntryTarget(null)).toBe(false);
   });
 });

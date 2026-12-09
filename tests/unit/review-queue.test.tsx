@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { useState, type ReactNode } from "react";
@@ -10,6 +10,7 @@ import {
   type ReviewItemContext,
   type ReviewNavigationReason,
   type ReviewQueueItem,
+  type ReviewShortcuts,
   type ReviewStatuses,
   type ReviewUndoEntry,
 } from "../../registry/evalcn/ui/review-queue";
@@ -38,6 +39,7 @@ interface HarnessProps {
   submitting?: boolean;
   disabled?: boolean;
   isDirty?: (item: TestItem) => boolean;
+  shortcuts?: boolean | ReviewShortcuts;
   onDraftDiscard?: (itemId: string) => void;
   renderItem?: (item: TestItem, ctx: ReviewItemContext) => ReactNode;
 }
@@ -90,6 +92,7 @@ function Harness({
   submitting,
   disabled,
   isDirty,
+  shortcuts,
   onDraftDiscard,
   renderItem,
 }: HarnessProps) {
@@ -125,6 +128,7 @@ function Harness({
     submitting,
     disabled,
     isDirty,
+    shortcuts,
     onDraftDiscard,
     onUndo: (entry: ReviewUndoEntry) => {
       recorder.undos.push(entry);
@@ -854,5 +858,156 @@ describe("ReviewQueue draft protection", () => {
     expect(calls).toEqual([]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+  });
+});
+
+describe("ReviewQueue shortcuts", () => {
+  it("ignores letters while shortcuts are off, which is the default", async () => {
+    const { user, calls } = renderHarness({ initialActiveId: "a" });
+    screen.getByRole("button", { name: "Next item" }).focus();
+    await user.keyboard("j");
+    expect(calls).toEqual([]);
+    expect(screen.getByRole("button", { name: "Next item" })).not.toHaveAttribute(
+      "aria-keyshortcuts",
+    );
+  });
+
+  it("runs mapped actions only while focus is inside the queue", async () => {
+    const { user, calls } = renderHarness({ initialActiveId: "a", shortcuts: true });
+    const next = screen.getByRole("button", { name: "Next item" });
+    next.focus();
+    await user.keyboard("j");
+    expect(calls).toEqual([["b", "next"]]);
+    // body.focus() does not move focus, so blur the button to leave the queue.
+    next.blur();
+    expect(document.body).toHaveFocus();
+    await user.keyboard("j");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("runs every default action and matches case-insensitively", async () => {
+    const { user, calls, recorder } = renderHarness({
+      initialActiveId: "b",
+      shortcuts: true,
+    });
+    screen.getByRole("button", { name: "Next item" }).focus();
+    await user.keyboard("k");
+    await user.keyboard("{Shift>}F{/Shift}");
+    await user.keyboard("s");
+    await user.keyboard("z");
+    expect(calls).toEqual([
+      ["a", "previous"],
+      ["b", "skip"],
+      ["a", "undo"],
+    ]);
+    expect(recorder.flagChanges).toEqual([["a", true]]);
+    expect(recorder.skips).toEqual(["a"]);
+    expect(recorder.undos).toEqual([{ itemId: "a", action: "skip" }]);
+  });
+
+  it("lets letters reach text fields inside items", async () => {
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      shortcuts: true,
+      renderItem: () => (
+        <label>
+          Rationale
+          <textarea />
+        </label>
+      ),
+    });
+    await user.type(screen.getByRole("textbox", { name: "Rationale" }), "jfks");
+    expect(screen.getByRole("textbox", { name: "Rationale" })).toHaveValue("jfks");
+    expect(calls).toEqual([]);
+  });
+
+  it("does not act on a key during IME composition", () => {
+    const { calls } = renderHarness({ initialActiveId: "a", shortcuts: true });
+    const next = screen.getByRole("button", { name: "Next item" });
+    next.focus();
+    fireEvent.keyDown(next, { key: "j", isComposing: true });
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["Control", "ctrlKey"],
+    ["Alt", "altKey"],
+    ["Meta", "metaKey"],
+  ])("leaves %s combinations to the browser", (_name, modifier) => {
+    const { calls } = renderHarness({ initialActiveId: "a", shortcuts: true });
+    const next = screen.getByRole("button", { name: "Next item" });
+    next.focus();
+    const notPrevented = fireEvent.keyDown(next, { key: "j", [modifier]: true });
+    expect(notPrevented).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  it("respects remapping and turned-off actions, and shows the keys", async () => {
+    const { user, calls } = renderHarness({
+      initialActiveId: "b",
+      shortcuts: { next: "n", previous: null },
+    });
+    const next = screen.getByRole("button", { name: "Next item" });
+    expect(next).toHaveAttribute("aria-keyshortcuts", "N");
+    expect(next).toHaveTextContent("N");
+    expect(
+      screen.getByRole("button", { name: "Previous item" }),
+    ).not.toHaveAttribute("aria-keyshortcuts");
+    expect(screen.getByRole("button", { name: "Skip item" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "S",
+    );
+    next.focus();
+    await user.keyboard("j");
+    await user.keyboard("k");
+    await user.keyboard("n");
+    expect(calls).toEqual([["c", "next"]]);
+  });
+
+  it("does nothing for an action whose button is disabled", async () => {
+    const { user, calls, recorder } = renderHarness({
+      initialActiveId: "a",
+      shortcuts: true,
+    });
+    screen.getByRole("button", { name: "Save and continue" }).focus();
+    await user.keyboard("k");
+    await user.keyboard("z");
+    expect(calls).toEqual([]);
+    expect(recorder.undos).toEqual([]);
+  });
+
+  it("does nothing while the whole queue is disabled", async () => {
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      shortcuts: true,
+      disabled: true,
+    });
+    screen.getByRole("heading", { name: "Review queue" }).focus();
+    await user.click(screen.getByRole("heading", { name: "Review queue" }));
+    await user.keyboard("j");
+    expect(calls).toEqual([]);
+  });
+
+  it("goes through draft protection and is ignored while the confirmation is open", async () => {
+    const { user, calls } = renderHarness({
+      initialActiveId: "a",
+      shortcuts: true,
+      isDirty: () => true,
+    });
+    screen.getByRole("button", { name: "Next item" }).focus();
+    await user.keyboard("j");
+    expect(calls).toEqual([]);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await user.keyboard("j");
+    expect(calls).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(calls).toEqual([["b", "next"]]);
+  });
+
+  it("does not offer shortcuts for invalid mappings and reports the error", () => {
+    renderHarness({ initialActiveId: "a", shortcuts: { next: "k" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      '"k" is assigned to more than one action.',
+    );
   });
 });

@@ -45,11 +45,14 @@ import {
   adjacentItemId,
   getItemStatus,
   getReviewQueueCompletion,
+  matchReviewShortcut,
+  resolveReviewShortcuts,
   validateReviewQueue,
   type ReviewItemStatus,
   type ReviewNavigationReason,
   type ReviewQueueConfigError,
   type ReviewQueueItem,
+  type ReviewShortcutAction,
   type ReviewShortcuts,
   type ReviewStatuses,
   type ReviewUndoEntry,
@@ -565,6 +568,72 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     }
   }
 
+  const shortcutKeys = resolveReviewShortcuts(shortcuts);
+
+  /** Whether each action's toolbar button would be enabled right now. */
+  const actionAvailable: Record<ReviewShortcutAction, boolean> = {
+    next: !queueDisabled && nextId !== null,
+    previous: !queueDisabled && previousId !== null,
+    skip: !queueDisabled && activeItem !== null && props.onSkip !== undefined,
+    flag: !queueDisabled && activeItem !== null && flagsWired,
+    undo: !queueDisabled && undoDepth > 0,
+  };
+
+  function handleShortcutKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (shortcutKeys === null || confirming) return;
+    const action = matchReviewShortcut(
+      {
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        isComposing: event.nativeEvent.isComposing,
+        defaultPrevented: event.defaultPrevented,
+        target: event.target,
+      },
+      shortcutKeys,
+    );
+    if (action === null || !actionAvailable[action]) return;
+    event.preventDefault();
+    // The same handlers the toolbar buttons use, so draft protection applies.
+    switch (action) {
+      case "next":
+        if (nextId !== null) navigate(nextId, "next");
+        break;
+      case "previous":
+        if (previousId !== null) navigate(previousId, "previous");
+        break;
+      case "skip":
+        skipActive();
+        break;
+      case "flag":
+        toggleFlag();
+        break;
+      case "undo":
+        requestUndo();
+        break;
+    }
+  }
+
+  /** The key, for `aria-keyshortcuts` and the visible hint. Null when off. */
+  function shortcutKey(action: ReviewShortcutAction): string | null {
+    const key = shortcutKeys?.[action];
+    return key === undefined || key === null ? null : key.toUpperCase();
+  }
+
+  function keyHint(action: ReviewShortcutAction): ReactNode {
+    const key = shortcutKey(action);
+    if (key === null) return null;
+    return (
+      <kbd
+        aria-hidden="true"
+        className="ml-2 rounded border bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+      >
+        {key}
+      </kbd>
+    );
+  }
+
   let itemArea: ReactNode;
   if (items.length === 0) {
     itemArea = (
@@ -634,6 +703,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   return (
     <section
+      onKeyDown={handleShortcutKeyDown}
       onFocus={(event) => {
         const target = event.target;
         focusZoneRef.current = itemRegionRef.current?.contains(target)
@@ -668,9 +738,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
             onClick={() => {
               if (previousId !== null) navigate(previousId, "previous");
             }}
+            aria-keyshortcuts={shortcutKey("previous") ?? undefined}
             className={buttonClass}
           >
             Previous item
+            {keyHint("previous")}
           </button>
           <button
             type="button"
@@ -678,18 +750,22 @@ export function ReviewQueue<T extends ReviewQueueItem>(
             onClick={() => {
               if (nextId !== null) navigate(nextId, "next");
             }}
+            aria-keyshortcuts={shortcutKey("next") ?? undefined}
             className={buttonClass}
           >
             Next item
+            {keyHint("next")}
           </button>
           {props.onSkip !== undefined && (
             <button
               type="button"
               disabled={queueDisabled || activeItem === null}
               onClick={skipActive}
+              aria-keyshortcuts={shortcutKey("skip") ?? undefined}
               className={buttonClass}
             >
               Skip item
+              {keyHint("skip")}
             </button>
           )}
           {flagsWired && (
@@ -700,6 +776,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
                 activeItem !== null && flaggedIds.includes(activeItem.id)
               }
               onClick={toggleFlag}
+              aria-keyshortcuts={shortcutKey("flag") ?? undefined}
               className={cn(
                 buttonClass,
                 activeItem !== null &&
@@ -711,15 +788,18 @@ export function ReviewQueue<T extends ReviewQueueItem>(
                 <span aria-hidden="true">{"\u2713 "}</span>
               )}
               Flag item
+              {keyHint("flag")}
             </button>
           )}
           <button
             type="button"
             disabled={queueDisabled || undoDepth === 0}
             onClick={requestUndo}
+            aria-keyshortcuts={shortcutKey("undo") ?? undefined}
             className={buttonClass}
           >
             Undo
+            {keyHint("undo")}
           </button>
         </div>
 
