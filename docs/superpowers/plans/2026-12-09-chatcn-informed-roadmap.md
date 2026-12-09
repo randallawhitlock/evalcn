@@ -31,13 +31,14 @@
 
 ## Review Focus
 
-These apply to Part B (Review Queue). Each one is pinned by a test in the task named.
+Items 1 to 5 apply to Part B (Review Queue), and each one is pinned by a test in the task named. Item 6 applies to the WP-2 Workbench.
 
-1. The item list changes while a save is in flight (the saved item is removed or reordered). Expected: when the save resolves, the queue doesn't move, doesn't crash, and keeps any error keyed to the item id. Pinned in Task 3.
+1. The item list changes while a save is in flight (the saved item is removed or reordered). Expected: when the save resolves, the queue advances only if the saved item is still active and still in the list. It doesn't crash, and any error stays keyed to the item id. Pinned in Task 3.
 2. Two submits in a row on the same item (Enter in a field plus a click, or Ctrl+Enter twice). Expected: `onComplete` is called once. Pinned in Task 3.
 3. A shortcut letter typed into an embedded rationale textarea, or arriving during IME composition, or with Ctrl, Alt or Meta held. Expected: no queue action, and the character reaches the field. Pinned in Task 6.
 4. The queue unmounts while a save is pending. Expected: no state update after unmount and no navigation call. Pinned in Task 3.
 5. Saving the last item. Expected: no advance, the progress text updates, and "All items reviewed" is announced only once every item is completed. Pinned in Task 3.
+6. WP-2 Workbench. An in-flight save combined with the draft guard: navigating away from an item that is saving never prompts, and Discard never runs for a saving item.
 
 ---
 

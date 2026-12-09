@@ -10,7 +10,7 @@ chatcn is not open source. Its license (https://chatcn.dev/docs/license) lets pe
 
 evalcn is an MIT-licensed public registry of evaluation components, which is exactly the kind of product that license is written about. So:
 
-1. No chatcn source enters this repository. Nobody working on evalcn installs a chatcn item, opens a file from `https://chatcn.dev/r/...`, or reads component code out of the site's JavaScript bundles. That goes for free items as well as Pro ones.
+1. No chatcn source enters this repository. Nobody working on evalcn installs a chatcn item, fetches an item file (`https://chatcn.dev/r/{name}.json`, or any namespaced or Pro form of it, which are the files that carry component source), or reads component code out of the site's JavaScript bundles. That goes for free items as well as Pro ones. The one file under `/r/` read for this document is the public index `/r/registry.json`, which lists metadata and inlines no file contents (see below).
 2. What we use is functional: what a component does, its states, its keyboard map, its accessibility behavior and the shape of its inputs. All of that comes from public documentation. Ideas and behavior aren't protected by copyright, and evalcn's own rules already pin most of these behaviors more tightly than chatcn does.
 3. We don't copy docs prose, demo content, fixture stories, icons or visual design. evalcn writes its own copy and its own synthetic fixtures.
 4. Where our names match theirs (review-queue, leaderboard, span-annotator), it's because they're the generic names for those jobs. Several of them were already in AGENTS.md before this research.
