@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { PairwiseCompareDemo } from "@/components/demos/pairwise-compare-demo";
+import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
 
 export interface PropDoc {
@@ -365,6 +366,95 @@ interface RubricScorerDecision {
  * Documentation for each published component, keyed by its registry slug.
  * The docs route renders one page per key.
  */
+const reviewQueueUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  ReviewQueue,
+  type ReviewStatuses,
+} from "@/components/evalcn/review-queue";
+
+interface Ticket {
+  id: string;
+  summary: string;
+}
+
+export function TicketReview({
+  tickets,
+  saveReview,
+}: {
+  tickets: readonly Ticket[];
+  saveReview: (ticketId: string) => Promise<void>;
+}) {
+  const [activeId, setActiveId] = useState<string | null>(tickets[0]?.id ?? null);
+  const [statuses, setStatuses] = useState<ReviewStatuses>({});
+  const [flagged, setFlagged] = useState<readonly string[]>([]);
+
+  return (
+    <ReviewQueue
+      label="Ticket review"
+      items={tickets}
+      activeId={activeId}
+      onActiveIdChange={(id) => setActiveId(id)}
+      statuses={statuses}
+      flagged={flagged}
+      onFlaggedChange={(id, next) =>
+        setFlagged((current) =>
+          next ? [...current, id] : current.filter((item) => item !== id)
+        )
+      }
+      onSkip={(id) => setStatuses((current) => ({ ...current, [id]: "skipped" }))}
+      renderItem={(ticket) => <p>{ticket.summary}</p>}
+      getCompletion={() => ({ complete: true })}
+      onComplete={async (ticket) => {
+        // Your save. A rejection keeps the draft and the active item.
+        await saveReview(ticket.id);
+        setStatuses((current) => ({ ...current, [ticket.id]: "completed" }));
+      }}
+    />
+  );
+}
+`;
+
+const reviewQueueTypes = `type ReviewItemStatus = "pending" | "completed" | "skipped";
+
+// A missing entry means "pending".
+type ReviewStatuses = Readonly<Record<string, ReviewItemStatus | undefined>>;
+
+interface ReviewQueueItem {
+  readonly id: string;
+}
+
+type ReviewCompletion =
+  | { complete: true }
+  | { complete: false; message: string };
+
+interface ReviewItemContext {
+  index: number; // zero-based
+  total: number;
+  status: ReviewItemStatus;
+  flagged: boolean;
+  saving: boolean;
+  showValidation: boolean;
+  disabled: boolean;
+}
+
+type ReviewNavigationReason =
+  | "next" | "previous" | "select" | "skip" | "advance" | "undo";
+
+type ReviewUndoAction = "navigate" | "skip" | "flag" | "complete";
+
+interface ReviewUndoEntry {
+  itemId: string;
+  action: ReviewUndoAction;
+}
+
+type ReviewShortcutAction = "next" | "previous" | "skip" | "flag" | "undo";
+
+// Overrides per action. null turns one action off.
+type ReviewShortcuts = Readonly<Partial<Record<ReviewShortcutAction, string | null>>>;`;
+
 export const componentDocs = {
   "pairwise-compare": {
     title: "Pairwise Compare",
@@ -1019,6 +1109,266 @@ export const componentDocs = {
         no longer has, the scorer shows an alert and withholds the aggregate
         until you remove that answer from the value.
       </>,
+    ],
+  },
+  "review-queue": {
+    title: "Review Queue",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Work through a batch of items one at a time: save each judgment against its own item, skip, flag for a second opinion, undo local moves and keep unsaved drafts safe. Generic over the item, and it renders whatever you give it.",
+    example: <ReviewQueueDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/review-queue.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/review-queue.tsx</code> and{" "}
+          <code>components/evalcn/review-queue-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: reviewQueueUsage,
+      notes: [
+        <>
+          Your application owns the items, the active id, the statuses and the
+          flags. The queue never stores them; it reports changes through{" "}
+          <code>onActiveIdChange</code>, <code>onSkip</code> and{" "}
+          <code>onFlaggedChange</code>, and you update your state.
+        </>,
+        <>
+          <code>renderItem</code> draws the active item, so the queue works
+          with any kind of item. To judge a pair, render{" "}
+          <code>PairwiseCompare</code> in embedded mode and keep a draft per
+          item id; build <code>getCompletion</code> and the saved payload from{" "}
+          <code>getPairwiseCompletion</code> and{" "}
+          <code>getPairwiseDecision</code>. Rubric Scorer works the same way.
+        </>,
+        <>
+          The queue owns the single <code>&lt;form&gt;</code> and its save
+          button. Do not render a form inside <code>renderItem</code>; use the
+          embedded mode of the component you place there.
+        </>,
+        <>
+          A documented deviation from the shared API conventions: there is no{" "}
+          <code>mode</code> prop and no <code>getReviewQueueDecision</code>.
+          The queue is always the outer component that owns the form, and the
+          judgment payload belongs to the embedded component, so the queue has
+          no decision of its own.
+        </>,
+        <>
+          <code>onComplete</code> receives the item it was started for. A save
+          that resolves after the reviewer has moved elsewhere never moves the
+          queue, and the queue advances only from the saved item to the one
+          after it. Set the item&apos;s status to <code>completed</code> in
+          your own state when the save resolves.
+        </>,
+        <>
+          Flags are independent of status. A flagged item can be pending,
+          skipped or completed, and flagging never changes the status.
+        </>,
+        <>
+          Undo reverts the last local action: navigation, skip or flag. It
+          calls <code>onUndo</code> with the item id and the action, and never
+          assumes your backend reverted anything. Clearing a skipped status, or
+          deciding what to do about a saved judgment, is up to you.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: true,
+        description: "Names the queue's form and region.",
+      },
+      {
+        name: "items",
+        type: "readonly T[]",
+        required: true,
+        description: (
+          <>
+            The items, each with a stable, unique, non-empty string{" "}
+            <code>id</code>. Duplicate or empty ids are rejected with an alert
+            that says why.
+          </>
+        ),
+      },
+      {
+        name: "activeId",
+        type: "string | null",
+        required: true,
+        description:
+          "The id of the item shown. It must be the id of an item, or null.",
+      },
+      {
+        name: "onActiveIdChange",
+        type: "(id: string, reason: ReviewNavigationReason) => void",
+        required: true,
+        description: "Called when the reviewer or a save moves the queue.",
+      },
+      {
+        name: "statuses",
+        type: "ReviewStatuses",
+        required: true,
+        description:
+          'Status by item id. A missing entry means "pending".',
+      },
+      {
+        name: "renderItem",
+        type: "(item: T, context: ReviewItemContext) => ReactNode",
+        required: true,
+        description:
+          "Renders the active item. The context carries its position, status, flag, saving state, showValidation and disabled.",
+      },
+      {
+        name: "getCompletion",
+        type: "(item: T) => ReviewCompletion",
+        required: true,
+        description:
+          "Decides whether the active item may be saved. An incomplete item shows its message and is not saved.",
+      },
+      {
+        name: "onComplete",
+        type: "(item: T) => void | Promise<void>",
+        required: true,
+        description:
+          "Saves the item. One save per item can be in flight. A rejection keeps the draft and the active item.",
+      },
+      {
+        name: "onError",
+        type: "(error: unknown, itemId: string) => void",
+        required: false,
+        description: "Called when onComplete rejects.",
+      },
+      {
+        name: "flagged",
+        type: "readonly string[]",
+        required: false,
+        description: (
+          <>
+            Ids of flagged items. Pass it together with{" "}
+            <code>onFlaggedChange</code>; one without the other does not
+            compile.
+          </>
+        ),
+      },
+      {
+        name: "onFlaggedChange",
+        type: "(id: string, flagged: boolean) => void",
+        required: false,
+        description: "Called when a flag is set or cleared. Shows the flag button.",
+      },
+      {
+        name: "onSkip",
+        type: "(id: string) => void",
+        required: false,
+        description:
+          "Called when the reviewer skips an item. Shows the skip button. Mark the item skipped in your statuses.",
+      },
+      {
+        name: "onUndo",
+        type: "(entry: ReviewUndoEntry) => void",
+        required: false,
+        description:
+          "Called after a local undo, with the item id and the action reverted.",
+      },
+      {
+        name: "isDirty",
+        type: "(item: T) => boolean",
+        required: false,
+        description:
+          "Whether the item has an unsaved draft. When true, leaving the item asks the reviewer to keep or discard it first.",
+      },
+      {
+        name: "onDraftDiscard",
+        type: "(itemId: string) => void",
+        required: false,
+        description: "Called when the reviewer chooses to discard a draft.",
+      },
+      {
+        name: "shortcuts",
+        type: "boolean | ReviewShortcuts",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Turns the single-key shortcuts on, or remaps them. Set an action to null to turn it off.",
+      },
+      {
+        name: "submitting",
+        type: "boolean",
+        required: false,
+        description: "Shows a pending state from outside and disables the controls.",
+      },
+      {
+        name: "disabled",
+        type: "boolean",
+        required: false,
+        description: "Disables every control.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Extra classes for the root element.",
+      },
+    ],
+    types: reviewQueueTypes,
+    constants: [
+      {
+        name: "DEFAULT_REVIEW_SHORTCUTS",
+        value: '{ next: "j", previous: "k", skip: "s", flag: "f", undo: "z" }',
+        description: "The keys used when shortcuts is true.",
+      },
+    ],
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves through the toolbar, the item list, the active item and the save button.",
+        },
+        {
+          keys: [
+            ["Ctrl", "Enter"],
+            ["Cmd", "Enter"],
+          ],
+          action:
+            "Saves the active item, when focus is inside the queue. It works from a text field.",
+        },
+        {
+          keys: [["J"], ["K"], ["S"], ["F"], ["Z"]],
+          action:
+            "Next, previous, skip, flag and undo. Only when shortcuts is on, only while focus is inside the queue, and never while typing in a text field.",
+        },
+      ],
+      note: "Shortcuts are off by default and can be remapped or switched off per action. Input method (IME) composition and browser shortcuts are never intercepted.",
+    },
+    accessibility: [
+      <>
+        The queue is one native <code>&lt;form&gt;</code> with a label. Position,
+        status and flags are written as text, never shown by color alone.
+      </>,
+      "The item list is a disclosure with native buttons, and each item reads its status and flag in words.",
+      "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save, an incomplete item and a configuration error appear in an alert.",
+      "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from.",
+      "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page.",
+      "Motion: the queue doesn't animate, so there is nothing for a reduced-motion preference to switch off.",
+      "The layout follows the width of the component's container, not the viewport.",
+      "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    limitations: [
+      "No virtualization. A list of a few thousand items renders in full, so page or window very large batches yourself.",
+      "The item list is a disclosure, not a sidebar. It expands below the active item instead of staying beside it.",
+      "Drafts belong to you, so the queue can only warn about them. It asks before the reviewer leaves an unsaved draft when you pass isDirty, and it never stores or restores a draft.",
+      "Undo is local. It reverses navigation, skip and flag, and reports them through onUndo. Undoing a judgment that is already saved is your decision.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty item ids, an active id that is not an item, and conflicting shortcut keys each show an alert that says why.",
+      "Items render as whatever your renderItem returns. Treat model-generated text as untrusted and render it as plain text.",
     ],
   },
 } satisfies Record<string, ComponentDoc>;

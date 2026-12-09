@@ -41,6 +41,28 @@
         }
       ],
       "categories": ["evaluation", "human-review", "ai"]
+    },
+    {
+      "name": "review-queue",
+      "type": "registry:component",
+      "title": "Review Queue",
+      "author": "evalcn",
+      "description": "Accessible human review queue: controlled items and active item, save tied to its item, skip, independent flags, local undo, unsaved-draft protection and optional focus-scoped shortcuts.",
+      "dependencies": [],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "registry/evalcn/ui/review-queue.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/review-queue.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/review-queue-state.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/review-queue-state.ts"
+        }
+      ],
+      "categories": ["evaluation", "human-review", "ai"]
     }
   ]
 }
