@@ -110,6 +110,8 @@ export type ReviewQueueProps<T extends ReviewQueueItem> =
 /** One local action, kept so a later undo can reverse it. */
 interface UndoRecord extends ReviewUndoEntry {
   previousActiveId: string | null;
+  /** Only for flag records: the state to restore. */
+  previousFlagged?: boolean;
 }
 
 const MAX_UNDO_RECORDS = 50;
@@ -193,6 +195,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     () => new Set(),
   );
   const [announcement, setAnnouncement] = useState("");
+  const [undoDepth, setUndoDepth] = useState(0);
 
   // Async save callbacks read these, so they must see the latest render.
   const mountedRef = useRef(false);
@@ -208,12 +211,17 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const callbacksRef = useRef({
     onActiveIdChange,
     onError: props.onError,
+    onUndo: props.onUndo,
   });
 
   useEffect(() => {
     activeIdRef.current = activeId;
     itemsRef.current = items;
-    callbacksRef.current = { onActiveIdChange, onError: props.onError };
+    callbacksRef.current = {
+      onActiveIdChange,
+      onError: props.onError,
+      onUndo: props.onUndo,
+    };
   });
 
   useEffect(() => {
@@ -300,6 +308,78 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     callbacksRef.current.onActiveIdChange(id, reason);
   }
 
+  function pushUndo(record: UndoRecord) {
+    undoStackRef.current = [...undoStackRef.current, record].slice(
+      -MAX_UNDO_RECORDS,
+    );
+    setUndoDepth(undoStackRef.current.length);
+  }
+
+  /** Move by the reviewer's own action, remembering where they were. */
+  function navigate(id: string, reason: "next" | "previous" | "select") {
+    if (activeItem !== null) {
+      pushUndo({
+        action: "navigate",
+        itemId: activeItem.id,
+        previousActiveId: activeItem.id,
+      });
+    }
+    changeActiveId(id, reason);
+  }
+
+  function skipActive() {
+    const { onSkip } = props;
+    if (activeItem === null || onSkip === undefined) return;
+    onSkip(activeItem.id);
+    pushUndo({
+      action: "skip",
+      itemId: activeItem.id,
+      previousActiveId: activeItem.id,
+    });
+    if (nextId !== null) changeActiveId(nextId, "skip");
+  }
+
+  function toggleFlag() {
+    const { onFlaggedChange } = props;
+    if (activeItem === null || onFlaggedChange === undefined) return;
+    const wasFlagged = flaggedIds.includes(activeItem.id);
+    pushUndo({
+      action: "flag",
+      itemId: activeItem.id,
+      previousActiveId: activeItem.id,
+      previousFlagged: wasFlagged,
+    });
+    onFlaggedChange(activeItem.id, !wasFlagged);
+  }
+
+  function undoLast() {
+    const stack = [...undoStackRef.current];
+    let record: UndoRecord | undefined;
+    // A record whose item has left the queue is dropped; try the one before.
+    while ((record = stack.pop()) !== undefined) {
+      const target = record.itemId;
+      if (items.some((item) => item.id === target)) break;
+    }
+    undoStackRef.current = stack;
+    setUndoDepth(stack.length);
+    if (record === undefined) return;
+
+    if (record.action === "flag") {
+      props.onFlaggedChange?.(record.itemId, record.previousFlagged ?? false);
+    } else if (record.action === "navigate") {
+      if (record.previousActiveId !== null) {
+        changeActiveId(record.previousActiveId, "undo");
+      }
+    } else if (activeIdRef.current !== record.itemId) {
+      changeActiveId(record.itemId, "undo");
+    }
+    // The consumer decides whether anything persisted is reverted.
+    callbacksRef.current.onUndo?.({
+      itemId: record.itemId,
+      action: record.action,
+    });
+  }
+
   function finishSave(startedId: string, failure: { error: unknown } | null) {
     if (!mountedRef.current) return;
     inFlightRef.current.delete(startedId);
@@ -324,14 +404,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     }
 
     setErrors((current) => withoutKey(current, startedId));
-    const record: UndoRecord = {
+    pushUndo({
       action: "complete",
       itemId: startedId,
       previousActiveId: startedId,
-    };
-    undoStackRef.current = [...undoStackRef.current, record].slice(
-      -MAX_UNDO_RECORDS,
-    );
+    });
     if (position !== -1) setAnnouncement(`Saved item ${position + 1}.`);
 
     // Move only from the item that was saved, and only if it is still active.
@@ -491,15 +568,15 @@ export function ReviewQueue<T extends ReviewQueueItem>(
         {heading}
 
         <div
-          role="toolbar"
-          aria-label={`${label} navigation`}
+          role="group"
+          aria-label="Queue actions"
           className="flex flex-wrap items-center gap-2"
         >
           <button
             type="button"
             disabled={queueDisabled || previousId === null}
             onClick={() => {
-              if (previousId !== null) changeActiveId(previousId, "previous");
+              if (previousId !== null) navigate(previousId, "previous");
             }}
             className={buttonClass}
           >
@@ -509,11 +586,50 @@ export function ReviewQueue<T extends ReviewQueueItem>(
             type="button"
             disabled={queueDisabled || nextId === null}
             onClick={() => {
-              if (nextId !== null) changeActiveId(nextId, "next");
+              if (nextId !== null) navigate(nextId, "next");
             }}
             className={buttonClass}
           >
             Next item
+          </button>
+          {props.onSkip !== undefined && (
+            <button
+              type="button"
+              disabled={queueDisabled || activeItem === null}
+              onClick={skipActive}
+              className={buttonClass}
+            >
+              Skip item
+            </button>
+          )}
+          {flagsWired && (
+            <button
+              type="button"
+              disabled={queueDisabled || activeItem === null}
+              aria-pressed={
+                activeItem !== null && flaggedIds.includes(activeItem.id)
+              }
+              onClick={toggleFlag}
+              className={cn(
+                buttonClass,
+                activeItem !== null &&
+                  flaggedIds.includes(activeItem.id) &&
+                  "border-2 border-primary font-semibold",
+              )}
+            >
+              {activeItem !== null && flaggedIds.includes(activeItem.id) && (
+                <span aria-hidden="true">{"\u2713 "}</span>
+              )}
+              Flag item
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={queueDisabled || undoDepth === 0}
+            onClick={undoLast}
+            className={buttonClass}
+          >
+            Undo
           </button>
         </div>
 
@@ -546,7 +662,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
                       type="button"
                       disabled={queueDisabled}
                       aria-current={isActive ? "true" : undefined}
-                      onClick={() => changeActiveId(item.id, "select")}
+                      onClick={() => navigate(item.id, "select")}
                       className={cn(
                         "min-h-11 w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
                         isActive

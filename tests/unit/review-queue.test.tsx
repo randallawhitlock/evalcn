@@ -634,3 +634,115 @@ describe("ReviewQueue list changes during a save", () => {
     expect(calls).toEqual([["b", "advance"]]);
   });
 });
+
+describe("ReviewQueue skip, flag and undo", () => {
+  it("hides Skip without onSkip and Flag without onFlaggedChange", () => {
+    render(<Harness initialActiveId="a" withSkip={false} withFlags={false} />);
+    expect(screen.queryByRole("button", { name: "Skip item" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Flag item" })).not.toBeInTheDocument();
+  });
+
+  it("groups the actions without claiming the toolbar pattern", () => {
+    render(<Harness initialActiveId="a" />);
+    expect(screen.getByRole("group", { name: "Queue actions" })).toBeInTheDocument();
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+  });
+
+  it("skips the active item and moves to the next one", async () => {
+    const { user, calls, recorder } = renderHarness({ initialActiveId: "a" });
+    await user.click(screen.getByRole("button", { name: "Skip item" }));
+    expect(recorder.skips).toEqual(["a"]);
+    expect(calls).toEqual([["b", "skip"]]);
+  });
+
+  it("skips the last item without moving", async () => {
+    const { user, calls, recorder } = renderHarness({ initialActiveId: "c" });
+    await user.click(screen.getByRole("button", { name: "Skip item" }));
+    expect(recorder.skips).toEqual(["c"]);
+    expect(calls).toEqual([]);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
+
+  it("toggles a flag without touching the status", async () => {
+    const { user, recorder } = renderHarness({
+      initialActiveId: "a",
+      statuses: { a: "completed" },
+    });
+    const flag = screen.getByRole("button", { name: "Flag item" });
+    expect(flag).toHaveAttribute("aria-pressed", "false");
+    await user.click(flag);
+    expect(recorder.flagChanges).toEqual([["a", true]]);
+    expect(screen.getByRole("button", { name: "Flag item" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText(/1 flagged/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 3 completed/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Flag item" }));
+    expect(recorder.flagChanges.at(-1)).toEqual(["a", false]);
+  });
+
+  it("disables Skip, Flag and Undo like Previous and Next", () => {
+    render(<Harness initialActiveId="a" disabled />);
+    for (const name of ["Skip item", "Flag item", "Undo"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+  });
+
+  it("starts with Undo disabled", () => {
+    render(<Harness initialActiveId="a" />);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+  });
+
+  it("undoes navigation, flag, skip and completion in reverse order", async () => {
+    const pending = deferred();
+    const { user, calls, recorder } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await act(async () => pending.resolve());
+    await user.click(screen.getByRole("button", { name: "Flag item" }));
+    await user.click(screen.getByRole("button", { name: "Skip item" }));
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await user.click(undo);
+    await user.click(undo);
+    await user.click(undo);
+    await user.click(undo);
+    expect(recorder.undos).toEqual([
+      { itemId: "c", action: "navigate" },
+      { itemId: "b", action: "skip" },
+      { itemId: "b", action: "flag" },
+      { itemId: "a", action: "complete" },
+    ]);
+    expect(recorder.flagChanges.at(-1)).toEqual(["b", false]);
+    expect(calls.at(-1)).toEqual(["a", "undo"]);
+    expect(undo).toBeDisabled();
+  });
+
+  it("drops undo records whose item has left the queue", async () => {
+    const { user, recorder } = renderHarness({ initialActiveId: "a" });
+    await user.click(screen.getByRole("button", { name: "Flag item" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Flag item" }));
+    act(() => {
+      recorder.setItems([{ id: "a", text: "First" }, { id: "c", text: "Third" }]);
+      recorder.setActiveId("c");
+    });
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    // The flag on removed "b" is dropped; the navigation record is "a"'s move.
+    expect(recorder.undos).toEqual([{ itemId: "a", action: "navigate" }]);
+    expect(recorder.flagChanges.at(-1)).toEqual(["b", true]);
+  });
+
+  it("caps the undo stack at 50 records", async () => {
+    const { user, recorder } = renderHarness({ initialActiveId: "a" });
+    const flag = screen.getByRole("button", { name: "Flag item" });
+    for (let i = 0; i < 55; i += 1) await user.click(flag);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    for (let i = 0; i < 50; i += 1) await user.click(undo);
+    expect(undo).toBeDisabled();
+    expect(recorder.undos).toHaveLength(50);
+  });
+});
