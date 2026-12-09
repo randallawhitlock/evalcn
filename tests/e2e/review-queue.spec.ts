@@ -1,11 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-// axe checks the DOM, so its findings do not depend on the browser engine.
-// In Firefox, axe on the answered and docs pages crashes the content process
-// itself (signal 11 in CI, reproducible locally with axe-core 4.12), which
-// says nothing about the component. Chromium and WebKit run every axe test;
-// Firefox runs every other test.
+// Precaution carried over from tests/e2e/rubric-scorer.spec.ts, where axe
+// crashes Firefox's content process (signal 11) on some pages. It has not been
+// verified for this page: Firefox was not available when this spec was
+// written. Remove the skip if axe passes in Firefox in CI. Chromium and WebKit
+// run every axe test; Firefox runs every other test.
 const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
 
 async function gotoExample(page: Page, params: Record<string, string> = {}) {
@@ -134,7 +134,12 @@ test.describe("Review Queue", () => {
     // Focus on the page body, outside the queue: nothing happens.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("j");
+    // Give a wrongly fired shortcut time to land: a no-op queue round trip.
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    );
     await expect(item1).toBeVisible();
+    await expect(item2).toHaveCount(0);
 
     // Focus inside the queue: the shortcut moves to the next item.
     await page.getByRole("button", { name: /^Skip item/ }).focus();
