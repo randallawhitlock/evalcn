@@ -18,6 +18,7 @@ import {
   PairwiseCompareListExample,
   type ExampleListPair,
 } from "../pairwise-compare-list-example";
+import { EvalMatrixExample } from "../eval-matrix-example";
 import { ReviewQueueExample } from "../review-queue-example";
 import { RubricScorerExample } from "../rubric-scorer-example";
 
@@ -57,6 +58,14 @@ import { RubricScorerExample } from "../rubric-scorer-example";
  *                                       save; an id from fixtures/review-items.ts
  *   dirty=1                             report an item as dirty while its
  *                                       draft differs from what was last saved
+ *
+ * eval-matrix accepts width, theme and:
+ *   select=1                            wire onCellSelect; the selected cell's
+ *                                       ids show in data-testid="selected-cell"
+ *   sort=1                              wire sorting
+ *   recover=1                           expose window.__evalMatrixClearFocusedCell,
+ *                                       which sets the focused cell to null; only
+ *                                       valid together with select=1
  */
 
 const slugs = [
@@ -64,6 +73,7 @@ const slugs = [
   "pairwise-compare-list",
   "rubric-scorer",
   "review-queue",
+  "eval-matrix",
 ] as const;
 
 // Only the slugs above exist; any other path is a 404.
@@ -78,6 +88,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "pairwise-compare-list": "Pairwise Compare list example",
   "rubric-scorer": "Rubric Scorer example",
   "review-queue": "Review Queue example",
+  "eval-matrix": "Eval Matrix example",
 };
 
 export async function generateMetadata({
@@ -158,6 +169,7 @@ export default async function ExamplePage({
 
   if (slug === "rubric-scorer") return <RubricScorerPage query={query} />;
   if (slug === "review-queue") return <ReviewQueuePage query={query} />;
+  if (slug === "eval-matrix") return <EvalMatrixPage query={query} />;
 
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -320,6 +332,37 @@ function ReviewQueuePage({ query }: { query: SearchParams }) {
         shortcuts={parseFlag(single(query, "shortcuts"))}
         failIds={failIds}
         trackDirty={parseFlag(single(query, "dirty"))}
+      />
+    </main>
+  );
+}
+
+function EvalMatrixPage({ query }: { query: SearchParams }) {
+  const themeParam = single(query, "theme") ?? "light";
+  if (themeParam !== "light" && themeParam !== "dark") notFound();
+  const dark = themeParam === "dark";
+
+  const select = parseFlag(single(query, "select"));
+  const recover = parseFlag(single(query, "recover"));
+  if (recover && !select) notFound();
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Eval Matrix example</h1>
+
+      <p className="mb-4 text-xs text-muted-foreground">
+        Synthetic results from matrix. Not benchmark results.
+      </p>
+
+      <EvalMatrixExample
+        width={parseWidth(single(query, "width"))}
+        select={select}
+        sort={parseFlag(single(query, "sort"))}
+        recover={recover}
       />
     </main>
   );

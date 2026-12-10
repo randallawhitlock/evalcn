@@ -63,6 +63,29 @@
         }
       ],
       "categories": ["evaluation", "human-review", "ai"]
+    },
+    {
+      "name": "eval-matrix",
+      "type": "registry:component",
+      "title": "Eval Matrix",
+      "author": "evalcn",
+      "description": "Accessible results matrix on a native table: stable row and column ids, missing values shown as text, thresholds named in text, optional sorting with missing values last, and keyboard-selectable cells.",
+      "dependencies": [],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "registry/evalcn/ui/eval-matrix.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/eval-matrix.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/eval-matrix-state.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/eval-matrix-state.ts"
+        }
+      ],
+      "categories": ["evaluation", "ai"],
+      "meta": { "since": "0.4.0" }
     }
   ]
 }
