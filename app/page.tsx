@@ -47,7 +47,8 @@ const roadmap: ReadonlyArray<{
       {
         name: "Eval Matrix",
         summary: "Scores for every model and test case in one table.",
-        status: "planned",
+        status: "preview",
+        href: "/docs/eval-matrix",
       },
       {
         name: "Model Leaderboard",

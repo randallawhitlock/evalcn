@@ -5,6 +5,13 @@ import type { ComponentType } from "react";
 import { describe, expect, it } from "vitest";
 
 import { componentDocs, componentSlugs } from "../../app/docs/content";
+import { EvalMatrixDemo } from "../../components/demos/eval-matrix-demo";
+import {
+  EvalMatrixEmptyState,
+  EvalMatrixInvalidState,
+  EvalMatrixMissingValuesState,
+  EvalMatrixNarrowState,
+} from "../../components/demos/states/eval-matrix-states";
 import {
   PairwiseBlindState,
   PairwiseEmptyResponseState,
@@ -43,6 +50,10 @@ const stateComponents: Record<string, ComponentType> = {
   ReviewQueueRejectedSaveState,
   ReviewQueueFinishedState,
   ReviewQueueNarrowState,
+  EvalMatrixEmptyState,
+  EvalMatrixInvalidState,
+  EvalMatrixMissingValuesState,
+  EvalMatrixNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -55,6 +66,8 @@ describe("docs state demos", () => {
     ["ReviewQueueEmptyState", /No items to review\./],
     ["ReviewQueueInvalidState", /Two items share the id "item-1"\./],
     ["ReviewQueueFinishedState", /All items reviewed\./],
+    ["EvalMatrixEmptyState", /No results to show yet\./],
+    ["EvalMatrixInvalidState", /Two rows share the id "model-a"\./],
   ])("%s renders its state", (name, text) => {
     const State = stateComponents[name];
     render(<State />);
@@ -130,10 +143,45 @@ describe("docs state demos", () => {
     expect(screen.queryByRole("region", { name: /^Item 1 of/ })).toBeNull();
   });
 
+  it("shows the invalid Eval Matrix as an alert, with no table", () => {
+    render(<EvalMatrixInvalidState />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      'Two rows share the id "model-a".'
+    );
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("shows missing Eval Matrix values as text, with the column summary", () => {
+    render(<EvalMatrixMissingValuesState />);
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByText("No result").length).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.getByText("Latency: from 520 ms to 910 ms, 1 with no result")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Refusal rate: from 3.0% to 8.0%, 1 with no result")
+    ).toBeInTheDocument();
+  });
+
+  it("renders the Eval Matrix demo as a table and says its scores are invented", async () => {
+    const user = userEvent.setup();
+    render(<EvalMatrixDemo />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByText(/not benchmark results/)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Model B, Latency: 520 ms" })
+    );
+    expect(screen.getByTestId("matrix-selection")).toHaveTextContent(
+      "Model B, Latency: 520 ms"
+    );
+  });
+
   it.each([
     ["PairwiseNarrowState"],
     ["RubricNarrowState"],
     ["ReviewQueueNarrowState"],
+    ["EvalMatrixNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -163,6 +211,12 @@ describe("component docs content", () => {
       expect(doc.appResponsibilities.length).toBeGreaterThanOrEqual(3);
     }
   );
+
+  it("lists four states for Eval Matrix, with unique ids", () => {
+    const states = componentDocs["eval-matrix"].states ?? [];
+    expect(states).toHaveLength(4);
+    expect(new Set(states.map((state) => state.id)).size).toBe(4);
+  });
 
   it("lists states for Pairwise Compare, Rubric Scorer and Review Queue, with unique ids", () => {
     for (const slug of [

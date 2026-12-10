@@ -22,6 +22,13 @@ import {
   ReviewQueueNarrowState,
   ReviewQueueRejectedSaveState,
 } from "@/components/demos/states/review-queue-states";
+import { EvalMatrixDemo } from "@/components/demos/eval-matrix-demo";
+import {
+  EvalMatrixEmptyState,
+  EvalMatrixInvalidState,
+  EvalMatrixMissingValuesState,
+  EvalMatrixNarrowState,
+} from "@/components/demos/states/eval-matrix-states";
 import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
 
@@ -503,6 +510,114 @@ type ReviewQueueConfigError =
   | { type: "unknown-active-id"; activeId: string }
   | { type: "invalid-shortcut"; action: ReviewShortcutAction }
   | { type: "duplicate-shortcut"; key: string; actions: readonly ReviewShortcutAction[] };`;
+
+const evalMatrixUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  EvalMatrix,
+  type EvalMatrixCell,
+  type EvalMatrixCellRef,
+  type EvalMatrixColumn,
+  type EvalMatrixRow,
+  type EvalMatrixSort,
+} from "@/components/evalcn/eval-matrix";
+
+const rows: readonly EvalMatrixRow[] = [
+  { id: "run-1", label: "Run 1" },
+  { id: "run-2", label: "Run 2" },
+];
+
+const columns: readonly EvalMatrixColumn[] = [
+  {
+    id: "accuracy",
+    label: "Accuracy",
+    direction: "higher-is-better",
+    format: (value) => value.toFixed(2),
+    // A value equal to the threshold meets it.
+    threshold: { value: 0.8, label: "Below target" },
+  },
+  {
+    id: "latency",
+    label: "Latency",
+    direction: "lower-is-better",
+    format: (value) => \`\${value} ms\`,
+  },
+];
+
+// A missing result is null, never 0. A pair you leave out reads the same way.
+const cells: readonly EvalMatrixCell[] = [
+  { rowId: "run-1", columnId: "accuracy", value: 0.91 },
+  { rowId: "run-1", columnId: "latency", value: null },
+  { rowId: "run-2", columnId: "accuracy", value: 0.74 },
+  { rowId: "run-2", columnId: "latency", value: 480 },
+];
+
+export function RunResults() {
+  const [sort, setSort] = useState<EvalMatrixSort | null>(null);
+  const [selected, setSelected] = useState<EvalMatrixCellRef | null>(null);
+
+  return (
+    <EvalMatrix
+      label="Run results"
+      rows={rows}
+      columns={columns}
+      cells={cells}
+      sort={sort}
+      onSortChange={setSort}
+      selectedCell={selected}
+      onCellSelect={(rowId, columnId) => setSelected({ rowId, columnId })}
+    />
+  );
+}
+`;
+
+const evalMatrixTypes = `type MetricDirection = "higher-is-better" | "lower-is-better";
+
+interface EvalMatrixRow {
+  id: string; // stable, unique, non-empty
+  label: string;
+  description?: string;
+}
+
+interface EvalMatrixColumn {
+  id: string; // stable, unique, non-empty
+  label: string;
+  direction: MetricDirection;
+  format: (value: number) => string;
+  threshold?: { value: number; label: string };
+}
+
+// A missing value is null, never 0.
+interface EvalMatrixCell {
+  rowId: string;
+  columnId: string;
+  value: number | null;
+}
+
+interface EvalMatrixSort {
+  columnId: string;
+  order: "ascending" | "descending";
+}
+
+interface EvalMatrixCellRef {
+  rowId: string;
+  columnId: string;
+}
+
+// Returned, as a readonly array, by validateEvalMatrix({ rows, columns, cells, sort }).
+type EvalMatrixConfigError =
+  | { type: "invalid-row-id"; index: number }
+  | { type: "duplicate-row-id"; rowId: string }
+  | { type: "invalid-column-id"; index: number }
+  | { type: "duplicate-column-id"; columnId: string }
+  | { type: "unknown-row"; rowId: string; columnId: string }
+  | { type: "unknown-column"; rowId: string; columnId: string }
+  | { type: "duplicate-cell"; rowId: string; columnId: string }
+  | { type: "non-finite-value"; rowId: string; columnId: string }
+  | { type: "invalid-threshold"; columnId: string }
+  | { type: "unknown-sort-column"; columnId: string };`;
 
 export const componentDocs = {
   "pairwise-compare": {
@@ -1606,6 +1721,282 @@ export const componentDocs = {
       </>,
       "Invalid configuration is rejected, not repaired: duplicate or empty item ids, an active id that is not an item, and conflicting shortcut keys each show an alert that says why.",
       "Items render as whatever your renderItem returns. Treat model-generated text as untrusted and render it as plain text.",
+    ],
+  },
+  "eval-matrix": {
+    title: "Eval Matrix",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Scores for every model and test case in one native table. Missing results read \"No result\", thresholds are written out, columns can be sorted and cells can be selected from the keyboard. It shows the numbers you give it and computes nothing.",
+    example: <EvalMatrixDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/eval-matrix.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/eval-matrix.tsx</code> and{" "}
+          <code>components/evalcn/eval-matrix-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: evalMatrixUsage,
+      notes: [
+        <>
+          Your application owns the rows, the columns, the cells, the sort and
+          the selected cell. The matrix never stores them; it reports a sort
+          through <code>onSortChange</code> and a chosen cell through{" "}
+          <code>onCellSelect</code>, and you update your state.
+        </>,
+        <>
+          Rows and columns carry stable ids, and a cell points at one of each
+          by id. A value is a number or <code>null</code>. A pair you leave out
+          counts as <code>null</code> too, and both read &quot;No
+          result&quot;. Zero is a real score and is never used for a missing
+          one.
+        </>,
+        <>
+          Each column declares its <code>direction</code> and its{" "}
+          <code>format</code>. A column can add a <code>threshold</code> with a
+          value and a label. A cell that misses it shows the label as text
+          next to a tinted background, and a value equal to the threshold
+          meets it. The direction decides what &quot;miss&quot; means: below
+          the value when higher is better, above it when lower is better.
+        </>,
+        <>
+          A documented deviation from the shared API conventions: there is no{" "}
+          <code>mode</code>, <code>value</code> or <code>onSubmit</code>, and
+          no <code>getEvalMatrixCompletion</code> or{" "}
+          <code>getEvalMatrixDecision</code>. The matrix shows results and
+          collects no judgment, so there is no form, no embedded mode and no
+          payload.
+        </>,
+        <>
+          <code>sort</code> and <code>onSortChange</code> come as a pair, and
+          so do the selection props. Passing one without the other fails to
+          compile. Without <code>onSortChange</code> the headers are plain
+          text; without <code>onCellSelect</code> the cells are too. Empty
+          cells can be selected only if you set <code>selectEmpty</code>.
+        </>,
+        <>
+          Sorting reorders the rows for viewing and nothing else. Your data
+          stays as you passed it. A first click sorts best first, a second
+          reverses it and a third clears the sort. Rows with no result in the
+          sorted column go last in both orders.
+        </>,
+        <>
+          <code>validateEvalMatrix({"{"} rows, columns, cells, sort {"}"})</code>{" "}
+          returns the configuration errors the matrix would show in its alert,
+          as typed objects, and an empty array when the configuration is
+          valid. <code>describeEvalMatrixError</code> turns one into a
+          sentence. Both live in <code>eval-matrix-state.ts</code>, which has
+          no React and no <code>&quot;use client&quot;</code>. In a Server
+          Component, import them from <code>eval-matrix-state</code>, not from{" "}
+          <code>eval-matrix</code>.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: true,
+        description:
+          "The table's caption. It also names the scrolling region when the cells are not selectable.",
+      },
+      {
+        name: "rows",
+        type: "readonly EvalMatrixRow[]",
+        required: true,
+        description: (
+          <>
+            The rows, each with a stable, unique, non-empty <code>id</code>, a{" "}
+            <code>label</code> and an optional <code>description</code>.
+            Duplicate or empty ids are rejected with an alert that says why.
+          </>
+        ),
+      },
+      {
+        name: "columns",
+        type: "readonly EvalMatrixColumn[]",
+        required: true,
+        description: (
+          <>
+            The columns, each with a stable, unique, non-empty{" "}
+            <code>id</code>, a <code>label</code>, a <code>direction</code>, a{" "}
+            <code>format</code> function and an optional{" "}
+            <code>threshold</code>.
+          </>
+        ),
+      },
+      {
+        name: "cells",
+        type: "readonly EvalMatrixCell[]",
+        required: true,
+        description:
+          "One entry per row and column pair, with a finite number or null. A pair left out reads No result. A cell that points at an unknown row or column, a second cell for the same pair or a value that isn't finite is rejected.",
+      },
+      {
+        name: "rowHeader",
+        type: "string",
+        required: false,
+        defaultValue: '"Model"',
+        description: "The header of the first column, which holds the row labels.",
+      },
+      {
+        name: "sort",
+        type: "EvalMatrixSort | null",
+        required: false,
+        description: (
+          <>
+            The current sort, or <code>null</code> for the order you passed.
+            Requires <code>onSortChange</code>.
+          </>
+        ),
+      },
+      {
+        name: "onSortChange",
+        type: "(sort: EvalMatrixSort | null) => void",
+        required: false,
+        description:
+          "Called when a column header is pressed. Turns the headers into buttons. Requires sort.",
+      },
+      {
+        name: "onCellSelect",
+        type: "(rowId: string, columnId: string) => void",
+        required: false,
+        description:
+          "Called when a cell is chosen, by click, Enter or Space. Turns the cells into buttons.",
+      },
+      {
+        name: "selectedCell",
+        type: "EvalMatrixCellRef | null",
+        required: false,
+        description: (
+          <>
+            The chosen cell. It is marked with <code>aria-current</code> and a
+            heavier border. Requires <code>onCellSelect</code>.
+          </>
+        ),
+      },
+      {
+        name: "selectEmpty",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Let cells with no result be selected too. Requires onCellSelect.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: evalMatrixTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves between the sort buttons in the headers and the table. The cells are one tab stop: the selected cell, or the last one you were on, or the first.",
+        },
+        {
+          keys: [["ArrowRight"], ["ArrowLeft"], ["ArrowDown"], ["ArrowUp"]],
+          action:
+            "Moves to the next selectable cell in that direction. Cells that can't be selected, such as ones with no result, are skipped.",
+        },
+        {
+          keys: [["Home"], ["End"]],
+          action: "Moves to the first or last selectable cell in the row.",
+        },
+        {
+          keys: [
+            ["Ctrl", "Home"],
+            ["Ctrl", "End"],
+          ],
+          action: "Moves to the first or last selectable cell in the table.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action: "Chooses the focused cell and calls onCellSelect.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On a column header button, sorts by that column: best first, then the other way, then none.",
+        },
+      ],
+      note: "Only cells you can select take part in arrow navigation. The sort buttons are ordinary buttons and follow the Tab order.",
+    },
+    states: [
+      {
+        id: "empty",
+        title: "Empty matrix",
+        description:
+          "There are no rows. The matrix says \"No results to show yet.\" in words and draws no table.",
+        example: <EvalMatrixEmptyState />,
+      },
+      {
+        id: "invalid-configuration",
+        title: "Invalid configuration",
+        description:
+          "Two rows share one id. The matrix shows an alert that says why and draws no table, so it never reads as a valid result.",
+        example: <EvalMatrixInvalidState />,
+      },
+      {
+        id: "missing-values",
+        title: "Missing values",
+        description:
+          "Model D has a null latency, and Model C has no refusal rate at all. Both read \"No result\", and the summary under the table counts them instead of treating them as zero.",
+        example: <EvalMatrixMissingValuesState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box, and the table scrolls sideways inside it with the model names pinned on the left.",
+        example: <EvalMatrixNarrowState />,
+      },
+    ],
+    accessibility: [
+      <>
+        The matrix is a native <code>&lt;table&gt;</code> with a caption, column
+        headers and row headers. Screen readers announce the row and column
+        for every cell.
+      </>,
+      "A missing result is the words \"No result\". A missed threshold is its label, such as \"Below target\", written in the cell as well as tinted. Neither depends on color.",
+      "A selectable cell is a button whose name reads the row, the column and the value, with the threshold label when it was missed. The chosen cell is marked with aria-current and a heavier border.",
+      "Sorted headers set aria-sort, and the arrow beside the label is decoration. The sort buttons and the cells have visible focus rings and at least 44px of height.",
+      "A summary under the table gives each column's lowest and highest value and how many rows have no result.",
+      "If the cell you were on becomes unselectable, such as when its value turns null, focus moves to the nearest tab stop instead of falling back to the page.",
+      "The layout follows the width of the component's container, not the viewport. A wide table scrolls inside its own region, and the row labels stay in view.",
+      "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Say where the scores come from and what they mean. The matrix shows numbers and knows nothing about the runs behind them.",
+      "Don't present synthetic or partial runs as benchmark results. Label the source on the page, and say when a run did not finish.",
+      "Give each matrix its own label when several share a page, so each caption and region has a distinct name.",
+      "Compute the scores, the aggregates and any significance claim yourself. The matrix only formats and shows what you pass.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "No virtualization. Every cell renders, so a very large matrix is slow. Page or window it yourself.",
+      "It doesn't compute scores, aggregate runs or test for significance. The numbers are yours, and so is what they mean.",
+      "Sorting reorders the rows for viewing only. Your rows and cells are not changed.",
+      "Cells hold plain text from your format function. Treat model-generated text as untrusted, and don't build markup from it.",
+      "One sort column at a time, and rows can't be filtered, grouped or resized.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty ids, a cell that points nowhere, a repeated cell, a value that isn't a finite number, a bad threshold and an unknown sort column each show an alert that says why.",
     ],
   },
 } satisfies Record<string, ComponentDoc>;
