@@ -15,6 +15,13 @@ import {
   RubricReadOnlyResultState,
   RubricRejectedSubmitState,
 } from "@/components/demos/states/rubric-scorer-states";
+import {
+  ReviewQueueEmptyState,
+  ReviewQueueFinishedState,
+  ReviewQueueInvalidState,
+  ReviewQueueNarrowState,
+  ReviewQueueRejectedSaveState,
+} from "@/components/demos/states/review-queue-states";
 import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
 
@@ -1517,6 +1524,43 @@ export const componentDocs = {
       ],
       note: "Shortcuts are off by default and can be remapped or switched off per action. Input method (IME) composition and browser shortcuts are never intercepted.",
     },
+    states: [
+      {
+        id: "empty",
+        title: "Empty queue",
+        description:
+          "There are no items. The queue says so in words and has nothing to save.",
+        example: <ReviewQueueEmptyState />,
+      },
+      {
+        id: "invalid-configuration",
+        title: "Invalid configuration",
+        description:
+          "Two items share one id. The queue shows an alert that says why and doesn't show the item, so it never reads as a working queue.",
+        example: <ReviewQueueInvalidState />,
+      },
+      {
+        id: "rejected-save",
+        title: "Rejected save",
+        description:
+          "Your onComplete rejects. The queue shows an alert, keeps the answers and stays on the same item, so the reviewer can try again.",
+        example: <ReviewQueueRejectedSaveState />,
+      },
+      {
+        id: "finished",
+        title: "Finished queue",
+        description:
+          "Every item is completed. The queue says \"All items reviewed.\" in words.",
+        example: <ReviewQueueFinishedState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <ReviewQueueNarrowState />,
+      },
+    ],
     accessibility: [
       <>
         The queue is one native <code>&lt;form&gt;</code> with a label. Position,

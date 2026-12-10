@@ -13,6 +13,13 @@ import {
   PairwiseRejectedSubmitState,
 } from "../../components/demos/states/pairwise-compare-states";
 import {
+  ReviewQueueEmptyState,
+  ReviewQueueFinishedState,
+  ReviewQueueInvalidState,
+  ReviewQueueNarrowState,
+  ReviewQueueRejectedSaveState,
+} from "../../components/demos/states/review-queue-states";
+import {
   RubricInvalidRubricState,
   RubricNarrowState,
   RubricProvisionalResultState,
@@ -31,6 +38,11 @@ const stateComponents: Record<string, ComponentType> = {
   RubricProvisionalResultState,
   RubricReadOnlyResultState,
   RubricNarrowState,
+  ReviewQueueEmptyState,
+  ReviewQueueInvalidState,
+  ReviewQueueRejectedSaveState,
+  ReviewQueueFinishedState,
+  ReviewQueueNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -40,6 +52,9 @@ describe("docs state demos", () => {
     ["RubricInvalidRubricState", /This rubric cannot be used\./],
     ["RubricProvisionalResultState", /provisional/],
     ["RubricReadOnlyResultState", /Aggregate \d+(\.\d+)?%/],
+    ["ReviewQueueEmptyState", /No items to review\./],
+    ["ReviewQueueInvalidState", /Two items share the id "item-1"\./],
+    ["ReviewQueueFinishedState", /All items reviewed\./],
   ])("%s renders its state", (name, text) => {
     const State = stateComponents[name];
     render(<State />);
@@ -93,9 +108,32 @@ describe("docs state demos", () => {
     );
   });
 
+  it("keeps the active item and the answer after a rejected Review Queue save", async () => {
+    const user = userEvent.setup();
+    render(<ReviewQueueRejectedSaveState />);
+
+    expect(screen.getByRole("radio", { name: "Prefer A" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Item 1 was not saved. Your answers are kept, so you can try again."
+    );
+    expect(screen.getByRole("region", { name: /^Item 1 of \d+$/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Prefer A" })).toBeChecked();
+  });
+
+  it("does not report the empty or invalid queue as finished", () => {
+    const { unmount } = render(<ReviewQueueEmptyState />);
+    expect(screen.queryByText("All items reviewed.")).toBeNull();
+    unmount();
+    render(<ReviewQueueInvalidState />);
+    expect(screen.queryByRole("region", { name: /^Item 1 of/ })).toBeNull();
+  });
+
   it.each([
     ["PairwiseNarrowState"],
     ["RubricNarrowState"],
+    ["ReviewQueueNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -126,8 +164,12 @@ describe("component docs content", () => {
     }
   );
 
-  it("lists states for Pairwise Compare and Rubric Scorer, with unique ids", () => {
-    for (const slug of ["pairwise-compare", "rubric-scorer"] as const) {
+  it("lists states for Pairwise Compare, Rubric Scorer and Review Queue, with unique ids", () => {
+    for (const slug of [
+      "pairwise-compare",
+      "rubric-scorer",
+      "review-queue",
+    ] as const) {
       const states: readonly { id: string }[] =
         componentDocs[slug].states ?? [];
       expect(states).toHaveLength(5);
