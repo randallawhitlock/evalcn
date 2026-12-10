@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  SPAN_MARKERS,
+  createSpan,
+  describeSpanConfigIssue,
+  describeSpanIssue,
+  findOverlap,
+  getSpanAnnotatorCompletion,
+  getSpanAnnotatorDecision,
+  sentenceRangeAt,
+  snapToGraphemes,
+  sortSpans,
+  sourceToTextareaOffset,
+  textareaToSourceOffset,
+  validateSpanConfig,
+  validateSpans,
+  type Span,
+  type SpanSource,
+  type SpanTag,
+} from "@/registry/evalcn/ui/span-annotator-state";
+
+const source: SpanSource = { id: "r1", text: "The cat sat on the mat.", revision: "v1" };
+const tags: readonly SpanTag[] = [
+  { id: "err", label: "Error", code: "E", marker: "solid" },
+  { id: "note", label: "Note", code: "N", marker: "dotted" },
+];
+const span = (start: number, end: number, over: Partial<Span> = {}): Span => ({
+  id: `${start}-${end}`,
+  start,
+  end,
+  quote: source.text.slice(start, end),
+  revision: "v1",
+  tagId: "err",
+  ...over,
+});
+
+describe("span annotator state", () => {
+  it("lists the markers in order", () => {
+    expect(SPAN_MARKERS).toEqual(["solid", "double", "dotted", "dashed", "wavy"]);
+  });
+
+  it("accepts a valid config and valid spans", () => {
+    expect(validateSpanConfig(source, tags)).toEqual([]);
+    expect(validateSpans(source, tags, [span(0, 3), span(4, 7)])).toEqual([]);
+  });
+
+  it("reports config issues in order with exact copy", () => {
+    const issues = validateSpanConfig({ id: "", text: "x", revision: "" }, [
+      { id: "a", label: "A", code: "X", marker: "solid" },
+      { id: "a", label: "  ", code: "X", marker: "solid" },
+      // @ts-expect-error deliberately invalid marker
+      { id: "c", label: "C", code: "Y", marker: "squiggle" },
+      { id: "", label: "D", code: "Z", marker: "solid" },
+    ]);
+    expect(issues).toEqual([
+      { code: "empty-source-id" },
+      { code: "empty-revision" },
+      { code: "duplicate-tag-id", tagId: "a" },
+      { code: "empty-tag-label", tagId: "a" },
+      { code: "duplicate-tag-code", tagCode: "X" },
+      { code: "unknown-marker", tagId: "c" },
+      { code: "empty-tag-id", index: 3 },
+    ]);
+    expect(issues.map(describeSpanConfigIssue)).toEqual([
+      "The source text needs an id.",
+      "The source text needs a revision.",
+      'Two tags share the id "a".',
+      'Tag "a" needs a label.',
+      'Two tags share the code "X".',
+      'Tag "c" needs a marker: solid, double, dotted, dashed or wavy.',
+      "Tag 4 needs an id.",
+    ]);
+    expect(validateSpanConfig(source, [])).toEqual([{ code: "no-tags" }]);
+    expect(describeSpanConfigIssue({ code: "no-tags" })).toBe("Add at least one tag to annotate with.");
+    expect(
+      validateSpanConfig(source, [{ id: "a", label: "A", code: " ", marker: "solid" }]),
+    ).toEqual([{ code: "empty-tag-code", tagId: "a" }]);
+    expect(describeSpanConfigIssue({ code: "empty-tag-code", tagId: "a" })).toBe(
+      'Tag "a" needs a short code.',
+    );
+    // codes compare trimmed and case-sensitive
+    expect(
+      validateSpanConfig(source, [
+        { id: "a", label: "A", code: "X", marker: "solid" },
+        { id: "b", label: "B", code: " X ", marker: "solid" },
+        { id: "c", label: "C", code: "x", marker: "solid" },
+      ]),
+    ).toEqual([{ code: "duplicate-tag-code", tagCode: "X" }]);
+  });
+
+  it("reports the first failing check per span, in input order", () => {
+    const spans: Span[] = [
+      span(0, 3, { id: "" }),
+      span(0, 3, { id: "frac", start: 1.5 }),
+      span(0, 3, { id: "range", end: source.text.length + 1 }),
+      span(0, 3, { id: "neg", start: -1 }),
+      span(2, 2, { id: "empty", quote: "" }),
+      span(0, 3, { id: "stale", revision: "v0", quote: "zzz" }),
+      span(0, 3, { id: "quote", quote: "Tha" }),
+      span(0, 3, { id: "tag", tagId: "nope" }),
+    ];
+    const issues = validateSpans(source, tags, spans);
+    expect(issues).toEqual([
+      { code: "empty-span-id", index: 0 },
+      { code: "non-integer-offset", spanId: "frac" },
+      { code: "out-of-range", spanId: "range" },
+      { code: "out-of-range", spanId: "neg" },
+      { code: "empty-span", spanId: "empty" },
+      { code: "stale-revision", spanId: "stale", spanRevision: "v0", revision: "v1" },
+      { code: "quote-mismatch", spanId: "quote" },
+      { code: "unknown-tag", spanId: "tag", tagId: "nope" },
+    ]);
+    expect(issues.map(describeSpanIssue)).toEqual([
+      "Span 1 needs an id.",
+      'Span "frac" has offsets that aren\'t whole numbers.',
+      'Span "range" runs past the edge of the text.',
+      'Span "neg" runs past the edge of the text.',
+      'Span "empty" is empty.',
+      'Span "stale" was made on revision "v0", but the text is now revision "v1".',
+      'Span "quote" doesn\'t match the text at its offsets.',
+      'Span "tag" uses the tag "nope", which isn\'t in the tag list.',
+    ]);
+  });
+
+  it("reports a duplicate span id once, at the second occurrence", () => {
+    const issues = validateSpans(source, tags, [span(0, 3, { id: "d" }), span(4, 7, { id: "d" })]);
+    expect(issues).toEqual([{ code: "duplicate-span-id", spanId: "d" }]);
+    expect(describeSpanIssue(issues[0]!)).toBe('Two spans share the id "d".');
+  });
+
+  it("reports overlaps but not touching spans", () => {
+    const issues = validateSpans(source, tags, [span(0, 5), span(3, 8)]);
+    expect(issues).toEqual([{ code: "overlap", spanId: "3-8", otherSpanId: "0-5" }]);
+    expect(describeSpanIssue(issues[0]!)).toBe(
+      'Span "3-8" overlaps span "0-5". Overlapping spans aren\'t supported yet.',
+    );
+    expect(validateSpans(source, tags, [span(0, 5), span(5, 8)])).toEqual([]);
+  });
+
+  it("snaps to grapheme boundaries", () => {
+    const family = "👨‍👩‍👧";
+    const emoji = `a${family}b`;
+    expect(snapToGraphemes(emoji, { start: 3, end: 4 })).toEqual({ start: 1, end: 1 + family.length });
+    expect(snapToGraphemes("éx", { start: 1, end: 3 })).toEqual({ start: 0, end: 3 });
+    expect(snapToGraphemes("🇫🇷", { start: 1, end: 3 })).toEqual({ start: 0, end: 4 });
+    const lone = snapToGraphemes("😀😀", { start: 1, end: 3 });
+    expect(lone).toEqual({ start: 0, end: 4 });
+    expect(snapToGraphemes("hello", { start: -3, end: 99 })).toEqual({ start: 0, end: 5 });
+    expect(snapToGraphemes("hello", { start: 4, end: 2 })).toEqual({ start: 2, end: 4 });
+    expect(snapToGraphemes("hello", { start: 1, end: 3 })).toEqual({ start: 1, end: 3 });
+  });
+
+  it("only avoids splitting a surrogate pair when Intl.Segmenter is missing", () => {
+    const original = Object.getOwnPropertyDescriptor(Intl, "Segmenter");
+    Object.defineProperty(Intl, "Segmenter", { value: undefined, configurable: true, writable: true });
+    try {
+      expect(snapToGraphemes("a😀b", { start: 2, end: 3 })).toEqual({ start: 1, end: 3 });
+      expect(snapToGraphemes("a😀b", { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
+      expect(snapToGraphemes("abc", { start: 1, end: 2 })).toEqual({ start: 1, end: 2 });
+    } finally {
+      if (original) Object.defineProperty(Intl, "Segmenter", original);
+    }
+    expect(typeof Intl.Segmenter).toBe("function");
+  });
+
+  it("finds the sentence around an offset", () => {
+    const text = "One. Two two. Three";
+    expect(sentenceRangeAt(text, 7)).toEqual({ start: 5, end: 14 });
+    expect(text.slice(5, 14)).toBe("Two two. ");
+    expect(sentenceRangeAt(text, text.length)).toEqual({ start: 14, end: 19 });
+    expect(sentenceRangeAt("", 0)).toBeNull();
+  });
+
+  it("finds the first overlapping span", () => {
+    const spans = [span(0, 3), span(4, 7)];
+    expect(findOverlap(spans, { start: 2, end: 5 })).toBe(spans[0]);
+    expect(findOverlap(spans, { start: 3, end: 4 })).toBeNull();
+    expect(findOverlap(spans, { start: 6, end: 9 })).toBe(spans[1]);
+  });
+
+  it("creates a positional span with the exact quote", () => {
+    expect(createSpan(source, { start: 4, end: 9 }, "err")).toEqual({
+      id: "4-9",
+      start: 4,
+      end: 9,
+      quote: source.text.slice(4, 9),
+      revision: "v1",
+      tagId: "err",
+    });
+  });
+
+  it("sorts without mutating", () => {
+    const input: readonly Span[] = [span(4, 7), span(0, 5), span(0, 3), span(0, 3, { id: "0-3a" })];
+    const copy = [...input];
+    const sorted = sortSpans(input);
+    expect(sorted.map((s) => s.id)).toEqual(["0-3", "0-3a", "0-5", "4-7"]);
+    expect(input).toEqual(copy);
+    expect(sorted).not.toBe(input);
+  });
+
+  it("maps textarea offsets back to source offsets across CRLF and lone CR", () => {
+    const text = "a\r\nb\rc";
+    expect([0, 1, 2, 3, 4, 5].map((o) => textareaToSourceOffset(text, o))).toEqual([0, 1, 3, 4, 5, 6]);
+    for (const o of [0, 1, 2, 3, 4, 5]) {
+      expect(sourceToTextareaOffset(text, textareaToSourceOffset(text, o))).toBe(o);
+    }
+    expect(sourceToTextareaOffset(text, 2)).toBe(2);
+    expect(textareaToSourceOffset(text, -4)).toBe(0);
+    expect(textareaToSourceOffset(text, 99)).toBe(6);
+    expect(sourceToTextareaOffset(text, 99)).toBe(5);
+    expect(sourceToTextareaOffset(text, -1)).toBe(0);
+  });
+
+  it("orders completion: config, then spans, then required, then complete", () => {
+    expect(getSpanAnnotatorCompletion(source, [], [span(0, 99)], { required: true })).toEqual({
+      status: "invalid-config",
+      issues: [{ code: "no-tags" }],
+    });
+    expect(getSpanAnnotatorCompletion(source, tags, [span(0, 99)], { required: true })).toEqual({
+      status: "invalid-spans",
+      issues: [{ code: "out-of-range", spanId: "0-99" }],
+    });
+    expect(getSpanAnnotatorCompletion(source, tags, [], { required: true })).toEqual({ status: "incomplete" });
+    expect(getSpanAnnotatorCompletion(source, tags, [])).toEqual({ status: "complete" });
+    expect(getSpanAnnotatorCompletion(source, tags, [span(0, 3)], { required: true })).toEqual({
+      status: "complete",
+    });
+  });
+
+  it("returns a sorted decision only when complete", () => {
+    expect(getSpanAnnotatorDecision(source, [], [], {})).toBeNull();
+    expect(getSpanAnnotatorDecision(source, tags, [span(0, 99)])).toBeNull();
+    expect(getSpanAnnotatorDecision(source, tags, [], { required: true })).toBeNull();
+    expect(getSpanAnnotatorDecision(source, tags, [span(4, 7), span(0, 3)])).toEqual({
+      sourceId: "r1",
+      revision: "v1",
+      spans: [span(0, 3), span(4, 7)],
+    });
+  });
+});
