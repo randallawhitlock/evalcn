@@ -182,6 +182,29 @@ describe("ModelLeaderboard", () => {
     expect(onSortChange).toHaveBeenLastCalledWith(null);
   });
 
+  it("scrolls a sort button into view when it takes focus", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const user = userEvent.setup();
+      render(
+        <ModelLeaderboard label="L" entries={entries} metrics={metrics} sort={null} onSortChange={() => {}} />,
+      );
+      const buttons = screen.getAllByRole("button");
+      for (const button of buttons) {
+        scrollIntoView.mockClear();
+        await user.click(button);
+        expect(button).toHaveFocus();
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(button);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+      }
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("has no sort buttons or aria-sort without sorting wired", () => {
     render(<ModelLeaderboard {...base} />);
     expect(screen.queryAllByRole("button")).toHaveLength(0);

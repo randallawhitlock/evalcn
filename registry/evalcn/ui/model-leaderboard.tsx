@@ -75,6 +75,11 @@ const sortButtonClass = cn(
 // Shapes use percentage coordinates and no viewBox, so the point stays round at any width.
 const plotPadding = 6;
 
+// Focus alone doesn't scroll a partly clipped header button into the scroll region.
+function scrollIntoRegion(event: React.FocusEvent<HTMLElement>): void {
+  event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
 function plotPosition(value: number, domain: { min: number; max: number }): string {
   if (domain.min === domain.max) return "50%";
   const share = (value - domain.min) / (domain.max - domain.min);
@@ -204,7 +209,12 @@ export function ModelLeaderboard({
                 className={headerClass}
               >
                 {sortWired ? (
-                  <button type="button" onClick={() => onSortChange(null)} className={sortButtonClass}>
+                  <button
+                    type="button"
+                    onClick={() => onSortChange(null)}
+                    onFocus={scrollIntoRegion}
+                    className={sortButtonClass}
+                  >
                     Rank
                   </button>
                 ) : (
@@ -232,6 +242,7 @@ export function ModelLeaderboard({
                       <button
                         type="button"
                         onClick={() => onSortChange(nextSort(metric))}
+                        onFocus={scrollIntoRegion}
                         className={sortButtonClass}
                       >
                         {metric.label}

@@ -86,6 +86,29 @@
       ],
       "categories": ["evaluation", "ai"],
       "meta": { "since": "0.4.0" }
+    },
+    {
+      "name": "model-leaderboard",
+      "type": "registry:component",
+      "title": "Model Leaderboard",
+      "author": "evalcn",
+      "description": "Accessible model leaderboard on a native table: ranks, scores and intervals supplied by you, ties and rank changes in text, missing values shown as text, per-row sample counts, optional sorting with missing values last, and an optional interval plot.",
+      "dependencies": [],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "registry/evalcn/ui/model-leaderboard.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/model-leaderboard.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/model-leaderboard-state.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/model-leaderboard-state.ts"
+        }
+      ],
+      "categories": ["evaluation", "ai"],
+      "meta": { "since": "0.4.0" }
     }
   ]
 }

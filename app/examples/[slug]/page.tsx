@@ -19,6 +19,7 @@ import {
   type ExampleListPair,
 } from "../pairwise-compare-list-example";
 import { EvalMatrixExample } from "../eval-matrix-example";
+import { ModelLeaderboardExample } from "../model-leaderboard-example";
 import { ReviewQueueExample } from "../review-queue-example";
 import { RubricScorerExample } from "../rubric-scorer-example";
 
@@ -66,6 +67,10 @@ import { RubricScorerExample } from "../rubric-scorer-example";
  *   recover=1                           expose window.__evalMatrixClearFocusedCell,
  *                                       which sets the focused cell to null; only
  *                                       valid together with select=1
+ *
+ * model-leaderboard accepts width, theme and:
+ *   sort=1                              wire sorting
+ *   plot=1                              show the win-rate interval plot
  */
 
 const slugs = [
@@ -74,6 +79,7 @@ const slugs = [
   "rubric-scorer",
   "review-queue",
   "eval-matrix",
+  "model-leaderboard",
 ] as const;
 
 // Only the slugs above exist; any other path is a 404.
@@ -89,6 +95,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "rubric-scorer": "Rubric Scorer example",
   "review-queue": "Review Queue example",
   "eval-matrix": "Eval Matrix example",
+  "model-leaderboard": "Model Leaderboard example",
 };
 
 export async function generateMetadata({
@@ -170,6 +177,7 @@ export default async function ExamplePage({
   if (slug === "rubric-scorer") return <RubricScorerPage query={query} />;
   if (slug === "review-queue") return <ReviewQueuePage query={query} />;
   if (slug === "eval-matrix") return <EvalMatrixPage query={query} />;
+  if (slug === "model-leaderboard") return <ModelLeaderboardPage query={query} />;
 
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -363,6 +371,32 @@ function EvalMatrixPage({ query }: { query: SearchParams }) {
         select={select}
         sort={parseFlag(single(query, "sort"))}
         recover={recover}
+      />
+    </main>
+  );
+}
+
+function ModelLeaderboardPage({ query }: { query: SearchParams }) {
+  const themeParam = single(query, "theme") ?? "light";
+  if (themeParam !== "light" && themeParam !== "dark") notFound();
+  const dark = themeParam === "dark";
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Model Leaderboard example</h1>
+
+      <p className="mb-4 text-xs text-muted-foreground">
+        Synthetic standings from leaderboard. Not benchmark results.
+      </p>
+
+      <ModelLeaderboardExample
+        width={parseWidth(single(query, "width"))}
+        sort={parseFlag(single(query, "sort"))}
+        plot={parseFlag(single(query, "plot"))}
       />
     </main>
   );
