@@ -30,7 +30,7 @@
  */
 
 
-import { useId, useRef, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -77,8 +77,12 @@ export type EvalMatrixProps = {
     | { onCellSelect?: never; selectedCell?: never; selectEmpty?: never }
   );
 
+// Inset, so the scroll wrapper never clips the ring and the sticky row header never covers it.
 const focusRing =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+// The sticky row-header column has a fixed width; the scroll wrapper's scroll-pl matches it.
+const rowHeaderWidth = "w-32 min-w-32 max-w-32 break-words";
 
 function cellKey(rowId: string, columnId: string): string {
   return JSON.stringify([rowId, columnId]);
@@ -100,6 +104,19 @@ export function EvalMatrix({
   const headingId = useId();
   const captionId = useId();
   const buttonRefs = useRef(new Map<string, HTMLButtonElement>());
+  // The cell button that last had focus. Transient: it only decides the tab stop.
+  const [activeCell, setActiveCell] = useState<EvalMatrixCellRef | null>(null);
+  const focusedKeyRef = useRef<string | null>(null);
+  const tabStopKeyRef = useRef<string | null>(null);
+
+  // When the focused cell's button unmounts, move focus to the new tab stop instead of <body>.
+  useLayoutEffect(() => {
+    const focusedKey = focusedKeyRef.current;
+    if (focusedKey === null || buttonRefs.current.has(focusedKey)) return;
+    const next = tabStopKeyRef.current ? buttonRefs.current.get(tabStopKeyRef.current) : undefined;
+    if (next) next.focus();
+    else focusedKeyRef.current = null;
+  });
 
   const rootClass = cn("@container rounded-xl border bg-card text-card-foreground", className);
   const heading = (
@@ -156,7 +173,16 @@ export function EvalMatrix({
           entry.column.id === selectedCell.columnId,
       )
     : undefined;
-  const tabStop = selectedEntry ?? flat.find((entry) => entry.selectable);
+  const activeEntry = activeCell
+    ? flat.find(
+        (entry) =>
+          entry.selectable &&
+          entry.row.id === activeCell.rowId &&
+          entry.column.id === activeCell.columnId,
+      )
+    : undefined;
+  const tabStop = activeEntry ?? selectedEntry ?? flat.find((entry) => entry.selectable);
+  tabStopKeyRef.current = tabStop ? cellKey(tabStop.row.id, tabStop.column.id) : null;
 
   function onCellKeyDown(
     event: KeyboardEvent<HTMLButtonElement>,
@@ -232,7 +258,7 @@ export function EvalMatrix({
   return (
     <section data-slot="eval-matrix" className={rootClass}>
       <div
-        className="overflow-x-auto"
+        className="scroll-pl-32 overflow-x-auto"
         {...(scrollable ? { role: "region", "aria-labelledby": captionId, tabIndex: 0 } : {})}
       >
         <table className="w-full border-collapse text-sm">
@@ -246,7 +272,10 @@ export function EvalMatrix({
             <tr>
               <th
                 scope="col"
-                className="sticky left-0 z-10 bg-card px-3 py-2 text-left font-medium text-muted-foreground"
+                className={cn(
+                  "sticky left-0 z-10 bg-card px-3 py-2 text-left font-medium text-muted-foreground",
+                  rowHeaderWidth,
+                )}
               >
                 {rowHeader}
               </th>
@@ -289,7 +318,7 @@ export function EvalMatrix({
                 <tr key={row.id} className="border-t">
                   <th
                     scope="row"
-                    className="sticky left-0 z-10 bg-card px-3 py-2 text-left font-medium"
+                    className={cn("sticky left-0 z-10 bg-card px-3 py-2 text-left font-medium", rowHeaderWidth)}
                   >
                     {row.label}
                     {row.description ? (
@@ -332,6 +361,13 @@ export function EvalMatrix({
                             }`}
                             aria-current={selected ? "true" : undefined}
                             tabIndex={isTabStop ? 0 : -1}
+                            onFocus={() => {
+                              focusedKeyRef.current = cellKey(row.id, column.id);
+                              setActiveCell({ rowId: row.id, columnId: column.id });
+                            }}
+                            onBlur={() => {
+                              focusedKeyRef.current = null;
+                            }}
                             onClick={() => onCellSelect?.(row.id, column.id)}
                             onKeyDown={(event) => onCellKeyDown(event, rowIndex, columnIndex)}
                             className={cn(

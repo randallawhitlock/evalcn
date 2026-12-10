@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { describe, expect, it, vi } from "vitest";
@@ -124,7 +124,20 @@ describe("EvalMatrix", () => {
   it("sorts through header buttons with aria-sort, best first, and keeps nulls last", async () => {
     const user = userEvent.setup();
     const onSortChange = vi.fn();
-    const { rerender } = render(<EvalMatrix {...base} sort={null} onSortChange={onSortChange} />);
+    // Input, ascending and descending orders all differ: input A B C D, ascending A D B C, descending B D A C.
+    const sortRows: readonly EvalMatrixRow[] = [
+      ...rows,
+      { id: "model-d", label: "Model D" },
+    ];
+    const sortCells: readonly EvalMatrixCell[] = [
+      { rowId: "model-a", columnId: "accuracy", value: 0.5 },
+      { rowId: "model-b", columnId: "accuracy", value: 0.9 },
+      { rowId: "model-c", columnId: "accuracy", value: null },
+      { rowId: "model-d", columnId: "accuracy", value: 0.7 },
+    ];
+    const sortBase = { label, rows: sortRows, columns, cells: sortCells };
+    const { rerender } = render(<EvalMatrix {...sortBase} sort={null} onSortChange={onSortChange} />);
+    expect(rowLabels()).toEqual(["Model A", "Model B", "Model C", "Model D"]);
     const header = () => screen.getByRole("columnheader", { name: /Accuracy/ });
     expect(header()).toHaveAttribute("aria-sort", "none");
 
@@ -132,17 +145,17 @@ describe("EvalMatrix", () => {
     expect(onSortChange).toHaveBeenLastCalledWith({ columnId: "accuracy", order: "descending" });
 
     const descending: EvalMatrixSort = { columnId: "accuracy", order: "descending" };
-    rerender(<EvalMatrix {...base} sort={descending} onSortChange={onSortChange} />);
+    rerender(<EvalMatrix {...sortBase} sort={descending} onSortChange={onSortChange} />);
     expect(header()).toHaveAttribute("aria-sort", "descending");
-    expect(rowLabels()).toEqual(["Model A", "Model B", "Model C"]);
+    expect(rowLabels()).toEqual(["Model B", "Model D", "Model A", "Model C"]);
 
     await user.click(within(header()).getByRole("button", { name: /Accuracy/ }));
     expect(onSortChange).toHaveBeenLastCalledWith({ columnId: "accuracy", order: "ascending" });
 
     const ascending: EvalMatrixSort = { columnId: "accuracy", order: "ascending" };
-    rerender(<EvalMatrix {...base} sort={ascending} onSortChange={onSortChange} />);
+    rerender(<EvalMatrix {...sortBase} sort={ascending} onSortChange={onSortChange} />);
     expect(header()).toHaveAttribute("aria-sort", "ascending");
-    expect(rowLabels()).toEqual(["Model B", "Model A", "Model C"]);
+    expect(rowLabels()).toEqual(["Model A", "Model D", "Model B", "Model C"]);
 
     await user.click(within(header()).getByRole("button", { name: /Accuracy/ }));
     expect(onSortChange).toHaveBeenLastCalledWith(null);
@@ -229,12 +242,60 @@ describe("EvalMatrix", () => {
     expect(button("Model C, Cost: $0.30")).toHaveFocus();
   });
 
+  it.each([
+    ["without a selected cell", undefined],
+    ["with a selected cell", { rowId: "model-b", columnId: "cost" }],
+  ])("leaves the table with Tab and Shift+Tab from an arrowed cell, %s", async (_name, selectedCell) => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before</button>
+        <EvalMatrix {...base} onCellSelect={() => {}} selectedCell={selectedCell} />
+        <button type="button">After</button>
+      </>,
+    );
+    await user.tab();
+    await user.tab();
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.getAttribute("aria-label")).toMatch(/Cost/);
+    expect(focused).toHaveAttribute("tabindex", "0");
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Before" })).toHaveFocus();
+    await user.tab();
+    expect(focused).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+  });
+
+  it("moves focus to the new tab stop when the focused cell's button goes away", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<EvalMatrix {...base} onCellSelect={() => {}} />);
+    await user.tab();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("button", { name: "Model A, Latency: 120 ms" })).toHaveFocus();
+    const withoutLatency = cells.map((c) =>
+      c.rowId === "model-a" && c.columnId === "latency" ? { ...c, value: null } : c,
+    );
+    rerender(<EvalMatrix {...base} cells={withoutLatency} onCellSelect={() => {}} />);
+    expect(document.body).not.toHaveFocus();
+    const stop = screen.getAllByRole("button").find((b) => b.getAttribute("tabindex") === "0");
+    expect(stop).toBeDefined();
+    expect(stop).toHaveFocus();
+  });
+
   it("leaves arrows with Alt or Meta alone", async () => {
     const user = userEvent.setup();
     render(<EvalMatrix {...base} onCellSelect={() => {}} />);
     await user.tab();
     await user.keyboard("{Alt>}{ArrowRight}{/Alt}{Meta>}{ArrowDown}{/Meta}");
-    expect(screen.getByRole("button", { name: "Model A, Accuracy: 0.90" })).toHaveFocus();
+    const first = screen.getByRole("button", { name: "Model A, Accuracy: 0.90" });
+    expect(first).toHaveFocus();
+    // fireEvent returns false when the default was prevented.
+    expect(fireEvent.keyDown(first, { key: "ArrowRight", altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(first, { key: "ArrowRight", metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(first, { key: "a" })).toBe(true);
+    expect(fireEvent.keyDown(first, { key: "ArrowRight" })).toBe(false);
   });
 
   it("selects with Enter and Space", async () => {
