@@ -37,8 +37,10 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type SyntheticEvent,
 } from "react";
 
 import { cn } from "@/lib/utils";
@@ -50,8 +52,11 @@ import {
   findOverlap,
   getSpanAnnotatorCompletion,
   getSpanAnnotatorDecision,
+  sentenceRangeAt,
   snapToGraphemes,
   sortSpans,
+  sourceToTextareaOffset,
+  textareaToSourceOffset,
   type Span,
   type SpanAnnotatorDecision,
   type SpanAnnotatorValue,
@@ -132,6 +137,25 @@ function notifyError(onError: ((error: unknown) => void) | undefined, error: unk
       console.error(callbackError);
     }
   }
+}
+
+/**
+ * Keys the component never handles: any key while an IME is composing, or
+ * with a modifier held, and keys a handler before it already took.
+ */
+function leaveKeyAlone(event: KeyboardEvent<HTMLElement>): boolean {
+  return (
+    event.nativeEvent.isComposing ||
+    event.key === "Process" ||
+    // Safari reports the keydown that ends IME composition as 229.
+    event.keyCode === 229 ||
+    event.repeat ||
+    event.defaultPrevented ||
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey
+  );
 }
 
 /** Graphemes, lazily, or code points where Intl.Segmenter is missing. */
@@ -361,12 +385,19 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const listHeadingId = `${id}-spans`;
   const summaryId = `${id}-summary`;
   const validationId = `${id}-validation`;
+  const textareaId = `${id}-textarea`;
+  const textareaHintId = `${id}-textarea-hint`;
 
   const textRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const keyboardToggleRef = useRef<HTMLButtonElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const tagButtons = useRef(new Map<string, HTMLButtonElement>());
   const removeButtons = useRef(new Map<string, HTMLButtonElement>());
   const focusAfterRemoval = useRef<{ removedId: string; targetId: string | null } | null>(null);
+  // The textarea selection to set, in textarea offsets, when keyboard mode starts.
+  const keyboardEntry = useRef<SpanRange | null>(null);
 
   // Each new source id or revision starts a new generation, so pending and
   // error state from an earlier text never shows on the current one.
@@ -389,6 +420,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingSelection | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [keyboardMode, setKeyboardMode] = useState(false);
 
   const isSubmitting = current?.status === "pending" || externalSubmitting;
   const didSubmit = current?.status === "done" && current.value === value;
@@ -403,6 +435,15 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     pending !== null && pending.text === text ? { start: pending.start, end: pending.end } : null;
   const overlap = pendingRange === null ? null : findOverlap(value, pendingRange);
   const canTag = !isDisabled && !hasSpanIssues && pendingRange !== null && overlap === null;
+
+  // Keyboard mode needs text to select, and is off while the annotator is
+  // disabled or invalid. It stays off once that ends.
+  const keyboardAvailable =
+    !disabled && !hasSpanIssues && completion.status !== "invalid-config" && text !== "";
+  if (keyboardMode && !keyboardAvailable) {
+    setKeyboardMode(false);
+  }
+  const keyboardOn = keyboardMode && keyboardAvailable;
 
   const showRequired =
     completion.status === "incomplete" &&
@@ -447,6 +488,18 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     const target = request.targetId === null ? undefined : removeButtons.current.get(request.targetId);
     (target ?? listHeadingRef.current)?.focus();
   }, [value]);
+
+  // When keyboard mode starts, move focus into the textarea, with the pending
+  // range (or a caret at the start) as its selection.
+  useLayoutEffect(() => {
+    const entry = keyboardEntry.current;
+    if (!keyboardOn || entry === null) return;
+    keyboardEntry.current = null;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.setSelectionRange(entry.start, entry.end);
+    textarea.focus();
+  }, [keyboardOn]);
 
   // The failed submission whose focus has been dealt with.
   const focusHandled = useRef<Submission | null>(null);
@@ -528,16 +581,109 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   function clearSelection(event: MouseEvent<HTMLButtonElement>) {
     updatePending(null);
     event.currentTarget.ownerDocument.getSelection()?.removeAllRanges();
+    // Collapse the textarea's selection too, or focusing it again would bring the range back.
+    const textarea = textareaRef.current;
+    textarea?.setSelectionRange(textarea.selectionEnd, textarea.selectionEnd);
   }
 
   function tagSelection(tag: SpanTag, event: MouseEvent<HTMLButtonElement>) {
     if (!canTag || pendingRange === null) return;
+    const doc = event.currentTarget.ownerDocument;
+    const focusWasOnTag = [...tagButtons.current.values()].some(
+      (button) => button === doc.activeElement,
+    );
     const span = createSpan(source, pendingRange, tag.id);
     clearError();
     onValueChange(sortSpans([...value, span]));
     updatePending(null);
-    event.currentTarget.ownerDocument.getSelection()?.removeAllRanges();
+    doc.getSelection()?.removeAllRanges();
     setAnnouncement(`Tagged “${shortQuote(span.quote)}” as ${tag.label}.`);
+
+    // Tagging clears the pending range, which disables the tag buttons, so
+    // focus can't stay on one. In keyboard mode, go back to the textarea with
+    // the caret after the new span. Otherwise go to the keyboard toggle, the
+    // nearest enabled control, but only if focus was on a tag button: Safari
+    // doesn't focus a clicked button.
+    if (keyboardOn) {
+      const textarea = textareaRef.current;
+      if (textarea) {
+        const caret = sourceToTextareaOffset(text, span.end);
+        textarea.setSelectionRange(caret, caret);
+        textarea.focus();
+      }
+    } else if (focusWasOnTag) {
+      keyboardToggleRef.current?.focus();
+    }
+  }
+
+  function toggleKeyboardMode() {
+    if (keyboardOn) {
+      setKeyboardMode(false);
+      return;
+    }
+    if (!keyboardAvailable) return;
+    keyboardEntry.current =
+      pendingRange === null
+        ? { start: 0, end: 0 }
+        : {
+            start: sourceToTextareaOffset(text, pendingRange.start),
+            end: sourceToTextareaOffset(text, pendingRange.end),
+          };
+    setKeyboardMode(true);
+  }
+
+  // The textarea's value turns every "\r\n" and lone "\r" into "\n", so its
+  // offsets are mapped back to the source text before they're used.
+  function handleTextareaSelect(event: SyntheticEvent<HTMLTextAreaElement>) {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    if (selectionStart === selectionEnd) {
+      updatePending(null);
+      return;
+    }
+    const range = snapToGraphemes(text, {
+      start: textareaToSourceOffset(text, selectionStart),
+      end: textareaToSourceOffset(text, selectionEnd),
+    });
+    updatePending(range.start < range.end ? range : null);
+  }
+
+  // Only Enter and Escape, and never while composing or with a modifier held.
+  function handleTextareaKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (leaveKeyAlone(event)) return;
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setKeyboardMode(false);
+      keyboardToggleRef.current?.focus();
+      return;
+    }
+
+    // With nothing taggable, Enter does nothing: the status line says why.
+    if (event.key !== "Enter" || !canTag) return;
+    const first = tags[0] === undefined ? undefined : tagButtons.current.get(tags[0].id);
+    if (!first) return;
+    event.preventDefault();
+    first.focus();
+  }
+
+  function handleTagKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (leaveKeyAlone(event) || event.key !== "Escape") return;
+    event.preventDefault();
+    textareaRef.current?.focus();
+  }
+
+  /** Selects the sentence around the caret, or around the start of the selection. */
+  function selectSentence() {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const sentence = sentenceRangeAt(text, textareaToSourceOffset(text, textarea.selectionStart));
+    if (sentence === null) return;
+    textarea.setSelectionRange(
+      sourceToTextareaOffset(text, sentence.start),
+      sourceToTextareaOffset(text, sentence.end),
+    );
+    updatePending(sentence);
+    textarea.focus();
   }
 
   function removeSpan(span: Span, index: number, sorted: readonly Span[], label: string) {
@@ -615,6 +761,40 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
 
       {text === "" ? (
         <p className="text-sm text-muted-foreground">Empty response</p>
+      ) : keyboardOn ? (
+        // Spans aren't drawn here; the list below shows them.
+        <div className="space-y-1">
+          <label htmlFor={textareaId} className="block text-sm font-medium">
+            Response text
+          </label>
+          <p id={textareaHintId} className="text-sm text-muted-foreground">
+            Move with the arrow keys and hold Shift to select. Press Enter to choose a tag, or
+            Escape when you&apos;re done.
+          </p>
+          {/*
+            Uncontrolled, and keyed on the text so a new text gets a new
+            textarea. Controlled, React would assign the value on every render
+            whenever the text holds a "\r", because the textarea reports "\n"
+            line endings. Browsers skip an assignment that changes nothing,
+            but jsdom moves the caret to the end, and the selection is the
+            point of this textarea.
+          */}
+          <textarea
+            key={text}
+            ref={textareaRef}
+            id={textareaId}
+            readOnly
+            defaultValue={text}
+            spellCheck={false}
+            aria-describedby={textareaHintId}
+            onSelect={handleTextareaSelect}
+            onKeyDown={handleTextareaKeyDown}
+            className={cn(
+              "block min-h-40 w-full resize-y rounded-lg border bg-background p-3 text-sm leading-7 whitespace-pre-wrap break-words",
+              focusRing,
+            )}
+          />
+        </div>
       ) : (
         <div
           ref={textRef}
@@ -626,6 +806,25 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       )}
 
       <div role="group" aria-label="Tag the selection" className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            ref={keyboardToggleRef}
+            type="button"
+            aria-pressed={keyboardOn}
+            disabled={!keyboardAvailable}
+            onClick={toggleKeyboardMode}
+            className={buttonClass}
+          >
+            {keyboardOn ? "Done selecting" : "Select with the keyboard"}
+          </button>
+          {/* sentenceRangeAt needs Intl.Segmenter. */}
+          {keyboardOn && typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" && (
+            <button type="button" onClick={selectSentence} className={buttonClass}>
+              Select the whole sentence
+            </button>
+          )}
+        </div>
+
         <div role="status" className="space-y-1 text-sm">
           {pendingRange === null ? (
             <p>Select some text to tag it.</p>
@@ -647,9 +846,14 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
           {tags.map((tag) => (
             <button
               key={tag.id}
+              ref={(element) => {
+                if (element) tagButtons.current.set(tag.id, element);
+                else tagButtons.current.delete(tag.id);
+              }}
               type="button"
               disabled={!canTag}
               onClick={(event) => tagSelection(tag, event)}
+              onKeyDown={keyboardOn ? handleTagKeyDown : undefined}
               className={buttonClass}
             >
               <CodeChip code={tag.code} ariaHidden={false} />{" "}

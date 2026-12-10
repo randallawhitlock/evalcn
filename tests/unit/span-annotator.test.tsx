@@ -1,5 +1,6 @@
 import {
   act,
+  fireEvent,
   getDefaultNormalizer,
   render,
   screen,
@@ -135,6 +136,30 @@ async function select(start: [Node, number], end: [Node, number]) {
   });
 }
 
+const keyboardHint =
+  "Move with the arrow keys and hold Shift to select. Press Enter to choose a tag, or Escape when you're done.";
+
+const keyboardToggle = () => screen.getByRole("button", { name: "Select with the keyboard" });
+
+function responseTextarea(): HTMLTextAreaElement {
+  const textarea = screen.getByRole("textbox", { name: "Response text" });
+  if (!(textarea instanceof HTMLTextAreaElement)) throw new Error("not a textarea");
+  return textarea;
+}
+
+/**
+ * Select in the textarea by offsets into its own value, where every "\r\n" is
+ * "\n", the way Shift and the arrow keys would. React reads a textarea's
+ * selection on a key or selection event while it has focus, so fire select,
+ * which focuses the textarea and sends one.
+ */
+function selectInTextarea(textarea: HTMLTextAreaElement, start: number, end: number) {
+  act(() => {
+    textarea.setSelectionRange(start, end);
+  });
+  fireEvent.select(textarea);
+}
+
 describe("SpanAnnotator", () => {
   it("renders the exact source text, keeping whitespace, CRLF and combining marks", () => {
     const { container } = render(
@@ -223,7 +248,10 @@ describe("SpanAnnotator", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith(sortSpans([existing, added]));
     expect(screen.getByText(`Tagged “${quote}” as Unclear.`)).toBeInTheDocument();
-    expect(document.getSelection()?.rangeCount).toBe(0);
+    // The text selection is gone. Focus moved to the keyboard toggle, where
+    // jsdom puts a collapsed selection.
+    expect(keyboardToggle()).toHaveFocus();
+    expect(document.getSelection()?.isCollapsed).toBe(true);
     expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
 
     // A collapsed selection inside the text clears the pending range, and so does Clear selection.
@@ -396,6 +424,7 @@ describe("SpanAnnotator", () => {
     await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
     for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove span 1, Factual error" })).toBeDisabled();
+    expect(keyboardToggle()).toBeDisabled();
     expect(submit()).toBeDisabled();
 
     act(() => {
@@ -561,6 +590,7 @@ describe("SpanAnnotator", () => {
     for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
     expect(screen.getByRole("button", { name: "Clear selection" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove span 1, Factual error" })).toBeDisabled();
+    expect(keyboardToggle()).toBeDisabled();
     expect(submit()).toBeDisabled();
   });
 
@@ -672,5 +702,341 @@ describe("SpanAnnotator", () => {
     const empty = render(<Harness source={{ ...source, text: "" }} />);
     expect(screen.getByText("Empty response")).toHaveClass("text-muted-foreground");
     expect(await axe(empty.container)).toHaveNoViolations();
+  });
+
+  it("switches to a read-only textarea holding the exact text and moves focus into it", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness initial={[spanOver("1990", "error")]} />);
+    // The same font and size as the rendered text, with its whitespace kept.
+    const shared = ["text-sm", "leading-7", "whitespace-pre-wrap"];
+    expect(textBlock(container)).toHaveClass(...shared);
+
+    const toggle = keyboardToggle();
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Select the whole sentence" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(toggle);
+
+    const textarea = responseTextarea();
+    expect(textarea).toHaveFocus();
+    expect(textarea).toHaveAttribute("readonly");
+    // The markup holds the source text as given; the value the browser reports
+    // turns every "\r\n" into "\n".
+    expect(textarea.defaultValue).toBe(source.text);
+    expect(textarea.value).toBe(source.text.replace(/\r\n|\r/g, "\n"));
+    expect(textarea).toHaveClass(...shared, "resize-y");
+
+    // A visible label and a visible description.
+    const label = screen.getByText("Response text");
+    expect(label.tagName).toBe("LABEL");
+    expect(label).not.toHaveClass("sr-only");
+    const hint = screen.getByText(keyboardHint);
+    expect(hint).not.toHaveClass("sr-only");
+    expect(textarea).toHaveAccessibleDescription(keyboardHint);
+
+    // The rendered text and its highlights are gone; the list of spans stays.
+    expect(container.querySelector("[data-span-text]")).toBeNull();
+    expect(container.querySelector("mark")).toBeNull();
+    expect(
+      within(screen.getByRole("list", { name: "Tagged spans" })).getAllByRole("listitem"),
+    ).toHaveLength(1);
+
+    expect(toggle).toHaveAccessibleName("Done selecting");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Select the whole sentence" })).toBeEnabled();
+
+    // Pressing it again brings the rendered text back and keeps focus on the toggle.
+    await user.click(toggle);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(withoutDecorations(textBlock(container))).toBe(source.text);
+    expect(toggle).toHaveAccessibleName("Select with the keyboard");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).toHaveFocus();
+  });
+
+  it("tags a keyboard selection with source offsets across CRLF", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    const { value } = textarea;
+
+    // From between "e" and its combining accent to inside the family emoji:
+    // both ends grow outward to whole graphemes.
+    selectInTextarea(textarea, value.indexOf("é") + 1, value.indexOf(family) + 3);
+    const snapped = `é serves ${family}`;
+    expect(screen.getByText(`Selected: “${snapped}”`)).toBeInTheDocument();
+
+    // A collapsed selection clears the pending range.
+    selectInTextarea(textarea, value.indexOf("serves"), value.indexOf("serves"));
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+    expect(tagButton("UNS Unsupported claim")).toBeDisabled();
+
+    // Clear selection collapses the textarea's selection too, so focusing the
+    // textarea again doesn't bring the cleared range back.
+    selectInTextarea(textarea, value.indexOf("serves"), value.indexOf("serves") + 6);
+    expect(screen.getByText("Selected: “serves”")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+    expect(textarea.selectionStart).toBe(textarea.selectionEnd);
+    fireEvent.select(textarea);
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+
+    // "meals.\r\n\tTickets" in the source is "meals.\n\tTickets" in the textarea.
+    const start = value.indexOf("meals.");
+    const end = value.indexOf("Tickets") + "Tickets".length;
+    expect(value.slice(start, end)).toBe("meals.\n\tTickets");
+    selectInTextarea(textarea, start, end);
+
+    const sourceStart = source.text.indexOf("meals.");
+    const sourceEnd = source.text.indexOf("Tickets") + "Tickets".length;
+    const quote = source.text.slice(sourceStart, sourceEnd);
+    expect(quote).toBe("meals.\r\n\tTickets");
+    expect(sourceStart).toBe(start);
+    expect(sourceEnd).toBe(end + 1);
+    expect(screen.getByText(`Selected: “${quote}”`, exact)).toBeInTheDocument();
+
+    // Enter moves to the first tag button, and Enter there tags.
+    expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(false);
+    expect(tagButton("UNS Unsupported claim")).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    const added = createSpan(source, { start: sourceStart, end: sourceEnd }, "unsupported");
+    expect(added.quote).toBe(quote);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith([added]);
+    expect(screen.getByText(`Tagged “${quote}” as Unsupported claim.`, exact)).toBeInTheDocument();
+  });
+
+  it("selects the whole sentence around the caret", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    const { value } = textarea;
+
+    // The caret sits inside the second sentence, which ends after "\r\n".
+    const caret = value.indexOf("serves");
+    selectInTextarea(textarea, caret, caret);
+    await user.click(screen.getByRole("button", { name: "Select the whole sentence" }));
+
+    expect(textarea).toHaveFocus();
+    expect(textarea.selectionStart).toBe(value.indexOf("Its"));
+    expect(textarea.selectionEnd).toBe(value.indexOf("\tTickets"));
+
+    const start = source.text.indexOf("Its");
+    const end = source.text.indexOf("\tTickets");
+    const quote = source.text.slice(start, end);
+    expect(quote).toBe(`Its café serves ${family} meals.\r\n`);
+    expect(screen.getByText(`Selected: “${quote}”`, exact)).toBeInTheDocument();
+
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith([createSpan(source, { start, end }, "unsupported")]);
+
+    // With the caret at the very start, it's the first sentence, leading spaces and all.
+    selectInTextarea(textarea, 0, 0);
+    await user.click(screen.getByRole("button", { name: "Select the whole sentence" }));
+    expect(screen.getByText("Selected: “  The museum opened in 1990. ”", exact)).toBeInTheDocument();
+    expect(textarea.selectionStart).toBe(0);
+    expect(textarea.selectionEnd).toBe(value.indexOf("Its"));
+  });
+
+  it("leaves Shift+Enter, Ctrl+Enter and composing Enter alone", () => {
+    render(<Harness />);
+    fireEvent.click(keyboardToggle());
+    const textarea = responseTextarea();
+    selectInTextarea(textarea, 2, 5);
+    expect(screen.getByText("Selected: “The”")).toBeInTheDocument();
+
+    const leftAlone = [
+      { key: "Enter", shiftKey: true },
+      { key: "Enter", ctrlKey: true },
+      { key: "Enter", altKey: true },
+      { key: "Enter", metaKey: true },
+      { key: "Enter", isComposing: true },
+      { key: "Escape", isComposing: true },
+      { key: "Process" },
+      // Safari reports the keydown that ends IME composition as 229.
+      { key: "Enter", keyCode: 229 },
+      // No other key is handled.
+      { key: "a" },
+      { key: " " },
+      { key: "Tab" },
+      { key: "ArrowRight", shiftKey: true },
+      { key: "a", ctrlKey: true },
+    ];
+    for (const init of leftAlone) {
+      expect(fireEvent.keyDown(textarea, init), JSON.stringify(init)).toBe(true);
+      expect(textarea).toHaveFocus();
+    }
+    expect(responseTextarea()).toBe(textarea);
+
+    // A plain Enter with a taggable range is handled.
+    expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(false);
+    expect(tagButton("UNS Unsupported claim")).toHaveFocus();
+  });
+
+  it("returns focus to the textarea after tagging, and to the toggle on Escape", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    const { value } = textarea;
+
+    // "Tickets" comes after the "\r\n", so its textarea offsets are one less than its source offsets.
+    const start = value.indexOf("Tickets");
+    const end = start + "Tickets".length;
+    selectInTextarea(textarea, start, end);
+
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(tagButton("UNS Unsupported claim")).toHaveFocus();
+
+    // Escape on a tag button goes back to the textarea, keeping the selection.
+    await user.keyboard("{Escape}");
+    expect(textarea).toHaveFocus();
+    expect(textarea.selectionStart).toBe(start);
+    expect(textarea.selectionEnd).toBe(end);
+    expect(screen.getByText("Selected: “Tickets”")).toBeInTheDocument();
+
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    await user.tab();
+    expect(tagButton("ERR Factual error")).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    const sourceStart = source.text.indexOf("Tickets");
+    const added = createSpan(
+      source,
+      { start: sourceStart, end: sourceStart + "Tickets".length },
+      "error",
+    );
+    expect(onChange).toHaveBeenLastCalledWith([added]);
+    expect(screen.getByText("Tagged “Tickets” as Factual error.")).toBeInTheDocument();
+
+    // Back in the textarea, with the caret at the span's end.
+    expect(textarea).toHaveFocus();
+    expect(textarea.selectionStart).toBe(end);
+    expect(textarea.selectionEnd).toBe(end);
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+
+    // A selection that overlaps the new span can't be tagged, so Enter stays put.
+    selectInTextarea(textarea, start - 2, start + 2);
+    expect(screen.getByText(overlapMessage)).toBeInTheDocument();
+    expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(true);
+    expect(textarea).toHaveFocus();
+
+    // Escape in the textarea leaves keyboard mode and returns focus to the toggle.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(keyboardToggle()).toHaveFocus();
+    expect(keyboardToggle()).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("moves focus to the keyboard toggle after tagging from a focused tag button", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container } = render(<Harness onChange={onChange} />);
+    const block = textBlock(container);
+
+    await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+    act(() => tagButton("UNC Unclear").focus());
+    await user.keyboard("{Enter}");
+
+    const museum = spanOver("museum", "unclear");
+    expect(onChange).toHaveBeenLastCalledWith([museum]);
+    expect(tagButton("UNC Unclear")).toBeDisabled();
+    expect(keyboardToggle()).toHaveFocus();
+
+    // Where a click doesn't focus the button (Safari), focus stays where it was.
+    await select(pointAt(block, "Tickets"), pointAt(block, "Tickets", 7));
+    act(() => keyboardToggle().blur());
+    expect(document.body).toHaveFocus();
+    fireEvent.click(tagButton("ERR Factual error"));
+    expect(onChange).toHaveBeenLastCalledWith([museum, spanOver("Tickets", "error")]);
+    expect(document.body).toHaveFocus();
+  });
+
+  it("keeps keyboard selection working without the sentence button when Intl.Segmenter is missing", async () => {
+    const original = Object.getOwnPropertyDescriptor(Intl, "Segmenter");
+    Object.defineProperty(Intl, "Segmenter", { value: undefined, configurable: true, writable: true });
+    try {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(<Harness onChange={onChange} />);
+      const toggle = keyboardToggle();
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.queryByRole("button", { name: "Select the whole sentence" }),
+      ).not.toBeInTheDocument();
+
+      const textarea = responseTextarea();
+      const start = textarea.value.indexOf("Tickets");
+      selectInTextarea(textarea, start, start + "Tickets".length);
+      expect(screen.getByText("Selected: “Tickets”")).toBeInTheDocument();
+      fireEvent.keyDown(textarea, { key: "Enter" });
+      await user.keyboard("{Enter}");
+      expect(onChange).toHaveBeenLastCalledWith([spanOver("Tickets", "unsupported")]);
+    } finally {
+      if (original) Object.defineProperty(Intl, "Segmenter", original);
+    }
+    expect(typeof Intl.Segmenter).toBe("function");
+  });
+
+  it("leaves keyboard mode when the annotator becomes disabled, invalid or empty", () => {
+    const year = spanOver("1990", "error");
+    const { rerender, unmount } = render(<Harness initial={[year]} />);
+    const enter = () => {
+      fireEvent.click(keyboardToggle());
+      expect(responseTextarea()).toHaveFocus();
+    };
+
+    enter();
+    rerender(<Harness initial={[year]} disabled />);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(keyboardToggle()).toBeDisabled();
+    expect(keyboardToggle()).toHaveAttribute("aria-pressed", "false");
+    // It stays off once the annotator is enabled again.
+    rerender(<Harness initial={[year]} />);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(keyboardToggle()).toBeEnabled();
+
+    // A new revision makes the existing span stale.
+    enter();
+    rerender(<Harness initial={[year]} source={{ ...source, revision: "r3" }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("These spans can't be used:");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(keyboardToggle()).toBeDisabled();
+
+    // A new text replaces the textarea's text, and keyboard mode stays on.
+    unmount();
+    const next = render(<Harness />);
+    enter();
+    const other: SpanSource = { ...source, revision: "r3", text: "A new reply.\r\nOn two lines." };
+    next.rerender(<Harness source={other} />);
+    expect(responseTextarea().defaultValue).toBe(other.text);
+    expect(responseTextarea().value).toBe("A new reply.\nOn two lines.");
+
+    // An empty response has nothing to select.
+    next.rerender(<Harness source={{ ...other, revision: "r4", text: "" }} />);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText("Empty response")).toBeInTheDocument();
+    expect(keyboardToggle()).toBeDisabled();
+  });
+
+  it("has no axe violations in keyboard mode", async () => {
+    const { container } = render(
+      <Harness initial={[spanOver("1990", "error"), spanOver("meals", "unclear")]} />,
+    );
+    fireEvent.click(keyboardToggle());
+    selectInTextarea(responseTextarea(), 2, 5);
+    expect(screen.getByText("Selected: “The”")).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
