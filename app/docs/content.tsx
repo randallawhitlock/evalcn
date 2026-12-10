@@ -29,6 +29,14 @@ import {
   EvalMatrixMissingValuesState,
   EvalMatrixNarrowState,
 } from "@/components/demos/states/eval-matrix-states";
+import { SpanAnnotatorDemo } from "@/components/demos/span-annotator-demo";
+import {
+  SpanAnnotatorEmptyState,
+  SpanAnnotatorNarrowState,
+  SpanAnnotatorOverlapState,
+  SpanAnnotatorStaleState,
+  SpanAnnotatorUnicodeState,
+} from "@/components/demos/states/span-annotator-states";
 import { ModelLeaderboardDemo } from "@/components/demos/model-leaderboard-demo";
 import {
   LeaderboardEmptyState,
@@ -753,6 +761,118 @@ type LeaderboardConfigError =
   | { type: "interval-without-value"; entryId: string; metricId: string }
   | { type: "unknown-plot-metric"; metricId: string }
   | { type: "unknown-sort-metric"; metricId: string };`;
+
+const spanAnnotatorUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  SpanAnnotator,
+  type SpanAnnotatorValue,
+  type SpanSource,
+  type SpanTag,
+} from "@/components/evalcn/span-annotator";
+
+const tags: readonly SpanTag[] = [
+  { id: "unsupported", label: "Unsupported claim", code: "UNS", marker: "solid" },
+  { id: "error", label: "Factual error", code: "ERR", marker: "dashed" },
+];
+
+export function ReviewResponse({
+  response,
+}: {
+  response: { id: string; revision: string; text: string };
+}) {
+  // Key this by response.id and revision, so the spans start over with the text.
+  const [spans, setSpans] = useState<SpanAnnotatorValue>([]);
+
+  const source: SpanSource = {
+    id: response.id,
+    revision: response.revision,
+    text: response.text,
+    label: "Response",
+  };
+
+  return (
+    <SpanAnnotator
+      source={source}
+      tags={tags}
+      value={spans}
+      onValueChange={setSpans}
+      onSubmit={async (decision) => {
+        // { sourceId, revision, spans }, with the spans in text order.
+        await fetch("/api/annotations", {
+          method: "POST",
+          body: JSON.stringify(decision),
+        });
+      }}
+    />
+  );
+}`;
+
+const spanAnnotatorTypes = `type SpanMarker = "solid" | "double" | "dotted" | "dashed" | "wavy";
+
+interface SpanTag {
+  id: string;
+  label: string;
+  code: string; // Short, unique, shown on the highlight and the tag button.
+  marker: SpanMarker; // The underline style, so a tag never relies on color.
+  description?: string; // Kept with the tag. Not displayed in this release.
+}
+
+interface SpanSource {
+  id: string;
+  text: string; // Plain text, kept exactly as stored.
+  revision: string; // Changes whenever text changes.
+  label?: string; // The heading. Defaults to "Response".
+}
+
+interface Span {
+  id: string;
+  start: number; // UTF-16 code unit offset, zero-based, inclusive.
+  end: number; // UTF-16 code unit offset, exclusive.
+  quote: string; // Always text.slice(start, end).
+  revision: string; // The revision the offsets were made against.
+  tagId: string;
+}
+
+type SpanAnnotatorValue = readonly Span[];
+
+interface SpanAnnotatorDecision {
+  sourceId: string;
+  revision: string;
+  spans: readonly Span[]; // Sorted by start, then end, then id.
+}
+
+type SpanAnnotatorCompletion =
+  | { status: "complete" }
+  | { status: "incomplete" } // Only when required is true and no span is tagged.
+  | { status: "invalid-config"; issues: readonly SpanConfigIssue[] }
+  | { status: "invalid-spans"; issues: readonly SpanIssue[] };
+
+// Returned, as a readonly array, by validateSpanConfig(source, tags).
+type SpanConfigIssue =
+  | { code: "empty-source-id" }
+  | { code: "empty-revision" }
+  | { code: "no-tags" }
+  | { code: "empty-tag-id"; index: number }
+  | { code: "duplicate-tag-id"; tagId: string }
+  | { code: "empty-tag-label"; tagId: string }
+  | { code: "empty-tag-code"; tagId: string }
+  | { code: "duplicate-tag-code"; tagCode: string }
+  | { code: "unknown-marker"; tagId: string };
+
+// Returned, as a readonly array, by validateSpans(source, tags, spans).
+type SpanIssue =
+  | { code: "empty-span-id"; index: number }
+  | { code: "duplicate-span-id"; spanId: string }
+  | { code: "non-integer-offset"; spanId: string }
+  | { code: "out-of-range"; spanId: string }
+  | { code: "empty-span"; spanId: string }
+  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
+  | { code: "quote-mismatch"; spanId: string }
+  | { code: "unknown-tag"; spanId: string; tagId: string }
+  | { code: "overlap"; spanId: string; otherSpanId: string };`;
 
 export const componentDocs = {
   "pairwise-compare": {
@@ -2393,6 +2513,384 @@ export const componentDocs = {
       "Labels and formatted values are plain text. Treat model-generated text as untrusted, and don't build markup from it.",
       "One sort at a time, and rows can't be filtered, grouped or selected.",
       "Invalid configuration is rejected, not repaired: duplicate or empty ids, ranks out of order, a value that isn't a finite number, a reversed interval and an unknown metric each show an alert that says why.",
+    ],
+  },
+  "span-annotator": {
+    title: "Span Annotator",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Tag ranges of text inside a plain-text response. Select with the mouse or the keyboard, choose a tag from your own list, and get back spans stored as UTF-16 offsets, each with the exact quote and the revision of the text it was made on.",
+    example: <SpanAnnotatorDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/span-annotator.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/span-annotator.tsx</code> and{" "}
+          <code>components/evalcn/span-annotator-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: spanAnnotatorUsage,
+      notes: [
+        <>
+          Your application owns the text, the tags and the spans. The
+          annotator keeps none of them: it calls <code>onValueChange</code>{" "}
+          with the new list and you store it. In form mode it also owns the
+          submit button and calls <code>onSubmit</code> with a decision. Set{" "}
+          <code>mode=&quot;embedded&quot;</code> to drop the form and the
+          button when a larger form owns the submit.
+        </>,
+        <>
+          Offsets are UTF-16 code units, the same ones{" "}
+          <code>String.prototype.slice</code> uses. <code>start</code> is
+          zero-based and included, and <code>end</code> is excluded, so{" "}
+          <code>text.slice(start, end)</code> is always the span&apos;s{" "}
+          <code>quote</code>. A selection snaps outward to whole characters as
+          people see them, so an emoji, a flag or a letter with a combining
+          accent is never cut in half.
+        </>,
+        <>
+          Each span carries the revision of the text it was made on. When the
+          text changes, change <code>revision</code> too. A span made on
+          another revision is reported in an alert and is never moved to the
+          new text.
+        </>,
+        <>
+          Overlapping spans are rejected in this release. Spans that only
+          touch, where one ends at the offset where the next begins, are fine.
+          Selecting text that runs into a tagged span leaves the tag buttons
+          off and says why in the status line, so remove that span first.
+        </>,
+        <>
+          Span ids are positional. A new span gets the id{" "}
+          <code>&quot;start-end&quot;</code>, such as{" "}
+          <code>&quot;42-60&quot;</code>, so the same range always has the
+          same id. Ids you pass in can be anything, as long as they are unique
+          and not empty.
+        </>,
+        <>
+          The text is never trimmed or normalized, so leading spaces, tabs,
+          line breaks and Unicode forms stay as you stored them. Windows line
+          endings (<code>\r\n</code>) count as two code units in the offsets.
+        </>,
+        <>
+          Keyboard selection happens in a read-only textarea that holds a copy
+          of the text, because browsers let people move a caret and extend a
+          selection with the keyboard in a textarea and nowhere else. A page
+          of plain text with highlights in it can&apos;t do that. Turning
+          keyboard mode on swaps the highlighted text for the textarea, and
+          the list of tagged spans below stays on the page.
+        </>,
+        <>
+          <code>getSpanAnnotatorCompletion</code> and{" "}
+          <code>getSpanAnnotatorDecision</code> use the same checks as the
+          submit button, so a host form can call them without rendering the
+          component. <code>validateSpanConfig</code>,{" "}
+          <code>validateSpans</code>, <code>describeSpanConfigIssue</code> and{" "}
+          <code>describeSpanIssue</code> return and explain the problems as
+          typed objects and sentences. They live in{" "}
+          <code>span-annotator-state.ts</code>, which has no React and no{" "}
+          <code>&quot;use client&quot;</code>. In a Server Component, import
+          them from <code>span-annotator-state</code>, not from{" "}
+          <code>span-annotator</code>.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "source",
+        type: "SpanSource",
+        required: true,
+        description: (
+          <>
+            The response to annotate: a stable, non-empty <code>id</code>, the{" "}
+            <code>text</code>, a non-empty <code>revision</code> and an
+            optional <code>label</code> for the heading. An empty{" "}
+            <code>text</code> is allowed and shows &quot;Empty response&quot;.
+            An empty id or revision is rejected with an alert that says why.
+          </>
+        ),
+      },
+      {
+        name: "tags",
+        type: "readonly SpanTag[]",
+        required: true,
+        description: (
+          <>
+            The tags a person can choose. Each has a unique, non-empty{" "}
+            <code>id</code>, a <code>label</code>, a unique short{" "}
+            <code>code</code> and a <code>marker</code> (the underline style:{" "}
+            <code>solid</code>, <code>double</code>, <code>dotted</code>,{" "}
+            <code>dashed</code> or <code>wavy</code>). A tag may carry a{" "}
+            <code>description</code>. It is kept with the tag and is not
+            displayed in this release. An empty list, duplicate ids or codes,
+            an empty label and an unknown marker are rejected with an alert
+            that says why.
+          </>
+        ),
+      },
+      {
+        name: "value",
+        type: "readonly Span[]",
+        required: true,
+        description: (
+          <>
+            The tagged spans. Each has an <code>id</code>, <code>start</code>,{" "}
+            <code>end</code>, <code>quote</code>, <code>revision</code> and{" "}
+            <code>tagId</code>. A span that is invalid for this text is
+            reported and never repaired or skipped: a duplicate or empty id,
+            offsets that aren&apos;t whole numbers, a range outside the text
+            or with nothing in it, another revision, a quote that doesn&apos;t
+            match the text, an unknown tag, or an overlap with another span.
+            While any span is invalid, tagging, removing and submitting are
+            off.
+          </>
+        ),
+      },
+      {
+        name: "onValueChange",
+        type: "(value: SpanAnnotatorValue) => void",
+        required: true,
+        description:
+          "Called with the new list when a span is tagged or removed. A tagged span is placed in text order. The array is new each time; your array is never changed.",
+      },
+      {
+        name: "required",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Ask for at least one span. By default, tagging nothing is a valid answer, because \"no problems found\" is a result too.",
+      },
+      {
+        name: "disabled",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Turns off selecting, tagging, removing and submitting. Keyboard mode ends and stays off.",
+      },
+      {
+        name: "mode",
+        type: "\"form\" | \"embedded\"",
+        required: false,
+        defaultValue: "\"form\"",
+        description:
+          "Form mode renders a form with a submit button. Embedded mode renders neither, so a host form can own the submit.",
+      },
+      {
+        name: "onSubmit",
+        type: "(decision: SpanAnnotatorDecision) => void | Promise<void>",
+        required: false,
+        description: (
+          <>
+            Form mode only; required there, and not allowed in embedded mode.
+            Called with <code>{"{ sourceId, revision, spans }"}</code>, with the
+            spans in text order. A second submit is ignored while the first is
+            running. If it throws or rejects, the tagged spans stay and an
+            alert offers another try.
+          </>
+        ),
+      },
+      {
+        name: "onError",
+        type: "(error: unknown) => void",
+        required: false,
+        description:
+          "Form mode only. Called with the rejection from onSubmit, after the form is ready to submit again. If onError throws, the exception is reported with reportError, or console.error where that isn't available.",
+      },
+      {
+        name: "submitting",
+        type: "boolean",
+        required: false,
+        description:
+          "Form mode only. Turns the controls off while your own code is saving, in addition to the component's own pending state.",
+      },
+      {
+        name: "showValidation",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description: (
+          <>
+            Embedded mode only. Shows &quot;Tag at least one span.&quot; when{" "}
+            <code>required</code> is set and nothing is tagged. In form mode
+            the message appears after a submit attempt.
+          </>
+        ),
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: spanAnnotatorTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves between the keyboard toggle, the textarea and \"Select the whole sentence\" while keyboard mode is on, the tag buttons, Clear selection, each Remove button and Submit. Buttons that can't be used yet are skipped.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On \"Select with the keyboard\", turns keyboard mode on and moves focus into the textarea. On \"Done selecting\", turns it off.",
+        },
+        {
+          keys: [
+            ["ArrowLeft"],
+            ["ArrowRight"],
+            ["ArrowUp"],
+            ["ArrowDown"],
+          ],
+          action:
+            "In the textarea, moves the caret. The browser does this, not the component.",
+        },
+        {
+          keys: [
+            ["Shift", "ArrowLeft"],
+            ["Shift", "ArrowRight"],
+            ["Shift", "ArrowUp"],
+            ["Shift", "ArrowDown"],
+          ],
+          action:
+            "In the textarea, extends the selection. The browser does this too. The status line shows the selected quote as you go.",
+        },
+        {
+          keys: [
+            ["Ctrl", "Shift", "ArrowLeft"],
+            ["Ctrl", "Shift", "ArrowRight"],
+            ["Option", "Shift", "ArrowLeft"],
+            ["Option", "Shift", "ArrowRight"],
+          ],
+          action:
+            "In the textarea, extends the selection a word at a time: Ctrl on Windows and Linux, Option on macOS. These come from the browser, not the component.",
+        },
+        {
+          keys: [["Enter"]],
+          action:
+            "In the textarea, moves focus to the first tag button when the selection can be tagged. With nothing selected, or a selection that overlaps a span, it does nothing.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On a tag button, tags the selection. A held Enter is ignored, so key repeat can't tag by accident. In keyboard mode focus goes back to the textarea, with the caret at the end of the new span. Otherwise, if focus was on the button, it goes to the keyboard toggle.",
+        },
+        {
+          keys: [["Escape"]],
+          action:
+            "In the textarea, turns keyboard mode off and returns focus to the toggle.",
+        },
+        {
+          keys: [["Escape"]],
+          action:
+            "On a tag button, while keyboard mode is on, returns focus to the textarea.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On \"Select the whole sentence\", selects the sentence around the caret. The button appears in keyboard mode, and only where the browser has Intl.Segmenter.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On a Remove button, removes that span. Focus moves to the next Remove button, or the previous one if it was last, or the \"Tagged spans\" heading if none is left.",
+        },
+      ],
+      note: "The component ignores keys while an IME is composing text and any key pressed with a modifier held, so the browser's own selection shortcuts work untouched. Tag buttons are named by code and label, such as \"UNC Unclear\".",
+    },
+    states: [
+      {
+        id: "empty",
+        title: "Empty response",
+        description:
+          "The text is an empty string. The annotator says \"Empty response\", offers nothing to select, and keeps the keyboard toggle off.",
+        example: <SpanAnnotatorEmptyState />,
+      },
+      {
+        id: "stale",
+        title: "Stale revision",
+        description: (
+          <>
+            The span was made on revision <code>&quot;r0&quot;</code>, and the
+            text is now <code>&quot;r1&quot;</code>. The annotator shows an
+            alert that says so and turns tagging, removing and submitting off.
+            It does not move the span to the new text. That is for your
+            application to resolve.
+          </>
+        ),
+        example: <SpanAnnotatorStaleState />,
+      },
+      {
+        id: "overlap",
+        title: "Overlapping spans",
+        description:
+          "Two spans share the words \"four lanes\". Overlapping spans are rejected in this release, so the annotator shows an alert naming both and turns tagging, removing and submitting off.",
+        example: <SpanAnnotatorOverlapState />,
+      },
+      {
+        id: "unicode",
+        title: "Emoji and flags",
+        description:
+          "One span covers a family emoji (eight UTF-16 code units joined into one character) and another covers a flag (two letters shown as one symbol). Each highlight holds exactly its quote, and a selection never ends in the middle of either.",
+        example: <SpanAnnotatorUnicodeState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box, and the controls wrap and the text breaks inside it.",
+        example: <SpanAnnotatorNarrowState />,
+      },
+    ],
+    accessibility: [
+      "Each tag button is named by its code and its label, such as \"UNC Unclear\", so the name holds the text people see on it.",
+      "Each highlight is a native mark element with visually hidden text before it (\"Unclear: \") and after it (\" (end of Unclear)\"), because a mark alone isn't announced. The short code beside a highlight is decoration and is hidden from screen readers, and so is the code in the span list. The label is read instead.",
+      "A tag is never shown by color alone. Each tag has a code and an underline style, and the code is written next to the highlight.",
+      "Mouse selection works on the real text, so the browser's own selection, copy and find work as usual. Keyboard selection uses a labelled read-only textarea with a hint, so the usual caret and selection keys work.",
+      "The keyboard toggle reads \"Select with the keyboard\", and \"Done selecting\" while keyboard mode is on. It has no pressed state, because the label already says which mode it is in.",
+      "A status line shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. Tagging and removing are announced in a separate status region, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
+      "Each Remove button is named \"Remove span 1, Unclear\", with the position and label hidden visually. After a removal, focus moves to a nearby Remove button or the \"Tagged spans\" heading, so it is never lost.",
+      "In form mode, \"Submitting annotations.\" and \"Annotations submitted.\" are announced from a status region outside the form, because a busy form can silence live regions inside it. A failed submit shows \"Could not submit. Try again.\" in an alert, and focus returns to the submit button if the submit took it away.",
+      "Invalid configuration and invalid spans each show an alert that lists every problem.",
+      "The layout follows the width of the component's container, not the viewport. Colors come from the shadcn tokens, so the component follows light and dark themes.",
+      "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes, used with the keyboard alone and tried in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Pass the revision your backend stores with the text, and make a new one whenever the text changes. Spans made on another revision are rejected, not carried over.",
+      "Keep the source text exactly as stored. Don't trim it or change its Unicode form or line endings before passing it in, or the offsets won't match the text you saved.",
+      "Resolve spans that have gone stale yourself, for example by re-annotating or by mapping them to the new text. The component only rejects them.",
+      "Set the page language with <html lang>, so screen readers pronounce the text correctly.",
+      <>
+        Decide whether tagging nothing counts as an answer. By default it
+        does. Set <code>required</code> when it should not.
+      </>,
+      "Store the decision, and keep the quote with each span. It is what lets you check later that the offsets still point at the same words.",
+      "Treat the text as untrusted model output. It is shown as plain text, and you shouldn't build markup from it.",
+      "Don't present synthetic text as real model output. Label it, as the demo above does.",
+    ],
+    limitations: [
+      "Overlapping spans are rejected in this release. Touching spans are fine.",
+      "Plain text only. There is no rich text and no markup inside the response.",
+      "Tag and remove announcements, and the selected quote in the status line, shorten a quote to its first 60 characters, followed by \"…\". The full quote stays on the page and in the span list.",
+      "The keyboard textarea relies on the page's base styles to use the same font as the rendered text: Tailwind's preflight sets font: inherit on form controls. Without preflight it may fall back to the browser's default textarea font.",
+      "Sentence and character boundaries use the browser's default locale, not the page language.",
+      "Touch selection isn't specially handled and hasn't been tested on touch devices.",
+      "\"Select the whole sentence\" needs Intl.Segmenter. Where it is missing, the button isn't shown, and the keyboard and mouse selection still work. Without Intl.Segmenter a selection still avoids splitting a surrogate pair, so an emoji stays whole, but it can split a longer sequence such as a family emoji or a letter with a combining accent.",
+      "A tag's description is kept with the tag and is not displayed in this release.",
+      "No virtualization. A very long text renders in full.",
+      "Invalid configuration and invalid spans are rejected, not repaired: each shows an alert that says why.",
     ],
   },
 } satisfies Record<string, ComponentDoc>;

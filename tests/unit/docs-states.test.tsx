@@ -12,6 +12,19 @@ import {
   LeaderboardMissingDataState,
   LeaderboardNarrowState,
 } from "../../components/demos/states/model-leaderboard-states";
+import { SpanAnnotatorDemo } from "../../components/demos/span-annotator-demo";
+import {
+  SpanAnnotatorEmptyState,
+  SpanAnnotatorNarrowState,
+  SpanAnnotatorOverlapState,
+  SpanAnnotatorStaleState,
+  SpanAnnotatorUnicodeState,
+} from "../../components/demos/states/span-annotator-states";
+import {
+  describeSpanIssue,
+  validateSpans,
+} from "../../registry/evalcn/ui/span-annotator-state";
+import { spanSources, staleSpanValue, spanTags } from "../../fixtures/spans";
 import { EvalMatrixDemo } from "../../components/demos/eval-matrix-demo";
 import {
   EvalMatrixEmptyState,
@@ -65,6 +78,11 @@ const stateComponents: Record<string, ComponentType> = {
   LeaderboardInvalidRanksState,
   LeaderboardMissingDataState,
   LeaderboardNarrowState,
+  SpanAnnotatorEmptyState,
+  SpanAnnotatorStaleState,
+  SpanAnnotatorOverlapState,
+  SpanAnnotatorUnicodeState,
+  SpanAnnotatorNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -227,6 +245,7 @@ describe("docs state demos", () => {
     ["ReviewQueueNarrowState"],
     ["EvalMatrixNarrowState"],
     ["LeaderboardNarrowState"],
+    ["SpanAnnotatorNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -256,6 +275,60 @@ describe("component docs content", () => {
       expect(doc.appResponsibilities.length).toBeGreaterThanOrEqual(3);
     }
   );
+
+  it("shows the empty-response line in the empty Span Annotator state", () => {
+    render(<SpanAnnotatorEmptyState />);
+    expect(screen.getByText("Empty response")).toBeInTheDocument();
+  });
+
+  it("shows the stale-revision line in an alert in the stale Span Annotator state", () => {
+    render(<SpanAnnotatorStaleState />);
+    const issue = validateSpans(spanSources[0], spanTags, staleSpanValue)[0];
+    expect(issue.code).toBe("stale-revision");
+    expect(screen.getByRole("alert")).toHaveTextContent(describeSpanIssue(issue));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      'Span "span-stale" was made on revision "r0", but the text is now revision "r1".'
+    );
+  });
+
+  it("shows the overlap line in an alert in the overlap Span Annotator state", () => {
+    render(<SpanAnnotatorOverlapState />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/overlaps span/);
+    expect(alert).toHaveTextContent(/Overlapping spans aren't supported yet\./);
+  });
+
+  it("wraps an emoji in a highlight whose text equals its quote", () => {
+    const { container } = render(<SpanAnnotatorUnicodeState />);
+    const marks = container.querySelectorAll("mark");
+    expect(marks.length).toBeGreaterThan(0);
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const texts = [...marks].map((mark) => {
+      const copy = mark.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll("[data-span-decoration]").forEach((node) => node.remove());
+      return copy.textContent;
+    });
+    expect(texts).toContain(family);
+  });
+
+  it("renders the Span Annotator demo, says its data is invented and shows the submitted decision", async () => {
+    const user = userEvent.setup();
+    render(<SpanAnnotatorDemo />);
+    expect(screen.getByText(/Synthetic data\./)).toBeInTheDocument();
+    expect(screen.getByText(/not model output/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Submit annotations" }));
+    const decision = await screen.findByTestId("span-decision");
+    expect(decision).toHaveTextContent('"sourceId": "response-plain"');
+    expect(decision).toHaveTextContent('"revision": "r1"');
+    expect(decision).toHaveTextContent('"quote": "made of solid gold"');
+  });
+
+  it("lists five states for Span Annotator, with unique ids", () => {
+    const states = componentDocs["span-annotator"].states ?? [];
+    expect(states).toHaveLength(5);
+    expect(new Set(states.map((state) => state.id)).size).toBe(5);
+  });
 
   it("lists four states for Eval Matrix, with unique ids", () => {
     const states = componentDocs["eval-matrix"].states ?? [];

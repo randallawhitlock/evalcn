@@ -63,8 +63,9 @@ const roadmap: ReadonlyArray<{
     items: [
       {
         name: "Span Annotator",
-        summary: "Label ranges of text inside a response.",
-        status: "planned",
+        summary: "Tag ranges of text inside a response, with the mouse or the keyboard.",
+        status: "preview",
+        href: "/docs/span-annotator",
       },
     ],
   },
