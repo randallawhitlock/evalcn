@@ -2110,7 +2110,7 @@ export const componentDocs = {
       "A selectable cell is a button whose name reads the row, the column and the value, with the threshold label when it was missed. The chosen cell is marked with aria-current and a heavier border.",
       "Sorted headers set aria-sort, and the arrow beside the label is decoration. The sort buttons and the cells have visible focus rings and at least 44px of height.",
       "A summary under the table gives each column's lowest and highest value and how many rows have no result.",
-      "If the cell you were on becomes unselectable, such as when its value turns null, focus moves to the nearest tab stop instead of falling back to the page.",
+      "If the cell you were on becomes unselectable, such as when its value turns null, focus moves to the selected cell, or to the first selectable cell if none is selected, instead of falling back to the page.",
       "The layout follows the width of the component's container, not the viewport. A wide table scrolls inside its own region, and the row labels stay in view.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
@@ -2242,7 +2242,8 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The models, in the order you want them shown. Each has a stable,
+            The models, in rank order. To view them in another order, use{" "}
+            <code>sort</code> and <code>onSortChange</code>. Each has a stable,
             unique, non-empty <code>id</code>, a <code>label</code>, a{" "}
             <code>rank</code>, a <code>sampleCount</code>, its{" "}
             <code>metrics</code> and an optional <code>previousRank</code>.

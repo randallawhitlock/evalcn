@@ -102,6 +102,31 @@ test.describe("Eval Matrix", () => {
     expect(order).toEqual(["Model B", "Model A", "Model C", "Model D"]);
   });
 
+  test("keeps the focused sort button inside the scroll container at 320px", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await gotoExample(page, { sort: "1", width: "320" });
+
+    const latencyButton = page
+      .getByRole("columnheader", { name: /^Latency/ })
+      .getByRole("button");
+    for (let presses = 0; presses < 6 && !(await isFocused(latencyButton)); presses++) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(latencyButton).toBeFocused();
+
+    const scroller = page.locator("[data-slot='eval-matrix'] > div").first();
+    const [button, box] = await Promise.all([
+      latencyButton.boundingBox(),
+      scroller.boundingBox(),
+    ]);
+    if (!button || !box) throw new Error("A box has no layout.");
+
+    expect(button.x).toBeGreaterThanOrEqual(box.x - 0.5);
+    expect(button.x + button.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
+  });
+
   test("keeps the focused cell clear of the sticky row header at 320px", async ({
     page,
   }) => {

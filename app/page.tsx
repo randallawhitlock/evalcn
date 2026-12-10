@@ -52,7 +52,7 @@ const roadmap: ReadonlyArray<{
       },
       {
         name: "Model Leaderboard",
-        summary: "Models ranked on the metrics you choose.",
+        summary: "Models listed by the ranks you give them, with intervals and sample counts.",
         status: "preview",
         href: "/docs/model-leaderboard",
       },

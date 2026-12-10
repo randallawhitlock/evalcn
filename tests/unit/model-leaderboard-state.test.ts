@@ -86,6 +86,18 @@ describe("validateLeaderboard ids", () => {
   });
 });
 
+it("rejects whitespace-only entry and metric ids", () => {
+  expect(
+    validateLeaderboard({
+      entries: [entry("  ", 1), entry("a", 2)],
+      metrics: [metrics[0], { ...metrics[1], id: " \t" }],
+    }),
+  ).toEqual([
+    { type: "invalid-entry-id", index: 0 },
+    { type: "invalid-metric-id", index: 1 },
+  ]);
+});
+
 it("rejects bad intervals, intervals without values, non-finite values and unknown metrics", () => {
   const entries = [
     entry("a", 1, {
@@ -210,6 +222,9 @@ it("marks ties", () => {
   const entries = entriesWithRanks([1, 2, 2, 4]);
   expect(entries.map((e) => isTied(entries, e))).toEqual([false, true, true, false]);
   expect(isTied([entries[0]], entries[0])).toBe(false);
+  // A copy of an entry is still the same entry.
+  expect(isTied(entries, { ...entries[0] })).toBe(false);
+  expect(isTied(entries, { ...entries[1] })).toBe(true);
 });
 
 it("works out rank change", () => {

@@ -30,16 +30,14 @@
  */
 
 
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "@/lib/utils";
 
 import {
   describeEvalMatrixError,
-  getCellValue,
   missesThreshold,
   sortEvalMatrixRows,
-  summarizeEvalMatrixColumn,
   validateEvalMatrix,
   type EvalMatrixCell,
   type EvalMatrixColumn,
@@ -107,18 +105,83 @@ export function EvalMatrix({
   // The cell button that last had focus. Transient: it only decides the tab stop.
   const [activeCell, setActiveCell] = useState<EvalMatrixCellRef | null>(null);
   const focusedKeyRef = useRef<string | null>(null);
-  const tabStopKeyRef = useRef<string | null>(null);
+
+  const errors = useMemo(
+    () => validateEvalMatrix({ rows, columns, cells, sort }),
+    [rows, columns, cells, sort],
+  );
+  // First cell wins for a repeated pair, as getCellValue does. Read the grid and summaries from this.
+  const cellMap = useMemo(() => {
+    const byRow = new Map<string, Map<string, number | null>>();
+    for (const cell of cells) {
+      let byColumn = byRow.get(cell.rowId);
+      if (!byColumn) {
+        byColumn = new Map();
+        byRow.set(cell.rowId, byColumn);
+      }
+      if (!byColumn.has(cell.columnId)) byColumn.set(cell.columnId, cell.value);
+    }
+    return byRow;
+  }, [cells]);
+  const sortedRows = useMemo(
+    () => sortEvalMatrixRows(rows, cells, sort ?? null),
+    [rows, cells, sort],
+  );
+  const sortWired = onSortChange !== undefined;
+  const selectWired = onCellSelect !== undefined;
+
+  // Display order: rows as sorted, columns as given.
+  const grid = useMemo(
+    () =>
+      sortedRows.map((row) => {
+        const byColumn = cellMap.get(row.id);
+        return columns.map((column) => {
+          const value = byColumn?.get(column.id) ?? null;
+          return { row, column, value, selectable: selectWired && (value !== null || selectEmpty) };
+        });
+      }),
+    [sortedRows, columns, cellMap, selectWired, selectEmpty],
+  );
+  const summaries = useMemo(
+    () =>
+      columns.map((column) => {
+        let min: number | null = null;
+        let max: number | null = null;
+        let missing = 0;
+        for (const row of rows) {
+          const value = cellMap.get(row.id)?.get(column.id) ?? null;
+          if (value === null) {
+            missing += 1;
+            continue;
+          }
+          if (min === null || value < min) min = value;
+          if (max === null || value > max) max = value;
+        }
+        return { min, max, missing };
+      }),
+    [rows, columns, cellMap],
+  );
+  const flat = useMemo(() => grid.flat(), [grid]);
+  const selectableCount = flat.filter((entry) => entry.selectable).length;
+  const matches = (
+    entry: (typeof flat)[number],
+    ref: EvalMatrixCellRef | null | undefined,
+  ) => entry.selectable && ref != null && entry.row.id === ref.rowId && entry.column.id === ref.columnId;
+  const tabStop =
+    flat.find((entry) => matches(entry, activeCell)) ??
+    flat.find((entry) => matches(entry, selectedCell)) ??
+    flat.find((entry) => entry.selectable);
+  const tabStopKey = tabStop ? cellKey(tabStop.row.id, tabStop.column.id) : null;
 
   // When the focused cell's button unmounts, move focus to the new tab stop instead of <body>.
   useLayoutEffect(() => {
     const focusedKey = focusedKeyRef.current;
     if (focusedKey === null || buttonRefs.current.has(focusedKey)) return;
-    const next = tabStopKeyRef.current ? buttonRefs.current.get(tabStopKeyRef.current) : undefined;
+    const next = tabStopKey ? buttonRefs.current.get(tabStopKey) : undefined;
     if (next) {
       next.focus();
       next.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-    }
-    else focusedKeyRef.current = null;
+    } else focusedKeyRef.current = null;
   });
 
   const rootClass = cn("@container rounded-xl border bg-card text-card-foreground", className);
@@ -128,7 +191,6 @@ export function EvalMatrix({
     </h2>
   );
 
-  const errors = validateEvalMatrix({ rows, columns, cells, sort });
   if (errors.length > 0) {
     return (
       <section data-slot="eval-matrix" aria-labelledby={headingId} className={rootClass}>
@@ -154,38 +216,6 @@ export function EvalMatrix({
       </section>
     );
   }
-
-  const sortedRows = sortEvalMatrixRows(rows, cells, sort ?? null);
-  const sortWired = onSortChange !== undefined;
-  const selectWired = onCellSelect !== undefined;
-
-  // Display order: rows as sorted, columns as given.
-  const grid = sortedRows.map((row) =>
-    columns.map((column) => {
-      const value = getCellValue(cells, row.id, column.id);
-      return { row, column, value, selectable: selectWired && (value !== null || selectEmpty) };
-    }),
-  );
-  const flat = grid.flat();
-  const selectableCount = flat.filter((entry) => entry.selectable).length;
-  const selectedEntry = selectedCell
-    ? flat.find(
-        (entry) =>
-          entry.selectable &&
-          entry.row.id === selectedCell.rowId &&
-          entry.column.id === selectedCell.columnId,
-      )
-    : undefined;
-  const activeEntry = activeCell
-    ? flat.find(
-        (entry) =>
-          entry.selectable &&
-          entry.row.id === activeCell.rowId &&
-          entry.column.id === activeCell.columnId,
-      )
-    : undefined;
-  const tabStop = activeEntry ?? selectedEntry ?? flat.find((entry) => entry.selectable);
-  tabStopKeyRef.current = tabStop ? cellKey(tabStop.row.id, tabStop.column.id) : null;
 
   function onCellKeyDown(
     event: KeyboardEvent<HTMLButtonElement>,
@@ -242,12 +272,13 @@ export function EvalMatrix({
       default:
         return;
     }
-    event.preventDefault();
     const entry = target ? grid[target.r]?.[target.c] : undefined;
     const button = entry
       ? buttonRefs.current.get(cellKey(entry.row.id, entry.column.id))
       : undefined;
-    if (button) {
+    // With nowhere to go, let the key fall through to native scrolling.
+    if (button && button !== event.currentTarget) {
+      event.preventDefault();
       button.focus();
       // Focus alone doesn't always scroll a partly clipped cell into the wrapper.
       button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -302,6 +333,9 @@ export function EvalMatrix({
                       <button
                         type="button"
                         onClick={() => onSortChange(nextSort(column))}
+                        onFocus={(event) =>
+                          event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+                        }
                         className={cn(
                           "min-h-11 rounded-md px-2 text-left font-medium hover:bg-accent hover:text-accent-foreground",
                           focusRing,
@@ -403,8 +437,8 @@ export function EvalMatrix({
         </table>
       </div>
       <ul className="space-y-1 border-t p-4 text-sm text-muted-foreground @min-[32rem]:px-6">
-        {columns.map((column) => {
-          const summary = summarizeEvalMatrixColumn(rows, cells, column.id);
+        {columns.map((column, columnIndex) => {
+          const summary = summaries[columnIndex] ?? { min: null, max: null, missing: rows.length };
           return (
             <li key={column.id}>
               {summary.min === null || summary.max === null

@@ -339,6 +339,68 @@ describe("EvalMatrix", () => {
     }
   });
 
+  it("does not prevent an arrow key that has nowhere to go", async () => {
+    const user = userEvent.setup();
+    render(<EvalMatrix {...base} onCellSelect={() => {}} />);
+    await user.tab();
+    await user.keyboard("{End}");
+    const last = screen.getByRole("button", { name: "Model A, Cost: $0.20" });
+    expect(last).toHaveFocus();
+    // fireEvent returns true when the default was not prevented.
+    expect(fireEvent.keyDown(last, { key: "ArrowRight" })).toBe(true);
+    expect(fireEvent.keyDown(last, { key: "End" })).toBe(true);
+    expect(fireEvent.keyDown(last, { key: "ArrowUp" })).toBe(true);
+    expect(fireEvent.keyDown(last, { key: "ArrowLeft" })).toBe(false);
+  });
+
+  it("scrolls a sort button into view when it takes focus", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const user = userEvent.setup();
+      render(<EvalMatrix {...base} sort={null} onSortChange={() => {}} />);
+      for (const button of screen.getAllByRole("button")) {
+        scrollIntoView.mockClear();
+        await user.click(button);
+        expect(button).toHaveFocus();
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(button);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+      }
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("shows the right value in every cell of a wide, tall matrix", () => {
+    const wideRows: EvalMatrixRow[] = Array.from({ length: 20 }, (_, r) => ({ id: `r${r}`, label: `Row ${r}` }));
+    const wideColumns: EvalMatrixColumn[] = Array.from({ length: 250 }, (_, c) => ({
+      id: `c${c}`,
+      label: `Col ${c}`,
+      direction: "higher-is-better",
+      format: (v) => `v${v}`,
+    }));
+    const wideCells: EvalMatrixCell[] = [];
+    wideRows.forEach((row, r) =>
+      wideColumns.forEach((column, c) => {
+        wideCells.push({ rowId: row.id, columnId: column.id, value: c % 7 === 0 && r % 2 === 1 ? null : r * 1000 + c });
+      }),
+    );
+    render(<EvalMatrix label="Wide" rows={wideRows} columns={wideColumns} cells={wideCells} />);
+    const table = screen.getByRole("table", { name: "Wide" });
+    const bodyRows = within(table).getAllByRole("row").slice(1);
+    expect(bodyRows).toHaveLength(20);
+    for (const r of [0, 9, 19]) {
+      const tds = within(bodyRows[r]).getAllByRole("cell");
+      expect(tds).toHaveLength(250);
+      for (const c of [0, 1, 124, 125, 249]) {
+        const expected = c % 7 === 0 && r % 2 === 1 ? "No result" : `v${r * 1000 + c}`;
+        expect(tds[c].textContent).toBe(expected);
+      }
+    }
+  });
+
   it("has no axe violations with selectable cells, one missing its threshold", async () => {
     // Model B's accuracy (0.5) misses the 0.60 target.
     const { container } = render(<EvalMatrix {...base} onCellSelect={() => {}} />);

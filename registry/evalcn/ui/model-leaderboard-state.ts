@@ -81,6 +81,10 @@ export type LeaderboardConfigError =
   | { type: "unknown-plot-metric"; metricId: string }
   | { type: "unknown-sort-metric"; metricId: string };
 
+function isValidId(id: unknown): id is string {
+  return typeof id === "string" && id.trim() !== "";
+}
+
 function isPositiveInteger(value: number): boolean {
   return Number.isInteger(value) && value >= 1;
 }
@@ -98,7 +102,7 @@ export function validateLeaderboard(input: {
   const entryIds = new Set<string>();
   const reportedEntryIds = new Set<string>();
   entries.forEach((entry, index) => {
-    if (typeof entry.id !== "string" || entry.id === "") {
+    if (!isValidId(entry.id)) {
       errors.push({ type: "invalid-entry-id", index });
     } else if (entryIds.has(entry.id)) {
       if (!reportedEntryIds.has(entry.id)) {
@@ -113,7 +117,7 @@ export function validateLeaderboard(input: {
   const metricIds = new Set<string>();
   const reportedMetricIds = new Set<string>();
   metrics.forEach((metric, index) => {
-    if (typeof metric.id !== "string" || metric.id === "") {
+    if (!isValidId(metric.id)) {
       errors.push({ type: "invalid-metric-id", index });
     } else if (metricIds.has(metric.id)) {
       if (!reportedMetricIds.has(metric.id)) {
@@ -234,7 +238,7 @@ export function sortLeaderboardEntries(
 
 /** True when another entry shares this entry's rank. */
 export function isTied(entries: readonly LeaderboardEntry[], entry: LeaderboardEntry): boolean {
-  return entries.some((other) => other !== entry && other.rank === entry.rank);
+  return entries.some((other) => other.id !== entry.id && other.rank === entry.rank);
 }
 
 export type RankChange =
