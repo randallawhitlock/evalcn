@@ -970,7 +970,38 @@ describe("ReviewQueue skip, flag and undo", () => {
 });
 
 describe("ReviewQueue draft protection", () => {
-  it("keeps the draft when an undo no longer leaves the item by the time the reviewer decides", async () => {
+  it("keeps the draft when a list change leaves undo nowhere to go by the time the reviewer discards", async () => {
+    // Undo would return to b. While the confirmation is open the consumer
+    // removes b, so the newest record left is the move from a, whose target
+    // is a, the item already active. Discard must not throw the draft away.
+    const onDraftDiscard = vi.fn();
+    let dirtyA = false;
+    const { user, calls, setItems, recorder } = renderHarness({
+      initialActiveId: "a",
+      isDirty: (item) => item.id === "a" && dirtyA,
+      onDraftDiscard,
+    });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    dirtyA = true;
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    act(() =>
+      setItems([
+        { id: "a", text: "First" },
+        { id: "c", text: "Third" },
+      ]),
+    );
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onDraftDiscard).not.toHaveBeenCalled();
+    expect(calls).toEqual([
+      ["b", "next"],
+      ["a", "previous"],
+    ]);
+    expect(recorder.undos).toEqual([]);
+  });
+
+  it("undo on the item it would return to makes no move call", async () => {
     // Undo would return to a; while the confirmation is open the consumer
     // moves to a, so the pending confirmation is dropped. Pressing Undo again
     // on a with a clean target runs without asking and without a move call.
