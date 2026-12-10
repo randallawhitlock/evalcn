@@ -213,10 +213,52 @@ function sourceRangeFrom(block: HTMLElement, textLength: number, range: Range): 
   };
 }
 
-function CodeChip({ code, decoration = false }: { code: string; decoration?: boolean }) {
+/**
+ * The source range a selection covers: "outside" when no range touches the
+ * text block, null when the ranges that touch it hold no source text. Gecko
+ * splits a drag across user-select: none content (the decorations) into
+ * several ranges, so every range counts: the result runs from the earliest
+ * start to the latest end. Ranges that miss the block are ignored.
+ */
+function sourceRangeFromSelection(
+  block: HTMLElement,
+  textLength: number,
+  selection: Selection,
+): SpanRange | null | "outside" {
+  let touched = false;
+  let start = textLength;
+  let end = 0;
+  for (let index = 0; index < selection.rangeCount; index += 1) {
+    const range = selection.getRangeAt(index);
+    if (range.collapsed) continue;
+    const mapped = sourceRangeFrom(block, textLength, range);
+    if (mapped === "outside") continue;
+    touched = true;
+    if (mapped.start === mapped.end) continue;
+    start = Math.min(start, mapped.start);
+    end = Math.max(end, mapped.end);
+  }
+  if (!touched) return "outside";
+  return start < end ? { start, end } : null;
+}
+
+/**
+ * A tag's short code. Hidden from assistive tech by default, because the tag's
+ * label is read next to it. A control keeps it in its name, so that the name
+ * holds the visible text (WCAG 2.5.3).
+ */
+function CodeChip({
+  code,
+  decoration = false,
+  ariaHidden = true,
+}: {
+  code: string;
+  decoration?: boolean;
+  ariaHidden?: boolean;
+}) {
   return (
     <span
-      aria-hidden="true"
+      aria-hidden={ariaHidden || undefined}
       data-span-decoration={decoration || undefined}
       className="mx-0.5 inline-block rounded-sm border border-border bg-background px-1 align-baseline font-mono text-xs leading-5 font-medium whitespace-nowrap text-foreground select-none"
     >
@@ -279,9 +321,11 @@ function renderText(text: string, spans: readonly Span[], tagsById: ReadonlyMap<
 
 interface Submission {
   generation: number;
-  status: "pending" | "error";
+  status: "pending" | "error" | "done";
   /** The element that had focus when the submission started. */
   focus: Element | null;
+  /** The value that was submitted; "done" shows only while it is still current. */
+  value: SpanAnnotatorValue;
 }
 
 interface PendingSelection {
@@ -347,6 +391,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const [announcement, setAnnouncement] = useState("");
 
   const isSubmitting = current?.status === "pending" || externalSubmitting;
+  const didSubmit = current?.status === "done" && current.value === value;
   const isDisabled = disabled || isSubmitting;
 
   const completion = getSpanAnnotatorCompletion(source, tags, value, { required });
@@ -375,16 +420,16 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       const block = textRef.current;
       const selection = block?.ownerDocument.getSelection();
       if (!block || !selection || selection.rangeCount === 0) return;
-      const range = selection.getRangeAt(0);
 
-      if (range.collapsed) {
-        if (block.contains(range.startContainer)) setPending(null);
+      const first = selection.getRangeAt(0);
+      if (selection.rangeCount === 1 && first.collapsed) {
+        if (block.contains(first.startContainer)) setPending(null);
         return;
       }
 
-      const mapped = sourceRangeFrom(block, text.length, range);
+      const mapped = sourceRangeFromSelection(block, text.length, selection);
       if (mapped === "outside") return;
-      const next = mapped.start === mapped.end ? null : snapToGraphemes(text, mapped);
+      const next = mapped === null ? null : snapToGraphemes(text, mapped);
       setPending((latest) => nextPending(latest, text, next));
     }
 
@@ -434,16 +479,14 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     setSubmission((latest) => (latest?.status === "error" ? null : latest));
   }
 
-  function settle(submitted: number, failed: boolean) {
+  function settle(submitted: number, next: "error" | "done") {
     if (submissionLock.current === submitted) {
       submissionLock.current = null;
     }
 
     setSubmission((latest) =>
       latest?.generation === submitted && latest.status === "pending"
-        ? failed
-          ? { ...latest, status: "error" }
-          : null
+        ? { ...latest, status: next }
         : latest,
     );
   }
@@ -469,14 +512,15 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       generation: submitted,
       status: "pending",
       focus: event.currentTarget.ownerDocument.activeElement,
+      value,
     });
 
     try {
       await props.onSubmit(decision);
-      settle(submitted, false);
+      settle(submitted, "done");
     } catch (error) {
       // Settle first, so an onError that throws cannot leave the form stuck.
-      settle(submitted, true);
+      settle(submitted, "error");
       notifyError(props.onError, error);
     }
   }
@@ -511,26 +555,29 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     </h2>
   );
 
-  const shell = (children: ReactNode) =>
+  const rootClass = cn("@container rounded-xl border bg-card text-card-foreground", className);
+  const bodyClass = "space-y-5 p-4 @min-[32rem]:p-6";
+
+  const shell = (children: ReactNode, outcome: ReactNode = null) =>
     isForm ? (
-      <form
+      <div
         data-slot="span-annotator"
         data-state={isSubmitting ? "pending" : undefined}
-        aria-labelledby={headingId}
-        aria-busy={isSubmitting}
-        onSubmit={handleSubmit}
-        className={cn("@container rounded-xl border bg-card text-card-foreground", className)}
+        className={rootClass}
       >
-        <div className="space-y-5 p-4 @min-[32rem]:p-6">{children}</div>
-      </form>
+        <form
+          aria-labelledby={headingId}
+          aria-busy={isSubmitting}
+          onSubmit={handleSubmit}
+          className={bodyClass}
+        >
+          {children}
+        </form>
+        {outcome}
+      </div>
     ) : (
-      <div
-        role="group"
-        data-slot="span-annotator"
-        aria-labelledby={headingId}
-        className={cn("@container rounded-xl border bg-card text-card-foreground", className)}
-      >
-        <div className="space-y-5 p-4 @min-[32rem]:p-6">{children}</div>
+      <div role="group" data-slot="span-annotator" aria-labelledby={headingId} className={rootClass}>
+        <div className={bodyClass}>{children}</div>
       </div>
     );
 
@@ -605,7 +652,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
               onClick={(event) => tagSelection(tag, event)}
               className={buttonClass}
             >
-              <CodeChip code={tag.code} />
+              <CodeChip code={tag.code} ariaHidden={false} />{" "}
               {tag.label}
             </button>
           ))}
@@ -703,5 +750,12 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         requiredAlert
       )}
     </>,
+    // Outside the form: aria-busy can silence live regions inside it.
+    <p
+      role="status"
+      className="px-4 pb-4 text-sm @min-[32rem]:px-6 @min-[32rem]:pb-6 empty:sr-only"
+    >
+      {isSubmitting ? "Submitting annotations." : didSubmit ? "Annotations submitted." : null}
+    </p>,
   );
 }

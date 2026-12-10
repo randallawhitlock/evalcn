@@ -200,7 +200,7 @@ describe("SpanAnnotator", () => {
     const block = textBlock(container);
 
     expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
-    expect(tagButton("Unclear")).toBeDisabled();
+    expect(tagButton("UNC Unclear")).toBeDisabled();
 
     // Start between "e" and its combining accent, end inside the family emoji:
     // both ends grow outward to whole graphemes.
@@ -216,7 +216,7 @@ describe("SpanAnnotator", () => {
     await select([textIn(heading), 0], [textIn(heading), 4]);
     expect(screen.getByText(`Selected: “${quote}”`)).toBeInTheDocument();
 
-    await user.click(tagButton("Unclear"));
+    await user.click(tagButton("UNC Unclear"));
 
     const added = createSpan(source, { start, end }, "unclear");
     expect(added.quote).toBe(quote);
@@ -235,7 +235,7 @@ describe("SpanAnnotator", () => {
     await select(pointAt(block, "Tickets"), pointAt(block, "Tickets", 7));
     await user.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
-    expect(tagButton("Unclear")).toBeDisabled();
+    expect(tagButton("UNC Unclear")).toBeDisabled();
   });
 
   it("never puts decoration characters in a quote when the selection crosses a highlight", async () => {
@@ -261,7 +261,7 @@ describe("SpanAnnotator", () => {
     expect(screen.getByText("Selected: “. Its”")).toBeInTheDocument();
     await select([textIn(endText), 3], pointAt(block, ". Its", 5));
     expect(screen.getByText("Selected: “. Its”")).toBeInTheDocument();
-    await user.click(tagButton("Unclear"));
+    await user.click(tagButton("UNC Unclear"));
 
     const after = createSpan(source, { start: existing.end, end: existing.end + 5 }, "unclear");
     expect(onChange).toHaveBeenLastCalledWith([existing, after]);
@@ -270,7 +270,7 @@ describe("SpanAnnotator", () => {
     const label = block.querySelector(`mark[data-span-id="${existing.id}"] [data-span-decoration]`);
     await select(pointAt(block, "opened"), [textIn(label), 4]);
     expect(screen.getByText("Selected: “opened in ”")).toBeInTheDocument();
-    await user.click(tagButton("Unsupported claim"));
+    await user.click(tagButton("UNS Unsupported claim"));
 
     const before = createSpan(
       source,
@@ -298,7 +298,7 @@ describe("SpanAnnotator", () => {
     await select([textIn(heading), 3], pointAt(block, "museum", 6));
     const end = source.text.indexOf("museum") + 6;
     expect(screen.getByText("Selected: “  The museum”", exact)).toBeInTheDocument();
-    await user.click(tagButton("Unclear"));
+    await user.click(tagButton("UNC Unclear"));
 
     const first = createSpan(source, { start: 0, end }, "unclear");
     expect(first.quote).toBe("  The museum");
@@ -320,7 +320,7 @@ describe("SpanAnnotator", () => {
 
     await select(pointAt(block, "$5"), [textIn(clear), 2]);
     expect(screen.getByText("Selected: “$5.  ”", exact)).toBeInTheDocument();
-    await user.click(tagButton("Factual error"));
+    await user.click(tagButton("ERR Factual error"));
 
     const last = createSpan(
       source,
@@ -341,13 +341,13 @@ describe("SpanAnnotator", () => {
 
     await select(pointAt(block, "opened"), [quoteNode(), 2]);
     expect(screen.getByText(overlapMessage)).toBeInTheDocument();
-    for (const tag of tags) expect(tagButton(tag.label)).toBeDisabled();
+    for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
 
     // Ending exactly where the span starts touches it, which is allowed.
     await select(pointAt(block, "opened"), [quoteNode(), 0]);
     expect(screen.queryByText(overlapMessage)).not.toBeInTheDocument();
     expect(screen.getByText("Selected: “opened in ”")).toBeInTheDocument();
-    await user.click(tagButton("Unclear"));
+    await user.click(tagButton("UNC Unclear"));
 
     const before = createSpan(
       source,
@@ -359,7 +359,7 @@ describe("SpanAnnotator", () => {
     // Starting exactly where the span ends touches it too.
     await select([quoteNode(), 4], pointAt(block, ". Its", 5));
     expect(screen.queryByText(overlapMessage)).not.toBeInTheDocument();
-    await user.click(tagButton("Unsupported claim"));
+    await user.click(tagButton("UNS Unsupported claim"));
 
     const after = createSpan(source, { start: existing.end, end: existing.end + 5 }, "unsupported");
     expect(onChange).toHaveBeenLastCalledWith([before, existing, after]);
@@ -394,7 +394,7 @@ describe("SpanAnnotator", () => {
     expect(block.textContent).toBe(source.text);
 
     await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
-    for (const tag of tags) expect(tagButton(tag.label)).toBeDisabled();
+    for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove span 1, Factual error" })).toBeDisabled();
     expect(submit()).toBeDisabled();
 
@@ -558,10 +558,101 @@ describe("SpanAnnotator", () => {
 
     await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
     expect(screen.getByText("Selected: “museum”")).toBeInTheDocument();
-    for (const tag of tags) expect(tagButton(tag.label)).toBeDisabled();
+    for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
     expect(screen.getByRole("button", { name: "Clear selection" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove span 1, Factual error" })).toBeDisabled();
     expect(submit()).toBeDisabled();
+  });
+
+  it("names each tag button by its visible code and its label", () => {
+    const { container } = render(<Harness initial={[spanOver("1990", "error")]} />);
+
+    for (const tag of tags) {
+      const button = tagButton(`${tag.code} ${tag.label}`);
+      expect(within(button).getByText(tag.code)).not.toHaveAttribute("aria-hidden");
+    }
+    // Chips that aren't part of a control stay hidden: the mark and the list item name the tag.
+    const markChip = textBlock(container).querySelector("mark + [data-span-decoration]");
+    expect(markChip).toHaveAttribute("aria-hidden", "true");
+    const item = within(screen.getByRole("list", { name: "Tagged spans" })).getByRole("listitem");
+    expect(within(item).getByText("ERR")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("maps every range when the browser splits a selection around decorations", async () => {
+    const existing = spanOver("1990", "error");
+    const { container } = render(<Harness initial={[existing]} />);
+    const block = textBlock(container);
+    const heading = screen.getByRole("heading", { name: "Assistant reply" });
+
+    const rangeOf = (start: [Node, number], end: [Node, number]) => {
+      const range = document.createRange();
+      range.setStart(...start);
+      range.setEnd(...end);
+      return range;
+    };
+    const [before] = pointAt(block, "opened");
+    // Firefox splits a drag across user-select: none content into one range per side,
+    // here with a third range outside the text, which is ignored.
+    const ranges = [
+      rangeOf([textIn(heading), 0], [textIn(heading), 4]),
+      rangeOf(pointAt(block, "opened"), [before, before.nodeValue?.length ?? 0]),
+      rangeOf(pointAt(block, ". Its"), pointAt(block, ". Its", 5)),
+    ];
+    const selection = document.getSelection();
+    if (!selection) throw new Error("no selection");
+    const rangeCount = vi.spyOn(selection, "rangeCount", "get").mockReturnValue(ranges.length);
+    const getRangeAt = vi.spyOn(selection, "getRangeAt").mockImplementation((index) => {
+      const range = ranges[index];
+      if (!range) throw new Error(`no range ${index}`);
+      return range;
+    });
+    try {
+      act(() => {
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+    } finally {
+      rangeCount.mockRestore();
+      getRangeAt.mockRestore();
+    }
+
+    expect(screen.getByText("Selected: “opened in 1990. Its”")).toBeInTheDocument();
+    expect(screen.getByText(overlapMessage)).toBeInTheDocument();
+    for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
+  });
+
+  it("announces the submission outside the form, then success, and clears it on a value change", async () => {
+    const user = userEvent.setup();
+    let resolve: () => void = () => {};
+    const onSubmit = vi.fn(() => new Promise<void>((done) => (resolve = done)));
+    render(<Harness initial={[spanOver("1990", "error")]} onSubmit={onSubmit} />);
+
+    await user.click(submit());
+    const outcome = screen.getByText("Submitting annotations.");
+    expect(outcome).toHaveAttribute("role", "status");
+    expect(theForm().contains(outcome)).toBe(false);
+    expect(screen.queryByText("Annotations submitted.")).not.toBeInTheDocument();
+
+    await act(async () => resolve());
+    expect(await screen.findByText("Annotations submitted.")).toBe(outcome);
+    expect(screen.queryByText("Submitting annotations.")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Remove span 1, Factual error" }));
+    expect(outcome).toBeEmptyDOMElement();
+  });
+
+  it("never claims success after a rejection", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={[spanOver("1990", "error")]}
+        onSubmit={() => Promise.reject(new Error("down"))}
+      />,
+    );
+
+    await user.click(submit());
+    await screen.findByText("Could not submit. Try again.");
+    expect(screen.queryByText("Annotations submitted.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Submitting annotations.")).not.toBeInTheDocument();
   });
 
   it("has no axe violations with spans, with issues and empty", async () => {
