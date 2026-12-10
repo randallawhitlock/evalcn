@@ -1,0 +1,200 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { axe } from "jest-axe";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  ModelLeaderboard,
+  type LeaderboardEntry,
+  type LeaderboardMetric,
+  type LeaderboardSort,
+} from "../../registry/evalcn/ui/model-leaderboard";
+
+const metrics: readonly LeaderboardMetric[] = [
+  { id: "score", label: "Score", direction: "higher-is-better", format: (v) => v.toFixed(2) },
+  { id: "latency", label: "Latency", direction: "lower-is-better", format: (v) => `${v} ms` },
+];
+
+const entries: readonly LeaderboardEntry[] = [
+  {
+    id: "a",
+    label: "Model A",
+    rank: 1,
+    sampleCount: 500,
+    previousRank: 4,
+    metrics: {
+      score: { value: 0.9, interval: { lower: 0.85, upper: 0.95 } },
+      latency: { value: 200, interval: null },
+    },
+  },
+  {
+    id: "b",
+    label: "Model B",
+    rank: 2,
+    sampleCount: 500,
+    previousRank: 1,
+    metrics: {
+      score: { value: 0.8, interval: null },
+      latency: { value: 100, interval: null },
+    },
+  },
+  {
+    id: "c",
+    label: "Model C",
+    rank: 2,
+    sampleCount: 180,
+    previousRank: 2,
+    metrics: { score: { value: 0.8, interval: { lower: 0.7, upper: 0.9 } } },
+  },
+  {
+    id: "d",
+    label: "Model D",
+    rank: 4,
+    sampleCount: null,
+    previousRank: null,
+    metrics: { score: { value: null, interval: null }, latency: { value: 50, interval: null } },
+  },
+];
+
+const base = { label: "Leaderboard", entries, metrics };
+
+function bodyRows(): HTMLElement[] {
+  return screen.getAllByRole("row").slice(1);
+}
+
+function rowFor(name: string): HTMLElement {
+  const row = bodyRows().find((r) => within(r).getByRole("rowheader").textContent?.startsWith(name));
+  if (!row) throw new Error(`no row ${name}`);
+  return row;
+}
+
+describe("ModelLeaderboard", () => {
+  it("renders ranks with ties in text, in the order given", () => {
+    render(<ModelLeaderboard {...base} />);
+    const ranks = bodyRows().map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(ranks).toEqual(["1", "2, tied", "2, tied", "4"]);
+    expect(screen.getByRole("table", { name: "Leaderboard" })).toBeInTheDocument();
+  });
+
+  it("shows rank change as an arrow, a number and a word, and New or Not known", () => {
+    const withUnknown = [...entries, { ...entries[0], id: "e", label: "Model E", rank: 5, previousRank: undefined }];
+    const { container } = render(<ModelLeaderboard {...base} entries={withUnknown} />);
+    const change = (name: string) => within(rowFor(name)).getAllByRole("cell")[1];
+    expect(change("Model A")).toHaveTextContent("↑ Up 3");
+    expect(change("Model B")).toHaveTextContent("↓ Down 1");
+    expect(change("Model C")).toHaveTextContent("No change");
+    expect(change("Model D")).toHaveTextContent("New");
+    expect(change("Model E")).toHaveTextContent("Not known");
+    const arrows = [...container.querySelectorAll("td span")].filter((s) => /^[↑↓]$/.test(s.textContent ?? ""));
+    expect(arrows).toHaveLength(2);
+    for (const arrow of arrows) expect(arrow).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("hides the Change column when no entry has a previous rank", () => {
+    const without = entries.map((e) => ({ ...e, previousRank: undefined }));
+    render(<ModelLeaderboard {...base} entries={without} />);
+    expect(screen.queryByRole("columnheader", { name: "Change" })).toBeNull();
+    render(<ModelLeaderboard {...base} />);
+    expect(screen.getByRole("columnheader", { name: "Change" })).toBeInTheDocument();
+  });
+
+  it("shows intervals in text, No interval when missing, and No result for missing values", () => {
+    render(<ModelLeaderboard {...base} />);
+    const a = within(rowFor("Model A")).getAllByRole("cell");
+    expect(a[2]).toHaveTextContent("0.90(0.85 to 0.95)");
+    expect(a[3]).toHaveTextContent("200 ms");
+    expect(a[3]).toHaveTextContent("No interval");
+    const d = within(rowFor("Model D")).getAllByRole("cell");
+    expect(d[2]).toHaveTextContent("No result");
+    expect(d[2]).not.toHaveTextContent("No interval");
+    // Model C has no latency entry at all.
+    expect(within(rowFor("Model C")).getAllByRole("cell")[3]).toHaveTextContent("No result");
+  });
+
+  it("never draws a zero-width whisker", () => {
+    render(<ModelLeaderboard {...base} plotMetricId="score" />);
+    expect(screen.getByRole("columnheader", { name: "Score interval" })).toBeInTheDocument();
+    const plotCell = (name: string) => within(rowFor(name)).getAllByRole("cell").at(-1) as HTMLElement;
+    const withInterval = plotCell("Model A").querySelector("svg");
+    expect(withInterval).toHaveAttribute("aria-hidden", "true");
+    expect(withInterval?.querySelectorAll("line").length).toBeGreaterThan(0);
+    const noInterval = plotCell("Model B").querySelector("svg");
+    expect(noInterval).toHaveAttribute("aria-hidden", "true");
+    expect(noInterval?.querySelector("line")).toBeNull();
+    expect(noInterval?.querySelectorAll("circle")).toHaveLength(1);
+    expect(plotCell("Model D").querySelector("svg")).toBeNull();
+  });
+
+  it("shows each row's sample count and a note when counts differ or are unknown", () => {
+    render(<ModelLeaderboard {...base} />);
+    expect(screen.getByText("Sample counts differ, from 180 to 500 per model.")).toBeInTheDocument();
+    expect(screen.getByText("1 model has no sample count.")).toBeInTheDocument();
+    expect(within(rowFor("Model A")).getByText("500")).toBeInTheDocument();
+    expect(within(rowFor("Model D")).getByText("No count")).toBeInTheDocument();
+  });
+
+  it("omits the sample note when every count is the same", () => {
+    const same = entries.map((e) => ({ ...e, sampleCount: 300 }));
+    render(<ModelLeaderboard {...base} entries={same} />);
+    expect(screen.queryByText(/Sample counts differ/)).toBeNull();
+    expect(screen.queryByText(/no sample count/)).toBeNull();
+  });
+
+  it("shows configuration errors in an alert and no table", () => {
+    const bad = entries.map((e) => (e.id === "b" ? { ...e, rank: 3 } : e));
+    render(<ModelLeaderboard {...base} entries={bad} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/rank of "b"/);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("says so when there are no entries", () => {
+    render(<ModelLeaderboard {...base} entries={[]} />);
+    expect(screen.getByText("No models to show yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("sorts by a metric through header buttons without changing ranks, nulls last", async () => {
+    const user = userEvent.setup();
+    const onSortChange = vi.fn();
+    const { rerender } = render(<ModelLeaderboard {...base} sort={null} onSortChange={onSortChange} />);
+    expect(screen.getByRole("columnheader", { name: "Rank" })).toHaveAttribute("aria-sort", "ascending");
+    await user.click(screen.getByRole("button", { name: "Score" }));
+    expect(onSortChange).toHaveBeenLastCalledWith({ metricId: "score", order: "descending" });
+
+    const sorted: LeaderboardSort = { metricId: "latency", order: "ascending" };
+    rerender(<ModelLeaderboard {...base} sort={sorted} onSortChange={onSortChange} />);
+    const names = bodyRows().map((r) => within(r).getByRole("rowheader").textContent);
+    // Model C has no latency, so it is last.
+    expect(names).toEqual(["Model D", "Model B", "Model A", "Model C"]);
+    const ranks = bodyRows().map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(ranks).toEqual(["4", "2, tied", "1", "2, tied"]);
+    expect(screen.getByRole("columnheader", { name: /Latency/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByRole("columnheader", { name: "Rank" })).toHaveAttribute("aria-sort", "none");
+
+    await user.click(screen.getByRole("button", { name: /Latency/ }));
+    expect(onSortChange).toHaveBeenLastCalledWith({ metricId: "latency", order: "descending" });
+    rerender(
+      <ModelLeaderboard {...base} sort={{ metricId: "latency", order: "descending" }} onSortChange={onSortChange} />,
+    );
+    await user.click(screen.getByRole("button", { name: /Latency/ }));
+    expect(onSortChange).toHaveBeenLastCalledWith(null);
+    await user.click(screen.getByRole("button", { name: "Rank" }));
+    expect(onSortChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("has no sort buttons or aria-sort without sorting wired", () => {
+    render(<ModelLeaderboard {...base} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    for (const th of screen.getAllByRole("columnheader")) expect(th).not.toHaveAttribute("aria-sort");
+  });
+
+  it("has no axe violations with and without sorting and the plot", async () => {
+    const plain = render(<ModelLeaderboard {...base} />);
+    expect(await axe(plain.container)).toHaveNoViolations();
+    plain.unmount();
+    const full = render(
+      <ModelLeaderboard {...base} plotMetricId="score" sort={null} onSortChange={() => {}} />,
+    );
+    expect(await axe(full.container)).toHaveNoViolations();
+  });
+});
