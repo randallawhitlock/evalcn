@@ -1466,7 +1466,7 @@ export const componentDocs = {
     motion: "This component doesn't animate.",
     appResponsibilities: [
       "Validate the rubric before it reaches a reviewer. The component refuses an invalid rubric and says why, but it can't fix your data.",
-      "Give each scorer its own title when several share a page, so the forms have distinct names.",
+      "Give each rubric its own title when you show more than one scorer on a page. Each scorer is a labelled region named after its rubric, and two regions with the same name are hard to tell apart with a screen reader.",
       "Save the decision, and decide what a failed save means for the reviewer. The component keeps the answers and shows an error; retries and drafts are up to you.",
       <>
         Set the page language with <code>&lt;html lang&gt;</code>, so screen

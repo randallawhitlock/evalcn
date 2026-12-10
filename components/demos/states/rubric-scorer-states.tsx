@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 
 import {
+  type Rubric,
   RubricScorer,
   RubricScorerResult,
   type RubricScorerValue,
@@ -15,6 +16,12 @@ import {
 import { completeSupportReplyValue } from "@/fixtures/states";
 
 const fixture = rubricFixtures[0];
+
+// Each scorer is a region named after its rubric. The states share one
+// fixture, so each gets its own label to keep the region names distinct.
+function titled(label: string): Rubric {
+  return { ...supportReplyRubric, label };
+}
 const response = {
   id: fixture.response.id,
   label: fixture.response.label,
@@ -42,7 +49,7 @@ export function RubricInvalidRubricState() {
   return (
     <RubricScorer
       mode="embedded"
-      rubric={invalidRubric}
+      rubric={{ ...invalidRubric, label: "Invalid rubric, as a state (synthetic)" }}
       value={{}}
       onValueChange={() => undefined}
     />
@@ -62,7 +69,7 @@ export function RubricRejectedSubmitState() {
         you can submit right away.
       </p>
       <RubricScorer
-        rubric={supportReplyRubric}
+        rubric={titled("Support reply quality, rejected submit (synthetic)")}
         prompt={fixture.response.prompt}
         response={response}
         value={value}
@@ -76,7 +83,7 @@ export function RubricRejectedSubmitState() {
 export function RubricProvisionalResultState() {
   return (
     <RubricScorerResult
-      rubric={supportReplyRubric}
+      rubric={titled("Support reply quality, provisional result (synthetic)")}
       value={fixture.partialValue}
       prompt={fixture.response.prompt}
       response={response}
@@ -87,7 +94,7 @@ export function RubricProvisionalResultState() {
 export function RubricReadOnlyResultState() {
   return (
     <RubricScorerResult
-      rubric={supportReplyRubric}
+      rubric={titled("Support reply quality, read-only result (synthetic)")}
       value={completeSupportReplyValue}
       prompt={fixture.response.prompt}
       response={response}
@@ -102,7 +109,7 @@ export function RubricNarrowState() {
     <Narrow>
       <RubricScorer
         mode="embedded"
-        rubric={supportReplyRubric}
+        rubric={titled("Support reply quality, narrow container (synthetic)")}
         prompt={fixture.response.prompt}
         response={response}
         value={value}
