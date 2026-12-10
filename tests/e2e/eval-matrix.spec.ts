@@ -89,13 +89,7 @@ test.describe("Eval Matrix", () => {
     expect(order).toEqual(["Model B", "Model A", "Model C", "Model D"]);
   });
 
-  // KNOWN FAILURE in Chromium: focusing the last cell of a row at 320px does
-  // not scroll the table's wrapper, so the cell stays partly clipped on the
-  // right (its right edge is 66px past the wrapper's). The inset focus ring
-  // is clipped with it. Calling scrollIntoView on the same button does scroll.
-  // test.fail makes this test fail loudly once the component is fixed, so the
-  // marker gets removed.
-  test.fail("keeps the focused cell clear of the sticky row header at 320px", async ({
+  test("keeps the focused cell clear of the sticky row header at 320px", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 800 });
@@ -172,12 +166,7 @@ test.describe("Eval Matrix", () => {
     }
   });
 
-  // KNOWN FAILURE: with selectable cells, axe reports label-content-name-mismatch
-  // on cells that show a threshold label ("Below target", "Too slow"). The
-  // button's aria-label contains the text, but the visible text runs the value
-  // and the label together with no space ("910 msToo slow"). test.fail makes
-  // this test fail loudly once the component is fixed.
-  test.fail("has no axe violations with selectable cells", async ({
+  test("has no axe violations with selectable cells", async ({
     page,
     browserName,
   }) => {

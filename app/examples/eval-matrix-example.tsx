@@ -54,8 +54,8 @@ export function EvalMatrixExample({
   useEffect(() => {
     if (!recover) return;
     window.__evalMatrixClearFocusedCell = () => {
-      // Each cell button's label starts with "<row label>, <column label>:".
-      const label = document.activeElement?.getAttribute("aria-label") ?? "";
+      // Each cell button's text starts with "<row label>, <column label>:".
+      const label = document.activeElement?.textContent ?? "";
       const row = matrixRows.find((item) =>
         matrixColumns.some((column) =>
           label.startsWith(`${item.label}, ${column.label}:`)

@@ -114,7 +114,10 @@ export function EvalMatrix({
     const focusedKey = focusedKeyRef.current;
     if (focusedKey === null || buttonRefs.current.has(focusedKey)) return;
     const next = tabStopKeyRef.current ? buttonRefs.current.get(tabStopKeyRef.current) : undefined;
-    if (next) next.focus();
+    if (next) {
+      next.focus();
+      next.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
     else focusedKeyRef.current = null;
   });
 
@@ -241,7 +244,14 @@ export function EvalMatrix({
     }
     event.preventDefault();
     const entry = target ? grid[target.r]?.[target.c] : undefined;
-    if (entry) buttonRefs.current.get(cellKey(entry.row.id, entry.column.id))?.focus();
+    const button = entry
+      ? buttonRefs.current.get(cellKey(entry.row.id, entry.column.id))
+      : undefined;
+    if (button) {
+      button.focus();
+      // Focus alone doesn't always scroll a partly clipped cell into the wrapper.
+      button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
   }
 
   // none, best first, the other order, none.
@@ -333,9 +343,21 @@ export function EvalMatrix({
                     const text = value === null ? "No result" : column.format(value);
                     const content = (
                       <>
+                        {selectable ? (
+                          <>
+                            <span className="sr-only">{`${row.label}, ${column.label}:`}</span>{" "}
+                          </>
+                        ) : null}
                         <span className="block">{text}</span>
                         {thresholdLabel ? (
-                          <span className="block text-xs">{thresholdLabel}</span>
+                          <span className="block text-xs">
+                            {selectable ? (
+                              <>
+                                <span className="sr-only">,</span>{" "}
+                              </>
+                            ) : null}
+                            {thresholdLabel}
+                          </span>
                         ) : null}
                       </>
                     );
@@ -356,9 +378,6 @@ export function EvalMatrix({
                               if (element) buttonRefs.current.set(key, element);
                               else buttonRefs.current.delete(key);
                             }}
-                            aria-label={`${row.label}, ${column.label}: ${text}${
-                              thresholdLabel ? `, ${thresholdLabel}` : ""
-                            }`}
                             aria-current={selected ? "true" : undefined}
                             tabIndex={isTabStop ? 0 : -1}
                             onFocus={() => {

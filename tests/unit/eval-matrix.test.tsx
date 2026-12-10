@@ -258,7 +258,7 @@ describe("EvalMatrix", () => {
     await user.tab();
     await user.keyboard("{ArrowRight}{ArrowRight}");
     const focused = document.activeElement as HTMLElement;
-    expect(focused.getAttribute("aria-label")).toMatch(/Cost/);
+    expect(focused).toHaveAccessibleName(/Cost/);
     expect(focused).toHaveAttribute("tabindex", "0");
     await user.tab({ shift: true });
     expect(screen.getByRole("button", { name: "Before" })).toHaveFocus();
@@ -317,6 +317,36 @@ describe("EvalMatrix", () => {
     const others = screen.getAllByRole("button").filter((b) => b !== selected);
     expect(others.every((b) => b.getAttribute("tabindex") === "-1")).toBe(true);
     expect(others.every((b) => !b.hasAttribute("aria-current"))).toBe(true);
+  });
+
+  it("scrolls a cell into view when it moves focus there", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const user = userEvent.setup();
+      render(<EvalMatrix {...base} onCellSelect={() => {}} />);
+      await user.tab();
+      scrollIntoView.mockClear();
+      await user.keyboard("{End}");
+      const target = screen.getByRole("button", { name: "Model A, Cost: $0.20" });
+      expect(target).toHaveFocus();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(target);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("has no axe violations with selectable cells, one missing its threshold", async () => {
+    // Model B's accuracy (0.5) misses the 0.60 target.
+    const { container } = render(<EvalMatrix {...base} onCellSelect={() => {}} />);
+    const missed = screen.getByRole("button", {
+      name: "Model B, Accuracy: 0.50, Below 0.60 target",
+    });
+    expect(missed).not.toHaveAttribute("aria-label");
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it("has no axe violations with and without selection and sorting", async () => {
