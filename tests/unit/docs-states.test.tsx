@@ -35,7 +35,6 @@ const stateComponents: Record<string, ComponentType> = {
 
 describe("docs state demos", () => {
   it.each([
-    ["PairwiseEmptyResponseState", /Empty response/],
     ["PairwiseInvalidCriteriaState", /is used more than once/],
     ["PairwiseBlindState", /Response A/],
     ["RubricInvalidRubricState", /This rubric cannot be used\./],
@@ -45,6 +44,14 @@ describe("docs state demos", () => {
     const State = stateComponents[name];
     render(<State />);
     expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+  });
+
+  it("shows the empty-response placeholder inside the empty panel", () => {
+    render(<PairwiseEmptyResponseState />);
+    const panel = screen.getByRole("region", { name: /Response A/ });
+    expect(within(panel).getByText("Empty response")).toBeInTheDocument();
+    const other = screen.getByRole("region", { name: /Response B/ });
+    expect(within(other).queryByText("Empty response")).toBeNull();
   });
 
   it("hides the model labels in the blind state", () => {
