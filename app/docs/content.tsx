@@ -29,6 +29,13 @@ import {
   EvalMatrixMissingValuesState,
   EvalMatrixNarrowState,
 } from "@/components/demos/states/eval-matrix-states";
+import { ModelLeaderboardDemo } from "@/components/demos/model-leaderboard-demo";
+import {
+  LeaderboardEmptyState,
+  LeaderboardInvalidRanksState,
+  LeaderboardMissingDataState,
+  LeaderboardNarrowState,
+} from "@/components/demos/states/model-leaderboard-states";
 import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
 
@@ -618,6 +625,134 @@ type EvalMatrixConfigError =
   | { type: "non-finite-value"; rowId: string; columnId: string }
   | { type: "invalid-threshold"; columnId: string }
   | { type: "unknown-sort-column"; columnId: string };`;
+
+const modelLeaderboardUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  ModelLeaderboard,
+  type LeaderboardEntry,
+  type LeaderboardMetric,
+  type LeaderboardSort,
+} from "@/components/evalcn/model-leaderboard";
+
+const metrics: readonly LeaderboardMetric[] = [
+  {
+    id: "win-rate",
+    label: "Win rate",
+    direction: "higher-is-better",
+    format: (value) => \`\${value.toFixed(1)}%\`,
+  },
+  {
+    id: "latency",
+    label: "Latency",
+    direction: "lower-is-better",
+    format: (value) => \`\${value} ms\`,
+  },
+];
+
+// Ranks, values and intervals are yours. Competition ranking: 1, 2, 2, 4.
+// A missing value, interval or sample count is null, never 0.
+const entries: readonly LeaderboardEntry[] = [
+  {
+    id: "model-a",
+    label: "Model A",
+    rank: 1,
+    sampleCount: 500,
+    previousRank: 2,
+    metrics: {
+      "win-rate": { value: 78.4, interval: { lower: 75.1, upper: 81.7 } },
+      latency: { value: 640, interval: null },
+    },
+  },
+  {
+    id: "model-b",
+    label: "Model B",
+    rank: 2,
+    sampleCount: 480,
+    previousRank: 1,
+    metrics: {
+      "win-rate": { value: 71.2, interval: { lower: 67.0, upper: 75.4 } },
+    },
+  },
+  {
+    id: "model-c",
+    label: "Model C",
+    rank: 2,
+    sampleCount: null,
+    metrics: {
+      "win-rate": { value: 71.0, interval: null },
+      latency: { value: null, interval: null },
+    },
+  },
+];
+
+export function Standings() {
+  const [sort, setSort] = useState<LeaderboardSort | null>(null);
+
+  return (
+    <ModelLeaderboard
+      label="Standings"
+      entries={entries}
+      metrics={metrics}
+      plotMetricId="win-rate"
+      sort={sort}
+      onSortChange={setSort}
+    />
+  );
+}
+`;
+
+const modelLeaderboardTypes = `type MetricDirection = "higher-is-better" | "lower-is-better";
+
+interface LeaderboardMetric {
+  id: string; // stable, unique, non-empty
+  label: string;
+  direction: MetricDirection;
+  format: (value: number) => string;
+}
+
+interface LeaderboardInterval {
+  lower: number;
+  upper: number;
+}
+
+// A missing value or interval is null, never 0.
+interface LeaderboardMetricValue {
+  value: number | null;
+  interval: LeaderboardInterval | null; // needs a value
+}
+
+interface LeaderboardEntry {
+  id: string; // stable, unique, non-empty
+  label: string;
+  rank: number; // yours, competition ranking: 1, 2, 2, 4
+  sampleCount: number | null; // a whole number of 0 or more
+  metrics: Readonly<Record<string, LeaderboardMetricValue | undefined>>;
+  previousRank?: number | null; // null: new. Left out: not known.
+}
+
+interface LeaderboardSort {
+  metricId: string;
+  order: "ascending" | "descending";
+}
+
+// Returned, as a readonly array, by validateLeaderboard({ entries, metrics, plotMetricId, sort }).
+type LeaderboardConfigError =
+  | { type: "invalid-entry-id"; index: number }
+  | { type: "duplicate-entry-id"; entryId: string }
+  | { type: "invalid-metric-id"; index: number }
+  | { type: "duplicate-metric-id"; metricId: string }
+  | { type: "invalid-rank"; entryId: string; expected: readonly number[] }
+  | { type: "invalid-previous-rank"; entryId: string }
+  | { type: "invalid-sample-count"; entryId: string }
+  | { type: "unknown-metric"; entryId: string; metricId: string }
+  | { type: "non-finite-value"; entryId: string; metricId: string }
+  | { type: "invalid-interval"; entryId: string; metricId: string }
+  | { type: "interval-without-value"; entryId: string; metricId: string }
+  | { type: "unknown-plot-metric"; metricId: string }
+  | { type: "unknown-sort-metric"; metricId: string };`;
 
 export const componentDocs = {
   "pairwise-compare": {
@@ -1905,7 +2040,7 @@ export const componentDocs = {
         {
           keys: [["Tab"], ["Shift", "Tab"]],
           action:
-            "Moves between the sort buttons in the headers and the table. The cells are one tab stop: the selected cell, or the last one you were on, or the first.",
+            "Moves between the sort buttons in the headers and the table. The cells are one tab stop: the last cell you were on, or else the selected cell, or else the first selectable one.",
         },
         {
           keys: [["ArrowRight"], ["ArrowLeft"], ["ArrowDown"], ["ArrowUp"]],
@@ -1997,6 +2132,266 @@ export const componentDocs = {
       "Cells hold plain text from your format function. Treat model-generated text as untrusted, and don't build markup from it.",
       "One sort column at a time, and rows can't be filtered, grouped or resized.",
       "Invalid configuration is rejected, not repaired: duplicate or empty ids, a cell that points nowhere, a repeated cell, a value that isn't a finite number, a bad threshold and an unknown sort column each show an alert that says why.",
+    ],
+  },
+  "model-leaderboard": {
+    title: "Model Leaderboard",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Models listed by the ranks you give them, with each metric, its confidence interval and the number of samples behind it. Ties, rank changes and missing values are written out. It shows your numbers and never ranks anything itself.",
+    example: <ModelLeaderboardDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/model-leaderboard.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/model-leaderboard.tsx</code> and{" "}
+          <code>components/evalcn/model-leaderboard-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: modelLeaderboardUsage,
+      notes: [
+        <>
+          Your application owns the entries, the metrics and the sort. The
+          leaderboard never stores them; it reports a sort through{" "}
+          <code>onSortChange</code> and you update your state.
+        </>,
+        <>
+          The component never computes a rank, never picks a ranking method
+          and never makes a significance claim. Every rank, value, interval
+          and sample count comes from you, and what the intervals mean is
+          yours to say. It does check that the ranks are in competition
+          order (1, 2, 2, 4), and shows an alert if they are not. It can&apos;t
+          check that they match your scores.
+        </>,
+        <>
+          A missing value is <code>null</code>, never zero. A metric you leave
+          out of an entry reads the same way. Missing things are written as
+          text: &quot;No result&quot; for a value, &quot;No interval&quot; for
+          an interval and &quot;No count&quot; for a sample count. An absent
+          interval is never drawn as a zero-width one.
+        </>,
+        <>
+          Tied entries share a rank, and the row says &quot;tied&quot; in
+          words. A &quot;Change&quot; column appears when any entry has a{" "}
+          <code>previousRank</code>, and reads &quot;Up 1&quot;, &quot;Down
+          1&quot;, &quot;No change&quot;, &quot;New&quot; (previous rank{" "}
+          <code>null</code>) or &quot;Not known&quot; (left out).
+        </>,
+        <>
+          Sample counts show on every row. When they differ, or some are
+          missing, a note above the table says so.
+        </>,
+        <>
+          Each metric declares its <code>direction</code> and its{" "}
+          <code>format</code>. Sorting reorders the rows for viewing and
+          nothing else: the rank numbers do not change. A first press on a
+          metric header sorts best first, a second reverses it and a third
+          clears it. Entries with no value for that metric go last in both
+          orders. The Rank header button puts the rows back in the order you
+          passed.
+        </>,
+        <>
+          Set <code>plotMetricId</code> to add a column that draws one
+          metric&apos;s value and interval on an axis shared by every row. It
+          is decoration for sighted readers; the numbers are in the table.
+        </>,
+        <>
+          A documented deviation from the shared API conventions: there is no{" "}
+          <code>mode</code>, <code>value</code> or <code>onSubmit</code>, and
+          no <code>getModelLeaderboardCompletion</code> or{" "}
+          <code>getModelLeaderboardDecision</code>. The leaderboard shows
+          standings and collects no judgment, so there is no form, no embedded
+          mode and no payload.
+        </>,
+        <>
+          <code>sort</code> and <code>onSortChange</code> come as a pair.
+          Passing one without the other fails to compile. Without them the
+          headers are plain text.
+        </>,
+        <>
+          <code>validateLeaderboard({"{"} entries, metrics, plotMetricId, sort {"}"})</code>{" "}
+          returns the configuration errors the leaderboard would show in its
+          alert, as typed objects, and an empty array when the configuration
+          is valid. <code>describeLeaderboardError</code> turns one into a
+          sentence. Both live in <code>model-leaderboard-state.ts</code>, which
+          has no React and no <code>&quot;use client&quot;</code>. In a Server
+          Component, import them from <code>model-leaderboard-state</code>,
+          not from <code>model-leaderboard</code>.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: true,
+        description:
+          "The table's caption. It also names the scrolling region.",
+      },
+      {
+        name: "entries",
+        type: "readonly LeaderboardEntry[]",
+        required: true,
+        description: (
+          <>
+            The models, in the order you want them shown. Each has a stable,
+            unique, non-empty <code>id</code>, a <code>label</code>, a{" "}
+            <code>rank</code>, a <code>sampleCount</code>, its{" "}
+            <code>metrics</code> and an optional <code>previousRank</code>.
+            Duplicate or empty ids, ranks out of competition order, a metric
+            that isn&apos;t listed, a value that isn&apos;t finite and an
+            interval that is reversed or has no value are rejected with an
+            alert that says why.
+          </>
+        ),
+      },
+      {
+        name: "metrics",
+        type: "readonly LeaderboardMetric[]",
+        required: true,
+        description: (
+          <>
+            The metrics, each with a stable, unique, non-empty{" "}
+            <code>id</code>, a <code>label</code>, a <code>direction</code> and
+            a <code>format</code> function. They become the columns.
+          </>
+        ),
+      },
+      {
+        name: "plotMetricId",
+        type: "string",
+        required: false,
+        description:
+          "The id of the metric to draw as an interval plot. Without it there is no plot column. An id that isn't in metrics is rejected.",
+      },
+      {
+        name: "sort",
+        type: "LeaderboardSort | null",
+        required: false,
+        description: (
+          <>
+            The current sort, or <code>null</code> for the order you passed.
+            Requires <code>onSortChange</code>.
+          </>
+        ),
+      },
+      {
+        name: "onSortChange",
+        type: "(sort: LeaderboardSort | null) => void",
+        required: false,
+        description:
+          "Called when a header button is pressed. Turns the headers into buttons. Requires sort.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: modelLeaderboardTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves to the scrolling table region, then to each header button when sorting is wired: Rank first, then one for each metric.",
+        },
+        {
+          keys: [
+            ["ArrowLeft"],
+            ["ArrowRight"],
+            ["ArrowUp"],
+            ["ArrowDown"],
+          ],
+          action:
+            "With the table region focused, scrolls it. The browser does this, not the component.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On a metric header button, sorts by that metric: best first, then the other way, then none.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On the Rank header button, clears the sort and puts the rows back in rank order.",
+        },
+      ],
+      note: "The rows are not selectable, so there is no arrow-key navigation between cells. The header buttons are ordinary buttons and follow the Tab order.",
+    },
+    states: [
+      {
+        id: "empty",
+        title: "Empty leaderboard",
+        description:
+          "There are no entries. The leaderboard says \"No models to show yet.\" in words and draws no table.",
+        example: <LeaderboardEmptyState />,
+      },
+      {
+        id: "invalid-ranks",
+        title: "Invalid ranks",
+        description:
+          "Model B has rank 3 straight after a 1. Competition ranking allows 1 or 2 there, so the leaderboard shows an alert that says so and draws no table. It does not fix the rank for you.",
+        example: <LeaderboardInvalidRanksState />,
+      },
+      {
+        id: "missing-data",
+        title: "Missing data",
+        description:
+          "Model E has no latency and no sample count, and three values have no interval. Each gap is written as text (\"No result\", \"No interval\", \"No count\"), and a note above the table says the sample counts differ and one is unknown.",
+        example: <LeaderboardMissingDataState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box, and the table scrolls sideways inside its own region.",
+        example: <LeaderboardNarrowState />,
+      },
+    ],
+    accessibility: [
+      <>
+        The leaderboard is a native <code>&lt;table&gt;</code> with a caption,
+        column headers and a row header for each model. The scrolling region
+        is named by the caption and can be reached with Tab, so keyboard users
+        can scroll a wide table.
+      </>,
+      "A tie is the word \"tied\" next to the rank. A rank change is written, such as \"Up 1\" or \"New\", and its arrow is decoration. A missing value, interval or sample count is text. None of it depends on color.",
+      "When sorting is wired, each header is a button and the header sets aria-sort. The arrow beside a sorted label is decoration. The buttons have visible focus rings and at least 44px of height.",
+      "The interval plot is hidden from assistive technology. The value and the interval are already in the table as text, so nothing is lost.",
+      "A note above the table says when sample counts differ or are unknown, and each row shows its own count.",
+      "The layout follows the width of the component's container, not the viewport. A wide table scrolls inside its own region.",
+      "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes, used with the keyboard alone and tried in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Compute the ranks, the intervals and any significance testing yourself, and say how you did it. The leaderboard shows what you pass and knows nothing about the runs behind it.",
+      "Use competition ranking: tied models share a rank and the next one skips ahead, as in 1, 2, 2, 4.",
+      "Show where the numbers came from and when. Put the source and the date on the page.",
+      "Don't present synthetic data as benchmark results. Label it, as the demo above does.",
+      "Give each leaderboard its own label when several share a page, so each caption and region has a distinct name.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "It doesn't compute ranks, intervals or significance. The numbers are yours, and so is what they mean. It checks that the ranks are in competition order, not that they match your scores.",
+      "Sorting by a metric reorders the rows for viewing only. The rank numbers don't change, and your entries are not touched.",
+      "The plot shows one metric at a time.",
+      "No virtualization. Every row renders, so a very long list is slow. Page or window it yourself.",
+      "Labels and formatted values are plain text. Treat model-generated text as untrusted, and don't build markup from it.",
+      "One sort at a time, and rows can't be filtered, grouped or selected.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty ids, ranks out of order, a value that isn't a finite number, a reversed interval and an unknown metric each show an alert that says why.",
     ],
   },
 } satisfies Record<string, ComponentDoc>;

@@ -5,6 +5,13 @@ import type { ComponentType } from "react";
 import { describe, expect, it } from "vitest";
 
 import { componentDocs, componentSlugs } from "../../app/docs/content";
+import { ModelLeaderboardDemo } from "../../components/demos/model-leaderboard-demo";
+import {
+  LeaderboardEmptyState,
+  LeaderboardInvalidRanksState,
+  LeaderboardMissingDataState,
+  LeaderboardNarrowState,
+} from "../../components/demos/states/model-leaderboard-states";
 import { EvalMatrixDemo } from "../../components/demos/eval-matrix-demo";
 import {
   EvalMatrixEmptyState,
@@ -54,6 +61,10 @@ const stateComponents: Record<string, ComponentType> = {
   EvalMatrixInvalidState,
   EvalMatrixMissingValuesState,
   EvalMatrixNarrowState,
+  LeaderboardEmptyState,
+  LeaderboardInvalidRanksState,
+  LeaderboardMissingDataState,
+  LeaderboardNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -68,6 +79,7 @@ describe("docs state demos", () => {
     ["ReviewQueueFinishedState", /All items reviewed\./],
     ["EvalMatrixEmptyState", /No results to show yet\./],
     ["EvalMatrixInvalidState", /Two rows share the id "model-a"\./],
+    ["LeaderboardEmptyState", /No models to show yet\./],
   ])("%s renders its state", (name, text) => {
     const State = stateComponents[name];
     render(<State />);
@@ -177,11 +189,44 @@ describe("docs state demos", () => {
     );
   });
 
+  it("shows the invalid-ranks Leaderboard as an alert, with no table", () => {
+    render(<LeaderboardInvalidRanksState />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      'The rank of "model-b" should be 1 or 2, using competition ranking (1, 2, 2, 4).'
+    );
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("shows missing Leaderboard data as text, in the table and the sample note", () => {
+    render(<LeaderboardMissingDataState />);
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByText("No interval").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText("No result").length).toBeGreaterThan(0);
+    expect(within(table).getByText("No count")).toBeInTheDocument();
+    expect(
+      screen.getByText("Sample counts differ, from 180 to 500 per model.")
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 model has no sample count.")).toBeInTheDocument();
+  });
+
+  it("renders the Leaderboard demo as a table and says its data is invented", async () => {
+    const user = userEvent.setup();
+    render(<ModelLeaderboardDemo />);
+    const table = screen.getByRole("table");
+    expect(table).toBeInTheDocument();
+    expect(screen.getByText(/not benchmark results/)).toBeInTheDocument();
+
+    await user.click(within(table).getByRole("button", { name: /^Latency/ }));
+    const rows = within(table).getAllByRole("row");
+    expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("Model D");
+  });
+
   it.each([
     ["PairwiseNarrowState"],
     ["RubricNarrowState"],
     ["ReviewQueueNarrowState"],
     ["EvalMatrixNarrowState"],
+    ["LeaderboardNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -214,6 +259,12 @@ describe("component docs content", () => {
 
   it("lists four states for Eval Matrix, with unique ids", () => {
     const states = componentDocs["eval-matrix"].states ?? [];
+    expect(states).toHaveLength(4);
+    expect(new Set(states.map((state) => state.id)).size).toBe(4);
+  });
+
+  it("lists four states for Model Leaderboard, with unique ids", () => {
+    const states = componentDocs["model-leaderboard"].states ?? [];
     expect(states).toHaveLength(4);
     expect(new Set(states.map((state) => state.id)).size).toBe(4);
   });

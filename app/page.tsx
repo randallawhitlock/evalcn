@@ -53,7 +53,8 @@ const roadmap: ReadonlyArray<{
       {
         name: "Model Leaderboard",
         summary: "Models ranked on the metrics you choose.",
-        status: "planned",
+        status: "preview",
+        href: "/docs/model-leaderboard",
       },
     ],
   },
