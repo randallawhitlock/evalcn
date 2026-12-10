@@ -341,26 +341,18 @@ export function EvalMatrix({
                     const missed = missesThreshold(column, value);
                     const thresholdLabel = missed ? column.threshold?.label : undefined;
                     const text = value === null ? "No result" : column.format(value);
-                    const content = (
+                    const visible = (
                       <>
-                        {selectable ? (
-                          <>
-                            <span className="sr-only">{`${row.label}, ${column.label}:`}</span>{" "}
-                          </>
-                        ) : null}
                         <span className="block">{text}</span>
                         {thresholdLabel ? (
-                          <span className="block text-xs">
-                            {selectable ? (
-                              <>
-                                <span className="sr-only">,</span>{" "}
-                              </>
-                            ) : null}
-                            {thresholdLabel}
-                          </span>
+                          <span className="block text-xs">{thresholdLabel}</span>
                         ) : null}
                       </>
                     );
+                    // One sr-only name, so the accessible name doesn't depend on layout.
+                    const cellName = `${row.label}, ${column.label}: ${text}${
+                      thresholdLabel ? `, ${thresholdLabel}` : ""
+                    }`;
                     const selected =
                       selectedCell?.rowId === row.id && selectedCell.columnId === column.id;
                     const isTabStop =
@@ -395,10 +387,11 @@ export function EvalMatrix({
                               focusRing,
                             )}
                           >
-                            {content}
+                            <span className="sr-only">{cellName}</span>
+                            <span aria-hidden="true">{visible}</span>
                           </button>
                         ) : (
-                          <div className="px-3 py-2">{content}</div>
+                          <div className="px-3 py-2">{visible}</div>
                         )}
                       </td>
                     );

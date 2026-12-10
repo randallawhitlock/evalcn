@@ -65,6 +65,19 @@ test.describe("Eval Matrix", () => {
     expect(widths.document).toBeLessThanOrEqual(widths.viewport);
   });
 
+  test("names cell buttons exactly, with the threshold label after a plain comma", async ({
+    page,
+  }) => {
+    await gotoExample(page, { select: "1" });
+    for (const name of [
+      "Model C, Accuracy: 0.76, Below target",
+      "Model C, Latency: 910 ms, Too slow",
+      "Model A, Accuracy: 0.91",
+    ]) {
+      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(1);
+    }
+  });
+
   test("sorts from the keyboard with nulls last", async ({ page }) => {
     await gotoExample(page, { sort: "1" });
 
