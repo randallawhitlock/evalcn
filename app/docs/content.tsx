@@ -1180,7 +1180,7 @@ export const componentDocs = {
         </>,
         <>
           <code>onComplete</code> receives the item it was started for. A save
-          that resolves after the reviewer has moved elsewhere, or asked to,
+          that resolves after the active item changed, even if it changed back,
           never moves the queue, and the queue advances only from the saved
           item to the one after it. Set the item&apos;s status to <code>completed</code> in
           your own state when the save resolves.

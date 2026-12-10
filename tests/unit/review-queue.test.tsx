@@ -350,6 +350,30 @@ describe("ReviewQueue disabled and submitting", () => {
 });
 
 describe("ReviewQueue saving", () => {
+  it("does not advance when the consumer moved the active item away and back before the save resolved", async () => {
+    const pending = deferred();
+    const { user, calls, setActiveId } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    act(() => setActiveId("c"));
+    act(() => setActiveId("a"));
+    await act(async () => pending.resolve());
+    expect(calls).toEqual([]);
+    expect(screen.getByRole("region", { name: "Item 1 of 3" })).toBeInTheDocument();
+  });
+
+  it("announces the same message again when it repeats", async () => {
+    const { user } = renderHarness({ initialActiveId: "c" });
+    const save = () => user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await save();
+    const first = await screen.findByText("Saved item 3.");
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await save();
+    await waitFor(() => expect(screen.getByText("Saved item 3.")).not.toBe(first));
+  });
+
   it("blocks an incomplete item, shows why, and turns on showValidation", async () => {
     const onComplete = vi.fn();
     const { user, lastContext } = renderHarness({
@@ -776,6 +800,30 @@ describe("ReviewQueue list changes during a save", () => {
 });
 
 describe("ReviewQueue skip, flag and undo", () => {
+  it("never asks the consumer to move to the item that is already active when undoing", async () => {
+    // Save a, leave for b while it is in flight, let it finish, then undo twice:
+    // the first undo returns to a ("complete"), the second consumes the
+    // navigation record whose target is a, which is already active.
+    const pending = deferred();
+    const { user, calls, recorder } = renderHarness({
+      initialActiveId: "a",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await act(async () => pending.resolve());
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(calls).toEqual([
+      ["b", "next"],
+      ["a", "undo"],
+    ]);
+    expect(recorder.undos).toEqual([
+      { itemId: "a", action: "complete" },
+      { itemId: "a", action: "navigate" },
+    ]);
+  });
+
   it("hides Skip without onSkip and Flag without onFlaggedChange", () => {
     render(<Harness initialActiveId="a" withSkip={false} withFlags={false} />);
     expect(screen.queryByRole("button", { name: "Skip item" })).not.toBeInTheDocument();
@@ -922,6 +970,26 @@ describe("ReviewQueue skip, flag and undo", () => {
 });
 
 describe("ReviewQueue draft protection", () => {
+  it("keeps the draft when an undo no longer leaves the item by the time the reviewer decides", async () => {
+    // Undo would return to a; while the confirmation is open the consumer
+    // moves to a, so the pending confirmation is dropped. Pressing Undo again
+    // on a with a clean target runs without asking and without a move call.
+    const onDraftDiscard = vi.fn();
+    const { user, calls, setActiveId } = renderHarness({
+      initialActiveId: "a",
+      isDirty: (item) => item.id === "b",
+      onDraftDiscard,
+    });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    act(() => setActiveId("a"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(onDraftDiscard).not.toHaveBeenCalled();
+    expect(calls).toEqual([["b", "next"]]);
+  });
+
   it("asks before leaving an item with unsaved changes, and Keep editing stays", async () => {
     const { user, calls } = renderHarness({
       initialActiveId: "a",

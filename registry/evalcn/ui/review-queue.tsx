@@ -111,6 +111,11 @@ type ReviewQueueSkipProps =
 export type ReviewQueueProps<T extends ReviewQueueItem> =
   ReviewQueueBaseProps<T> & ReviewQueueFlagProps & ReviewQueueSkipProps;
 
+interface Announcement {
+  text: string;
+  key: number;
+}
+
 /** One local action, kept so a later undo can reverse it. */
 interface UndoRecord extends ReviewUndoEntry {
   previousActiveId: string | null;
@@ -145,6 +150,12 @@ interface PendingNavigation {
 }
 
 /** Focus is gone when nothing has it, or what has it was disabled or removed. */
+/** The item an undo would make active, or null when it moves nowhere. */
+function undoTarget(record: UndoRecord | undefined): string | null {
+  if (record === undefined || record.action === "flag") return null;
+  return record.action === "navigate" ? record.previousActiveId : record.itemId;
+}
+
 function isFocusLost(): boolean {
   const active = document.activeElement;
   if (active === null || active === document.body) return true;
@@ -247,7 +258,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const [validated, setValidated] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState<Announcement>({ text: "", key: 0 });
   const [undoRecords, setUndoRecords] = useState<readonly UndoRecord[]>([]);
   const [pending, setPending] = useState<PendingNavigation | null>(null);
 
@@ -257,9 +268,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const itemsRef = useRef(items);
   const inFlightRef = useRef<Set<string>>(new Set());
   const undoStackRef = useRef<readonly UndoRecord[]>([]);
-  // Counts the moves the reviewer has asked for. A save advances only if no
-  // move was asked for since it started, even one the consumer has not
-  // committed yet (behind a transition or a router, say).
+  // Counts every change of the active item, however it came about: a move the
+  // queue asked for (even one the consumer has not committed yet, behind a
+  // transition or a router) or one the consumer made itself. A save advances
+  // only if the epoch is unchanged since it started, so moving away and back
+  // still stops it.
   const navigationEpochRef = useRef(0);
   const itemRegionRef = useRef<HTMLElement | null>(null);
   const submitRef = useRef<HTMLButtonElement | null>(null);
@@ -277,6 +290,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   // A layout effect, so there is no gap after a commit in which a resolving
   // save could still read the previous active id or items.
   useLayoutEffect(() => {
+    if (activeIdRef.current !== activeId) navigationEpochRef.current += 1;
     activeIdRef.current = activeId;
     itemsRef.current = items;
     callbacksRef.current = {
@@ -408,6 +422,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     callbacksRef.current.onActiveIdChange(id, reason);
   }
 
+  // A new key makes a repeated message a new node, so it is read out again.
+  function announce(text: string) {
+    setAnnouncement((current) => ({ text, key: current.key + 1 }));
+  }
+
   function setUndoStack(next: readonly UndoRecord[]) {
     undoStackRef.current = next;
     setUndoRecords(next);
@@ -447,7 +466,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           ? null
           : performSkip;
       case "undo":
-        return latestUndoRecord() === undefined ? null : undoLast;
+        {
+          const target = undoTarget(latestUndoRecord());
+          return target === null || target === activeId ? null : undoLast;
+        }
     }
   }
 
@@ -540,14 +562,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   /** Undo asks first only when it would move away from an unsaved draft. */
   function requestUndo() {
     const record = latestUndoRecord();
-    const target =
-      record === undefined
-        ? null
-        : record.action === "flag"
-          ? null
-          : record.action === "navigate"
-            ? record.previousActiveId
-            : record.itemId;
+    const target = undoTarget(record);
     if (target !== null && target !== activeIdRef.current) {
       requestNavigation({ type: "undo" });
     } else {
@@ -568,7 +583,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     if (record.action === "flag") {
       props.onFlaggedChange?.(record.itemId, record.previousFlagged ?? false);
     } else if (record.action === "navigate") {
-      if (record.previousActiveId !== null) {
+      if (
+        record.previousActiveId !== null &&
+        record.previousActiveId !== activeIdRef.current
+      ) {
         changeActiveId(record.previousActiveId, "undo");
       }
     } else if (activeIdRef.current !== record.itemId) {
@@ -600,7 +618,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       // The active item's failure shows in an alert. Any other item's would
       // pass unnoticed, so it is announced, numbered where the item is now.
       if (!stillActive && position !== -1) {
-        setAnnouncement(`Item ${position + 1} was not saved.`);
+        announce(`Item ${position + 1} was not saved.`);
       }
       needsFocusCheckRef.current = true;
       const { onError } = callbacksRef.current;
@@ -621,7 +639,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       itemId: startedId,
       previousActiveId: startedId,
     });
-    if (position !== -1) setAnnouncement(`Saved item ${position + 1}.`);
+    if (position !== -1) announce(`Saved item ${position + 1}.`);
 
     // Move only from the item that was saved, only if it is still active, and
     // only if the reviewer has not asked to move since the save started.
@@ -927,7 +945,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
         <div aria-live="polite" className="text-sm text-muted-foreground">
           <p>{progress}</p>
-          {announcement !== "" && <p>{announcement}</p>}
+          {announcement.text !== "" && (
+            <p key={announcement.key}>{announcement.text}</p>
+          )}
           {completion.complete && <p>All items reviewed.</p>}
         </div>
 
