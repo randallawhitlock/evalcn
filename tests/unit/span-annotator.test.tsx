@@ -711,8 +711,9 @@ describe("SpanAnnotator", () => {
     const shared = ["text-sm", "leading-7", "whitespace-pre-wrap"];
     expect(textBlock(container)).toHaveClass(...shared);
 
+    // The label says the state, so the toggle has no aria-pressed.
     const toggle = keyboardToggle();
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).not.toHaveAttribute("aria-pressed");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Select the whole sentence" }),
@@ -745,7 +746,7 @@ describe("SpanAnnotator", () => {
     ).toHaveLength(1);
 
     expect(toggle).toHaveAccessibleName("Done selecting");
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(toggle).not.toHaveAttribute("aria-pressed");
     expect(screen.getByRole("button", { name: "Select the whole sentence" })).toBeEnabled();
 
     // Pressing it again brings the rendered text back and keeps focus on the toggle.
@@ -753,7 +754,7 @@ describe("SpanAnnotator", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(withoutDecorations(textBlock(container))).toBe(source.text);
     expect(toggle).toHaveAccessibleName("Select with the keyboard");
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).not.toHaveAttribute("aria-pressed");
     expect(toggle).toHaveFocus();
   });
 
@@ -935,7 +936,7 @@ describe("SpanAnnotator", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(keyboardToggle()).toHaveFocus();
-    expect(keyboardToggle()).toHaveAttribute("aria-pressed", "false");
+    expect(keyboardToggle()).toHaveAccessibleName("Select with the keyboard");
   });
 
   it("moves focus to the keyboard toggle after tagging from a focused tag button", async () => {
@@ -971,7 +972,7 @@ describe("SpanAnnotator", () => {
       render(<Harness onChange={onChange} />);
       const toggle = keyboardToggle();
       await user.click(toggle);
-      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      expect(toggle).toHaveAccessibleName("Done selecting");
       expect(
         screen.queryByRole("button", { name: "Select the whole sentence" }),
       ).not.toBeInTheDocument();
@@ -1001,7 +1002,7 @@ describe("SpanAnnotator", () => {
     rerender(<Harness initial={[year]} disabled />);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(keyboardToggle()).toBeDisabled();
-    expect(keyboardToggle()).toHaveAttribute("aria-pressed", "false");
+    expect(keyboardToggle()).toHaveAccessibleName("Select with the keyboard");
     // It stays off once the annotator is enabled again.
     rerender(<Harness initial={[year]} />);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
@@ -1028,6 +1029,36 @@ describe("SpanAnnotator", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.getByText("Empty response")).toBeInTheDocument();
     expect(keyboardToggle()).toBeDisabled();
+  });
+
+  it("doesn't let a held Enter press a tag button", async () => {
+    const onChange = vi.fn();
+    const { container } = render(<Harness onChange={onChange} />);
+
+    // Keyboard mode: Enter in the textarea moves focus to the first tag button,
+    // where the key's auto-repeat would land.
+    fireEvent.click(keyboardToggle());
+    const textarea = responseTextarea();
+    selectInTextarea(textarea, 2, 5);
+    expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(false);
+    const first = tagButton("UNS Unsupported claim");
+    expect(first).toHaveFocus();
+    expect(first).toBeEnabled();
+
+    expect(fireEvent.keyDown(first, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(first, { key: "Enter" })).toBe(true);
+    expect(first).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByText("Selected: “The”")).toBeInTheDocument();
+
+    // Mouse mode too.
+    fireEvent.keyDown(textarea, { key: "Escape" });
+    await select(pointAt(textBlock(container), "museum"), pointAt(textBlock(container), "museum", 6));
+    const unclear = tagButton("UNC Unclear");
+    act(() => unclear.focus());
+    expect(fireEvent.keyDown(unclear, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(unclear, { key: "Enter" })).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("has no axe violations in keyboard mode", async () => {

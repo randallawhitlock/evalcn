@@ -667,7 +667,14 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   }
 
   function handleTagKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (leaveKeyAlone(event) || event.key !== "Escape") return;
+    // A held Enter repeats, and each repeat would press the button. Enter in
+    // the textarea moves focus here, so holding it would tag by accident.
+    if (event.key === "Enter" && event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    // While keyboard mode is on, Escape goes back to the textarea.
+    if (!keyboardOn || leaveKeyAlone(event) || event.key !== "Escape") return;
     event.preventDefault();
     textareaRef.current?.focus();
   }
@@ -807,10 +814,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
 
       <div role="group" aria-label="Tag the selection" className="space-y-3">
         <div className="flex flex-wrap gap-2">
+          {/* No aria-pressed: the label says the state, and a pressed toggle keeps its label. */}
           <button
             ref={keyboardToggleRef}
             type="button"
-            aria-pressed={keyboardOn}
             disabled={!keyboardAvailable}
             onClick={toggleKeyboardMode}
             className={buttonClass}
@@ -853,7 +860,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
               type="button"
               disabled={!canTag}
               onClick={(event) => tagSelection(tag, event)}
-              onKeyDown={keyboardOn ? handleTagKeyDown : undefined}
+              onKeyDown={handleTagKeyDown}
               className={buttonClass}
             >
               <CodeChip code={tag.code} ariaHidden={false} />{" "}
