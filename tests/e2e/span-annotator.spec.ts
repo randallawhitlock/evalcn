@@ -130,8 +130,12 @@ test.describe("Span Annotator", () => {
     expect(widths.scroll).toBeLessThanOrEqual(widths.viewport);
   });
 
-  test("tags once when Enter is held on a tag button", async ({ page }) => {
+  test("doesn't tag when Enter is held down in the textarea", async ({ page }) => {
     await gotoExample(page);
+
+    const items = page.getByRole("list", { name: "Tagged spans" }).getByRole("listitem");
+    await expect(items).toHaveCount(1);
+    const startCount = await items.count();
 
     await page.getByRole("button", { name: "Select with the keyboard" }).click();
     const textarea = page.getByRole("textbox", { name: "Response text" });
@@ -139,15 +143,18 @@ test.describe("Span Annotator", () => {
     for (let count = 0; count < 5; count++) {
       await page.keyboard.press("Shift+ArrowRight");
     }
-    await page.keyboard.press("Enter");
-    await expect(tagButton(page, /^UNS Unsupported claim/)).toBeFocused();
+    await expect(page.getByText(`Selected: “${plain.text.slice(0, 5)}”`)).toBeVisible();
 
-    // The second down is a repeat of the held key.
+    // The first down moves focus from the textarea to the first tag button.
+    // The second is the held key's repeat, and it lands on that button.
     await page.keyboard.down("Enter");
     await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
 
-    await expect(page.getByRole("list", { name: "Tagged spans" }).getByRole("listitem")).toHaveCount(2);
+    // Focus stays on the button, which a tag would have moved back to the textarea.
+    await expect(tagButton(page, /^UNS Unsupported claim/)).toBeFocused();
+    // Not retried: no tag was added, so the count is still the starting one.
+    expect(await items.count()).toBe(startCount);
   });
 
   test("keeps source offsets on CRLF text in the keyboard textarea", async ({ page }) => {

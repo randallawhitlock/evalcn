@@ -242,39 +242,49 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
     return { start, end };
   }
 
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  let snappedStart = start;
-  let snappedEnd = end;
-  for (const segment of segmenter.segment(text)) {
-    const segStart = segment.index;
-    const segEnd = segStart + segment.segment.length;
-    if (segStart < start && start < segEnd) snappedStart = segStart;
-    if (segStart < end && end < segEnd) snappedEnd = segEnd;
-    if (segStart >= end) break;
-  }
-  return { start: snappedStart, end: snappedEnd };
+  // containing() looks up one grapheme without walking the text from the start,
+  // which matters during a drag over a long text. It returns undefined at the end.
+  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+  const atStart = segments.containing(start);
+  const atEnd = segments.containing(end);
+  return {
+    start: atStart !== undefined && atStart.index < start ? atStart.index : start,
+    end: atEnd !== undefined && atEnd.index < end ? atEnd.index + atEnd.segment.length : end,
+  };
 }
 
+/** The sentence holding the offset. An offset outside the text gets the last sentence. */
 export function sentenceRangeAt(text: string, offset: number): SpanRange | null {
   if (text.length === 0) return null;
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
-  let last: SpanRange | null = null;
-  for (const segment of segmenter.segment(text)) {
-    const range = { start: segment.index, end: segment.index + segment.segment.length };
-    if (offset >= range.start && offset < range.end) return range;
-    last = range;
-  }
-  return last;
+  const segments = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);
+  const inside = offset >= 0 && offset < text.length;
+  const sentence = segments.containing(inside ? offset : text.length - 1);
+  if (sentence === undefined) return null;
+  return { start: sentence.index, end: sentence.index + sentence.segment.length };
 }
 
 export function findOverlap(spans: SpanAnnotatorValue, range: SpanRange): Span | null {
   return spans.find((span) => span.start < range.end && range.start < span.end) ?? null;
 }
 
-export function createSpan(source: SpanSource, range: SpanRange, tagId: string): Span {
+/**
+ * A new span with the positional id "start-end". If a span in `existing`
+ * already has that id, for example one that kept its id after moving, the
+ * new span gets "start-end-2", "-3" and so on, whichever is free first.
+ */
+export function createSpan(
+  source: SpanSource,
+  range: SpanRange,
+  tagId: string,
+  existing: SpanAnnotatorValue = [],
+): Span {
   const { start, end } = range;
+  const base = `${start}-${end}`;
+  const taken = new Set(existing.map((span) => span.id));
+  let id = base;
+  for (let suffix = 2; taken.has(id); suffix += 1) id = `${base}-${suffix}`;
   return {
-    id: `${start}-${end}`,
+    id,
     start,
     end,
     quote: source.text.slice(start, end),

@@ -188,20 +188,38 @@ function describeCount(count: number): string {
 }
 
 /**
+ * Where a DOM boundary point sits against a range: -1 before it, 0 inside, 1
+ * after. Null when the point is in another tree, such as a different shadow
+ * root, where comparePoint throws.
+ */
+function positionIn(range: Range, node: Node, offset: number): number | null {
+  try {
+    return range.comparePoint(node, offset);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "WrongDocumentError") return null;
+    throw error;
+  }
+}
+
+/**
  * The source-text offset of a DOM boundary point: the length of the source
  * text before it. Decoration text isn't counted, so a point inside a
  * decoration lands on the decoration's position, where both of its edges sit
  * in the source text. A point outside the text block clamps to 0 or the
- * text's length, by document order.
+ * text's length, by document order. `position` is where the point sits
+ * against the text block, as positionIn reports it.
  */
-function sourceOffsetAt(block: HTMLElement, textLength: number, node: Node, offset: number): number {
-  const doc = block.ownerDocument;
-  const blockRange = doc.createRange();
-  blockRange.selectNodeContents(block);
-  const position = blockRange.comparePoint(node, offset);
+function sourceOffsetAt(
+  block: HTMLElement,
+  textLength: number,
+  node: Node,
+  offset: number,
+  position: number,
+): number {
   if (position < 0) return 0;
   if (position > 0) return textLength;
 
+  const doc = block.ownerDocument;
   const point = doc.createRange();
   point.setStart(node, offset);
 
@@ -223,17 +241,18 @@ function sourceOffsetAt(block: HTMLElement, textLength: number, node: Node, offs
 
 /**
  * The source range a DOM range covers, or "outside" when it doesn't touch the
- * text block. An empty result means it touched the block but no source text.
+ * text block or can't be compared with it. An empty result means it touched
+ * the block but no source text.
  */
 function sourceRangeFrom(block: HTMLElement, textLength: number, range: Range): SpanRange | "outside" {
   const blockRange = block.ownerDocument.createRange();
   blockRange.selectNodeContents(block);
-  const startsAfter = blockRange.comparePoint(range.startContainer, range.startOffset) > 0;
-  const endsBefore = blockRange.comparePoint(range.endContainer, range.endOffset) < 0;
-  if (startsAfter || endsBefore) return "outside";
+  const start = positionIn(blockRange, range.startContainer, range.startOffset);
+  const end = positionIn(blockRange, range.endContainer, range.endOffset);
+  if (start === null || end === null || start > 0 || end < 0) return "outside";
   return {
-    start: sourceOffsetAt(block, textLength, range.startContainer, range.startOffset),
-    end: sourceOffsetAt(block, textLength, range.endContainer, range.endOffset),
+    start: sourceOffsetAt(block, textLength, range.startContainer, range.startOffset, start),
+    end: sourceOffsetAt(block, textLength, range.endContainer, range.endOffset, end),
   };
 }
 
@@ -284,6 +303,8 @@ function CodeChip({
     <span
       aria-hidden={ariaHidden || undefined}
       data-span-decoration={decoration || undefined}
+      // In the text, its own dir keeps it out of the text's auto direction.
+      dir={decoration ? "auto" : undefined}
       className="mx-0.5 inline-block rounded-sm border border-border bg-background px-1 align-baseline font-mono text-xs leading-5 font-medium whitespace-nowrap text-foreground select-none"
     >
       {code}
@@ -309,7 +330,12 @@ function IssueAlert({ title, lines }: { title: string; lines: readonly string[] 
   );
 }
 
-/** The source text split into plain runs and one mark per span. Spans must be valid and sorted. */
+/**
+ * The source text split into plain runs and one mark per span. Spans must be
+ * valid and sorted. Each decoration has a dir of its own, because the text
+ * block's dir="auto" skips elements that do: a tag label in front of a span at
+ * offset 0 would otherwise set the direction of a right-to-left response.
+ */
 function renderText(text: string, spans: readonly Span[], tagsById: ReadonlyMap<string, SpanTag>) {
   const parts: ReactNode[] = [];
   let cursor = 0;
@@ -326,13 +352,13 @@ function renderText(text: string, spans: readonly Span[], tagsById: ReadonlyMap<
             markerClass[tag.marker],
           )}
         >
-          <span data-span-decoration className="sr-only select-none">
+          <span data-span-decoration dir="auto" className="sr-only select-none">
             {`${tag.label}: `}
           </span>
           {text.slice(span.start, span.end)}
         </mark>
         <CodeChip code={tag.code} decoration />
-        <span data-span-decoration className="sr-only select-none">
+        <span data-span-decoration dir="auto" className="sr-only select-none">
           {` (end of ${tag.label})`}
         </span>
       </Fragment>,
@@ -579,11 +605,30 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   }
 
   function clearSelection(event: MouseEvent<HTMLButtonElement>) {
+    const button = event.currentTarget;
+    const doc = button.ownerDocument;
+    const focusWasOnClear = doc.activeElement === button;
     updatePending(null);
-    event.currentTarget.ownerDocument.getSelection()?.removeAllRanges();
-    // Collapse the textarea's selection too, or focusing it again would bring the range back.
+    doc.getSelection()?.removeAllRanges();
+    // Collapse the textarea's selection too, or focusing it again would bring
+    // the range back. The caret goes where the selection started.
     const textarea = textareaRef.current;
-    textarea?.setSelectionRange(textarea.selectionEnd, textarea.selectionEnd);
+    if (textarea) {
+      const caret =
+        pendingRange === null
+          ? textarea.selectionStart
+          : sourceToTextareaOffset(text, pendingRange.start);
+      textarea.setSelectionRange(caret, caret);
+    }
+
+    // Clearing disables this button, so focus can't stay on it. Only move
+    // focus if it was here: Safari doesn't focus a clicked button.
+    if (!focusWasOnClear) return;
+    if (keyboardOn && textarea) {
+      textarea.focus();
+    } else {
+      keyboardToggleRef.current?.focus();
+    }
   }
 
   function tagSelection(tag: SpanTag, event: MouseEvent<HTMLButtonElement>) {
@@ -592,7 +637,8 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     const focusWasOnTag = [...tagButtons.current.values()].some(
       (button) => button === doc.activeElement,
     );
-    const span = createSpan(source, pendingRange, tag.id);
+    // Passing the value keeps the id unique: a span may already hold "start-end" at other offsets.
+    const span = createSpan(source, pendingRange, tag.id, value);
     clearError();
     onValueChange(sortSpans([...value, span]));
     updatePending(null);
@@ -790,6 +836,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
             key={text}
             ref={textareaRef}
             id={textareaId}
+            dir="auto"
             readOnly
             defaultValue={text}
             spellCheck={false}
@@ -806,6 +853,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         <div
           ref={textRef}
           data-span-text
+          dir="auto"
           className="rounded-lg border bg-background p-3 text-sm leading-7 whitespace-pre-wrap break-words"
         >
           {hasSpanIssues ? text : renderText(text, sorted, tagsById)}
@@ -837,8 +885,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
             <p>Select some text to tag it.</p>
           ) : (
             <>
+              {/* bdi: a right-to-left quote keeps its own direction inside the line. */}
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {`Selected: “${shortQuote(text.slice(pendingRange.start, pendingRange.end))}”`}
+                Selected: “<bdi>{shortQuote(text.slice(pendingRange.start, pendingRange.end))}</bdi>”
               </p>
               {overlap !== null && (
                 <p className="font-medium">
@@ -908,7 +957,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
                     {tag && <CodeChip code={tag.code} />}{" "}
                     <span className="font-medium">{label}</span>{" "}
                     <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                      {`“${span.quote}”`}
+                      “<bdi>{span.quote}</bdi>”
                     </span>
                   </span>
                   <button

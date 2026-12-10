@@ -151,6 +151,36 @@ describe("span annotator state", () => {
     expect(snapToGraphemes("hello", { start: 1, end: 3 })).toEqual({ start: 1, end: 3 });
   });
 
+  it("snaps and finds sentences near the end of a long text", () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const lead = "Word. ".repeat(2_500);
+    const text = `${lead}The end ${family}!`;
+    expect(text.length).toBeGreaterThan(10_000);
+    const at = text.indexOf(family);
+    expect(at).toBeGreaterThan(10_000);
+
+    // Both ends inside the family emoji: the range grows to the whole emoji.
+    expect(snapToGraphemes(text, { start: at + 3, end: at + 5 })).toEqual({
+      start: at,
+      end: at + family.length,
+    });
+    // Ends already on a boundary stay put, including the end of the text.
+    expect(snapToGraphemes(text, { start: at, end: text.length })).toEqual({
+      start: at,
+      end: text.length,
+    });
+    expect(snapToGraphemes(text, { start: text.length, end: text.length })).toEqual({
+      start: text.length,
+      end: text.length,
+    });
+
+    const last = { start: lead.length, end: text.length };
+    expect(sentenceRangeAt(text, at + 3)).toEqual(last);
+    expect(sentenceRangeAt(text, text.length)).toEqual(last);
+    expect(sentenceRangeAt(text, -1)).toEqual(last);
+    expect(sentenceRangeAt(text, 7)).toEqual({ start: 6, end: 12 });
+  });
+
   it("only avoids splitting a surrogate pair when Intl.Segmenter is missing", () => {
     const original = Object.getOwnPropertyDescriptor(Intl, "Segmenter");
     Object.defineProperty(Intl, "Segmenter", { value: undefined, configurable: true, writable: true });
@@ -188,6 +218,21 @@ describe("span annotator state", () => {
       revision: "v1",
       tagId: "err",
     });
+  });
+
+  it("adds -2, -3 and so on when the positional id is already taken", () => {
+    // A consumer span can keep an id like "4-9" after it moves to other offsets.
+    const moved = span(10, 13, { id: "4-9" });
+    expect(createSpan(source, { start: 4, end: 9 }, "err", [moved]).id).toBe("4-9-2");
+    expect(
+      createSpan(source, { start: 4, end: 9 }, "err", [moved, span(14, 18, { id: "4-9-2" })]).id,
+    ).toBe("4-9-3");
+    // A suffixed id alone doesn't take the plain one.
+    expect(createSpan(source, { start: 4, end: 9 }, "err", [span(14, 18, { id: "4-9-2" })]).id).toBe(
+      "4-9",
+    );
+    const added = createSpan(source, { start: 4, end: 9 }, "err", [moved]);
+    expect(validateSpans(source, tags, [moved, added])).toEqual([]);
   });
 
   it("sorts without mutating", () => {

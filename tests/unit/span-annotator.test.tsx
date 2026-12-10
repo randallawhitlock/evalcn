@@ -19,6 +19,7 @@ import {
   describeSpanIssue,
   getSpanAnnotatorDecision,
   sortSpans,
+  validateSpans,
   type Span,
   type SpanAnnotatorProps,
   type SpanAnnotatorValue,
@@ -86,6 +87,17 @@ function theForm(): HTMLFormElement {
 
 /** Match text exactly, without trimming or collapsing whitespace. */
 const exact = { normalizer: getDefaultNormalizer({ trim: false, collapseWhitespace: false }) };
+
+/**
+ * A paragraph found by its whole text, exactly as written. The status line
+ * keeps its quote in a bdi element, and getByText's own matching reads only an
+ * element's direct text, so it can't match the line in one piece.
+ */
+function statusLine(text: string): HTMLElement {
+  return screen.getByText(
+    (_, element) => element?.tagName === "P" && element.textContent === text,
+  );
+}
 
 function textBlock(container: HTMLElement): HTMLElement {
   const block = container.querySelector<HTMLElement>("[data-span-text]");
@@ -234,12 +246,12 @@ describe("SpanAnnotator", () => {
     const end = source.text.indexOf(family) + family.length;
     const quote = source.text.slice(start, end);
     expect(quote).toBe(`e\u0301 serves ${family}`);
-    expect(screen.getByText(`Selected: “${quote}”`)).toBeInTheDocument();
+    expect(statusLine(`Selected: “${quote}”`)).toBeInTheDocument();
 
     // A selection somewhere else on the page leaves the pending range alone.
     const heading = screen.getByRole("heading", { name: "Assistant reply" });
     await select([textIn(heading), 0], [textIn(heading), 4]);
-    expect(screen.getByText(`Selected: “${quote}”`)).toBeInTheDocument();
+    expect(statusLine(`Selected: “${quote}”`)).toBeInTheDocument();
 
     await user.click(tagButton("UNC Unclear"));
 
@@ -256,7 +268,7 @@ describe("SpanAnnotator", () => {
 
     // A collapsed selection inside the text clears the pending range, and so does Clear selection.
     await select(pointAt(block, "Tickets"), pointAt(block, "Tickets", 7));
-    expect(screen.getByText("Selected: “Tickets”")).toBeInTheDocument();
+    expect(statusLine("Selected: “Tickets”")).toBeInTheDocument();
     await select(pointAt(block, "Tickets", 2), pointAt(block, "Tickets", 2));
     expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
 
@@ -279,16 +291,16 @@ describe("SpanAnnotator", () => {
     const chip = mark!.nextElementSibling;
     const endText = chip!.nextElementSibling;
     await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
-    expect(screen.getByText("Selected: “museum”")).toBeInTheDocument();
+    expect(statusLine("Selected: “museum”")).toBeInTheDocument();
 
     // A selection of decoration text alone selects no source text, so nothing is pending.
     await select([textIn(chip), 0], [textIn(endText), 4]);
     expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
 
     await select([textIn(chip), 1], pointAt(block, ". Its", 5));
-    expect(screen.getByText("Selected: “. Its”")).toBeInTheDocument();
+    expect(statusLine("Selected: “. Its”")).toBeInTheDocument();
     await select([textIn(endText), 3], pointAt(block, ". Its", 5));
-    expect(screen.getByText("Selected: “. Its”")).toBeInTheDocument();
+    expect(statusLine("Selected: “. Its”")).toBeInTheDocument();
     await user.click(tagButton("UNC Unclear"));
 
     const after = createSpan(source, { start: existing.end, end: existing.end + 5 }, "unclear");
@@ -297,7 +309,7 @@ describe("SpanAnnotator", () => {
     // From the text before the highlight into its hidden label.
     const label = block.querySelector(`mark[data-span-id="${existing.id}"] [data-span-decoration]`);
     await select(pointAt(block, "opened"), [textIn(label), 4]);
-    expect(screen.getByText("Selected: “opened in ”")).toBeInTheDocument();
+    expect(statusLine("Selected: “opened in ”")).toBeInTheDocument();
     await user.click(tagButton("UNS Unsupported claim"));
 
     const before = createSpan(
@@ -325,7 +337,7 @@ describe("SpanAnnotator", () => {
     const heading = screen.getByRole("heading", { name: "Assistant reply" });
     await select([textIn(heading), 3], pointAt(block, "museum", 6));
     const end = source.text.indexOf("museum") + 6;
-    expect(screen.getByText("Selected: “  The museum”", exact)).toBeInTheDocument();
+    expect(statusLine("Selected: “  The museum”")).toBeInTheDocument();
     await user.click(tagButton("UNC Unclear"));
 
     const first = createSpan(source, { start: 0, end }, "unclear");
@@ -342,12 +354,12 @@ describe("SpanAnnotator", () => {
     );
     expect(graphemes.length).toBeGreaterThan(60);
     expect(
-      screen.getByText(`Selected: “${graphemes.slice(0, 60).join("")}…”`, exact),
+      statusLine(`Selected: “${graphemes.slice(0, 60).join("")}…”`),
     ).toBeInTheDocument();
     expect(screen.getByText(overlapMessage)).toBeInTheDocument();
 
     await select(pointAt(block, "$5"), [textIn(clear), 2]);
-    expect(screen.getByText("Selected: “$5.  ”", exact)).toBeInTheDocument();
+    expect(statusLine("Selected: “$5.  ”")).toBeInTheDocument();
     await user.click(tagButton("ERR Factual error"));
 
     const last = createSpan(
@@ -374,7 +386,7 @@ describe("SpanAnnotator", () => {
     // Ending exactly where the span starts touches it, which is allowed.
     await select(pointAt(block, "opened"), [quoteNode(), 0]);
     expect(screen.queryByText(overlapMessage)).not.toBeInTheDocument();
-    expect(screen.getByText("Selected: “opened in ”")).toBeInTheDocument();
+    expect(statusLine("Selected: “opened in ”")).toBeInTheDocument();
     await user.click(tagButton("UNC Unclear"));
 
     const before = createSpan(
@@ -586,7 +598,7 @@ describe("SpanAnnotator", () => {
     const block = textBlock(container);
 
     await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
-    expect(screen.getByText("Selected: “museum”")).toBeInTheDocument();
+    expect(statusLine("Selected: “museum”")).toBeInTheDocument();
     for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
     expect(screen.getByRole("button", { name: "Clear selection" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove span 1, Factual error" })).toBeDisabled();
@@ -645,7 +657,7 @@ describe("SpanAnnotator", () => {
       getRangeAt.mockRestore();
     }
 
-    expect(screen.getByText("Selected: “opened in 1990. Its”")).toBeInTheDocument();
+    expect(statusLine("Selected: “opened in 1990. Its”")).toBeInTheDocument();
     expect(screen.getByText(overlapMessage)).toBeInTheDocument();
     for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
   });
@@ -770,7 +782,7 @@ describe("SpanAnnotator", () => {
     // both ends grow outward to whole graphemes.
     selectInTextarea(textarea, value.indexOf("é") + 1, value.indexOf(family) + 3);
     const snapped = `é serves ${family}`;
-    expect(screen.getByText(`Selected: “${snapped}”`)).toBeInTheDocument();
+    expect(statusLine(`Selected: “${snapped}”`)).toBeInTheDocument();
 
     // A collapsed selection clears the pending range.
     selectInTextarea(textarea, value.indexOf("serves"), value.indexOf("serves"));
@@ -780,7 +792,7 @@ describe("SpanAnnotator", () => {
     // Clear selection collapses the textarea's selection too, so focusing the
     // textarea again doesn't bring the cleared range back.
     selectInTextarea(textarea, value.indexOf("serves"), value.indexOf("serves") + 6);
-    expect(screen.getByText("Selected: “serves”")).toBeInTheDocument();
+    expect(statusLine("Selected: “serves”")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
     expect(textarea.selectionStart).toBe(textarea.selectionEnd);
@@ -799,7 +811,7 @@ describe("SpanAnnotator", () => {
     expect(quote).toBe("meals.\r\n\tTickets");
     expect(sourceStart).toBe(start);
     expect(sourceEnd).toBe(end + 1);
-    expect(screen.getByText(`Selected: “${quote}”`, exact)).toBeInTheDocument();
+    expect(statusLine(`Selected: “${quote}”`)).toBeInTheDocument();
 
     // Enter moves to the first tag button, and Enter there tags.
     expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(false);
@@ -834,7 +846,7 @@ describe("SpanAnnotator", () => {
     const end = source.text.indexOf("\tTickets");
     const quote = source.text.slice(start, end);
     expect(quote).toBe(`Its café serves ${family} meals.\r\n`);
-    expect(screen.getByText(`Selected: “${quote}”`, exact)).toBeInTheDocument();
+    expect(statusLine(`Selected: “${quote}”`)).toBeInTheDocument();
 
     fireEvent.keyDown(textarea, { key: "Enter" });
     await user.keyboard("{Enter}");
@@ -843,7 +855,7 @@ describe("SpanAnnotator", () => {
     // With the caret at the very start, it's the first sentence, leading spaces and all.
     selectInTextarea(textarea, 0, 0);
     await user.click(screen.getByRole("button", { name: "Select the whole sentence" }));
-    expect(screen.getByText("Selected: “  The museum opened in 1990. ”", exact)).toBeInTheDocument();
+    expect(statusLine("Selected: “  The museum opened in 1990. ”")).toBeInTheDocument();
     expect(textarea.selectionStart).toBe(0);
     expect(textarea.selectionEnd).toBe(value.indexOf("Its"));
   });
@@ -853,7 +865,7 @@ describe("SpanAnnotator", () => {
     fireEvent.click(keyboardToggle());
     const textarea = responseTextarea();
     selectInTextarea(textarea, 2, 5);
-    expect(screen.getByText("Selected: “The”")).toBeInTheDocument();
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
 
     const leftAlone = [
       { key: "Enter", shiftKey: true },
@@ -904,7 +916,7 @@ describe("SpanAnnotator", () => {
     expect(textarea).toHaveFocus();
     expect(textarea.selectionStart).toBe(start);
     expect(textarea.selectionEnd).toBe(end);
-    expect(screen.getByText("Selected: “Tickets”")).toBeInTheDocument();
+    expect(statusLine("Selected: “Tickets”")).toBeInTheDocument();
 
     fireEvent.keyDown(textarea, { key: "Enter" });
     await user.tab();
@@ -980,7 +992,7 @@ describe("SpanAnnotator", () => {
       const textarea = responseTextarea();
       const start = textarea.value.indexOf("Tickets");
       selectInTextarea(textarea, start, start + "Tickets".length);
-      expect(screen.getByText("Selected: “Tickets”")).toBeInTheDocument();
+      expect(statusLine("Selected: “Tickets”")).toBeInTheDocument();
       fireEvent.keyDown(textarea, { key: "Enter" });
       await user.keyboard("{Enter}");
       expect(onChange).toHaveBeenLastCalledWith([spanOver("Tickets", "unsupported")]);
@@ -1040,6 +1052,9 @@ describe("SpanAnnotator", () => {
     fireEvent.click(keyboardToggle());
     const textarea = responseTextarea();
     selectInTextarea(textarea, 2, 5);
+    // A repeat in the textarea is left alone: not handled, and focus stays put.
+    expect(fireEvent.keyDown(textarea, { key: "Enter", repeat: true })).toBe(true);
+    expect(textarea).toHaveFocus();
     expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(false);
     const first = tagButton("UNS Unsupported claim");
     expect(first).toHaveFocus();
@@ -1049,7 +1064,7 @@ describe("SpanAnnotator", () => {
     expect(fireEvent.keyDown(first, { key: "Enter" })).toBe(true);
     expect(first).toHaveFocus();
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByText("Selected: “The”")).toBeInTheDocument();
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
 
     // Mouse mode too.
     fireEvent.keyDown(textarea, { key: "Escape" });
@@ -1067,7 +1082,186 @@ describe("SpanAnnotator", () => {
     );
     fireEvent.click(keyboardToggle());
     selectInTextarea(responseTextarea(), 2, 5);
-    expect(screen.getByText("Selected: “The”")).toBeInTheDocument();
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("gives a new span a free id when its positional id is already taken", async () => {
+    const user = userEvent.setup();
+    // The consumer kept the id "0-10" when this span moved to offsets 20 to 30.
+    const moved: Span = { ...createSpan(source, { start: 20, end: 30 }, "error"), id: "0-10" };
+    const onChange = vi.fn();
+    const { container } = render(<Harness initial={[moved]} onChange={onChange} />);
+    const block = textBlock(container);
+
+    await select(pointAt(block, "  The museum"), pointAt(block, "  The museum", 10));
+    expect(statusLine("Selected: “  The muse”")).toBeInTheDocument();
+    await user.click(tagButton("UNC Unclear"));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const [next] = onChange.mock.calls[0] as [SpanAnnotatorValue];
+    expect(next.map((span) => span.id)).toEqual(["0-10-2", "0-10"]);
+    expect(next[0]).toEqual({
+      ...createSpan(source, { start: 0, end: 10 }, "unclear"),
+      id: "0-10-2",
+    });
+    expect(validateSpans(source, tags, next)).toEqual([]);
+
+    // Nothing is locked: no alert, and removing and submitting still work.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove span 1, Unclear" })).toBeEnabled();
+    expect(submit()).toBeEnabled();
+  });
+
+  it("moves focus from Clear selection to the keyboard toggle", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness />);
+    const block = textBlock(container);
+    const clear = () => screen.getByRole("button", { name: "Clear selection" });
+
+    await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+    await user.click(clear());
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+    expect(clear()).toBeDisabled();
+    expect(keyboardToggle()).toHaveFocus();
+
+    // Where focus wasn't on the button (Safari doesn't focus a clicked button), it stays put.
+    await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+    act(() => submit().focus());
+    fireEvent.click(clear());
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+    expect(submit()).toHaveFocus();
+  });
+
+  it("moves focus from Clear selection back to the textarea in keyboard mode", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    const clear = () => screen.getByRole("button", { name: "Clear selection" });
+
+    // "Tickets" comes after the "\r\n", so its textarea offset is one less than its source offset.
+    const start = textarea.value.indexOf("Tickets");
+    expect(source.text.indexOf("Tickets")).toBe(start + 1);
+    selectInTextarea(textarea, start, start + "Tickets".length);
+    expect(statusLine("Selected: “Tickets”")).toBeInTheDocument();
+    await user.click(clear());
+
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+    expect(textarea).toHaveFocus();
+    // Collapsed, with the caret where the selection started.
+    expect(textarea.selectionStart).toBe(start);
+    expect(textarea.selectionEnd).toBe(start);
+
+    // Where focus wasn't on the button, it stays put.
+    selectInTextarea(textarea, start, start + "Tickets".length);
+    act(() => submit().focus());
+    fireEvent.click(clear());
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+    expect(submit()).toHaveFocus();
+  });
+
+  it("lets the text set its own direction, and keeps tag text out of it", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness initial={[spanOver("1990", "error")]} />);
+    const block = textBlock(container);
+    expect(block).toHaveAttribute("dir", "auto");
+
+    // The auto-direction algorithm skips elements with a dir of their own, so
+    // a hidden label or a code never decides the text's direction.
+    const decorations = block.querySelectorAll("[data-span-decoration]");
+    expect(decorations).toHaveLength(3);
+    decorations.forEach((decoration) => expect(decoration).toHaveAttribute("dir", "auto"));
+
+    // Quotes in the status line and the span list are isolated in bdi elements.
+    await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+    const status = statusLine("Selected: “museum”");
+    expect(within(status).getByText("museum").tagName).toBe("BDI");
+    const item = within(screen.getByRole("list", { name: "Tagged spans" })).getByRole("listitem");
+    expect(within(item).getByText("1990").tagName).toBe("BDI");
+    expect(item).toHaveTextContent("“1990”");
+
+    await user.click(keyboardToggle());
+    expect(responseTextarea()).toHaveAttribute("dir", "auto");
+  });
+
+  it("keeps decoration text out of quotes in a right-to-left response with a span at offset 0", async () => {
+    const user = userEvent.setup();
+    // Invented Hebrew test text: "This answer was invented for the test. It has no real facts."
+    const hebrew: SpanSource = {
+      id: "reply-he",
+      revision: "r1",
+      label: "Hebrew reply",
+      text: "התשובה הזאת הומצאה לבדיקה. אין בה עובדות אמיתיות.",
+    };
+    const first = createSpan(hebrew, { start: 0, end: "התשובה".length }, "unclear");
+    const onChange = vi.fn();
+    const { container } = render(
+      <Harness source={hebrew} initial={[first]} onChange={onChange} />,
+    );
+    const block = textBlock(container);
+    expect(block).toHaveAttribute("dir", "auto");
+    expect(withoutDecorations(block)).toBe(hebrew.text);
+
+    // The span's hidden "Unclear: " label is the block's first text, ahead of
+    // the Hebrew. Its own dir keeps it out of the block's direction.
+    const mark = block.querySelector(`mark[data-span-id="${first.id}"]`);
+    expect(block.firstElementChild).toBe(mark);
+    const label = mark!.firstElementChild;
+    expect(label!.textContent).toBe("Unclear: ");
+    expect(label).toHaveAttribute("dir", "auto");
+    const chip = mark!.nextElementSibling;
+    const endText = chip!.nextElementSibling;
+    expect(chip).toHaveAttribute("dir", "auto");
+    expect(endText).toHaveAttribute("dir", "auto");
+
+    const item = within(screen.getByRole("list", { name: "Tagged spans" })).getByRole("listitem");
+    expect(within(item).getByText(first.quote).tagName).toBe("BDI");
+
+    // From inside the hidden end text to the end of the first sentence.
+    const end = hebrew.text.indexOf(" אין");
+    const quote = hebrew.text.slice(first.end, end);
+    await select([textIn(endText), 2], pointAt(block, " אין"));
+    const status = statusLine(`Selected: “${quote}”`);
+    expect(within(status).getByText(quote, exact).tagName).toBe("BDI");
+    await user.click(tagButton("ERR Factual error"));
+
+    const added = createSpan(hebrew, { start: first.end, end }, "error");
+    expect(onChange).toHaveBeenLastCalledWith([first, added]);
+    for (const span of [first, added]) {
+      expect(span.quote).toBe(hebrew.text.slice(span.start, span.end));
+      for (const text of ["Unclear", "UNC", "ERR", "(end of"]) {
+        expect(span.quote).not.toContain(text);
+      }
+    }
+  });
+
+  it("treats a selection that can't be compared with the text, as in another shadow root, as outside it", async () => {
+    const { container } = render(<Harness />);
+    const block = textBlock(container);
+    await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+    expect(statusLine("Selected: “museum”")).toBeInTheDocument();
+
+    // comparePoint throws when the point is in a different tree from the text block.
+    const errors: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    const comparePoint = vi.spyOn(Range.prototype, "comparePoint").mockImplementation(() => {
+      throw new DOMException("The points are in different trees.", "WrongDocumentError");
+    });
+    try {
+      await select(pointAt(block, "Tickets"), pointAt(block, "Tickets", 7));
+      expect(comparePoint).toHaveBeenCalled();
+    } finally {
+      comparePoint.mockRestore();
+      window.removeEventListener("error", onError);
+    }
+
+    expect(errors).toEqual([]);
+    // The pending range is left alone.
+    expect(statusLine("Selected: “museum”")).toBeInTheDocument();
   });
 });

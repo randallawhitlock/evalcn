@@ -801,10 +801,13 @@ export function ReviewResponse({
       onValueChange={setSpans}
       onSubmit={async (decision) => {
         // { sourceId, revision, spans }, with the spans in text order.
-        await fetch("/api/annotations", {
+        const res = await fetch("/api/annotations", {
           method: "POST",
           body: JSON.stringify(decision),
         });
+        // fetch only rejects when the network fails. Throw on an error status
+        // too, so the annotator keeps the spans and offers another try.
+        if (!res.ok) throw new Error("The annotations weren't saved.");
       }}
     />
   );
@@ -2571,8 +2574,11 @@ export const componentDocs = {
         <>
           Span ids are positional. A new span gets the id{" "}
           <code>&quot;start-end&quot;</code>, such as{" "}
-          <code>&quot;42-60&quot;</code>, so the same range always has the
-          same id. Ids you pass in can be anything, as long as they are unique
+          <code>&quot;42-60&quot;</code>. If another span already has that
+          id, the component adds <code>&quot;-2&quot;</code>,{" "}
+          <code>&quot;-3&quot;</code> and so on, such as{" "}
+          <code>&quot;42-60-2&quot;</code>, and uses the first one that&apos;s
+          free. Ids you pass in can be anything, as long as they are unique
           and not empty.
         </>,
         <>
@@ -2582,11 +2588,15 @@ export const componentDocs = {
         </>,
         <>
           Keyboard selection happens in a read-only textarea that holds a copy
-          of the text, because browsers let people move a caret and extend a
-          selection with the keyboard in a textarea and nowhere else. A page
-          of plain text with highlights in it can&apos;t do that. Turning
-          keyboard mode on swaps the highlighted text for the textarea, and
-          the list of tagged spans below stays on the page.
+          of the text. In a textarea, browsers let people move through the
+          text with the arrow keys and extend a selection with Shift, with
+          nothing to turn on. On ordinary page text that only works with caret
+          browsing turned on, or when the page makes the text editable.
+          Turning keyboard mode on swaps the highlighted text for the
+          textarea, and the list of tagged spans below stays on the page.
+          After you leave keyboard mode, the selection you made there stays
+          chosen. The status line still shows it and the tag buttons still
+          work, even though the text isn&apos;t highlighted.
         </>,
         <>
           <code>getSpanAnnotatorCompletion</code> and{" "}
@@ -2675,7 +2685,7 @@ export const componentDocs = {
         required: false,
         defaultValue: "false",
         description:
-          "Turns off selecting, tagging, removing and submitting. Keyboard mode ends and stays off.",
+          "Turns off the keyboard toggle, the tag buttons, Clear selection, each Remove button and submit. Keyboard mode ends, and it doesn't come back on by itself when disabled is set back to false. Selecting text with the mouse still updates the status line, but nothing can be tagged.",
       },
       {
         name: "mode",
@@ -2711,7 +2721,7 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         description:
-          "Form mode only. Turns the controls off while your own code is saving, in addition to the component's own pending state.",
+          "Form mode only. Set it while your own code is saving. As during the component's own pending state, the tag buttons, Clear selection, each Remove button and submit turn off, submit reads \"Submitting...\" and \"Submitting annotations.\" is announced. The keyboard toggle, the textarea and \"Select the whole sentence\" stay on, so people can keep reading and selecting.",
       },
       {
         name: "showValidation",
@@ -2739,7 +2749,7 @@ export const componentDocs = {
         {
           keys: [["Tab"], ["Shift", "Tab"]],
           action:
-            "Moves between the keyboard toggle, the textarea and \"Select the whole sentence\" while keyboard mode is on, the tag buttons, Clear selection, each Remove button and Submit. Buttons that can't be used yet are skipped.",
+            "Moves through the controls in page order: the textarea (in keyboard mode), the keyboard toggle, \"Select the whole sentence\" (in keyboard mode), the tag buttons, Clear selection, each Remove button and Submit. Buttons that can't be used yet are skipped.",
         },
         {
           keys: [["Enter"], ["Space"]],
@@ -2858,6 +2868,7 @@ export const componentDocs = {
       "Each highlight is a native mark element with visually hidden text before it (\"Unclear: \") and after it (\" (end of Unclear)\"), because a mark alone isn't announced. The short code beside a highlight is decoration and is hidden from screen readers, and so is the code in the span list. The label is read instead.",
       "A tag is never shown by color alone. Each tag has a code and an underline style, and the code is written next to the highlight.",
       "Mouse selection works on the real text, so the browser's own selection, copy and find work as usual. Keyboard selection uses a labelled read-only textarea with a hint, so the usual caret and selection keys work.",
+      "Text direction follows the response. The text and the keyboard textarea take their direction from their own content, so a right-to-left response shows right to left. The hidden tag labels and the codes beside highlights don't count toward it. Each quote in the status line and the span list sits in a bdi element, so it keeps its own direction inside the sentence around it.",
       "The keyboard toggle reads \"Select with the keyboard\", and \"Done selecting\" while keyboard mode is on. It has no pressed state, because the label already says which mode it is in.",
       "A status line shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. Tagging and removing are announced in a separate status region, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
       "Each Remove button is named \"Remove span 1, Unclear\", with the position and label hidden visually. After a removal, focus moves to a nearby Remove button or the \"Tagged spans\" heading, so it is never lost.",
@@ -2885,7 +2896,7 @@ export const componentDocs = {
       "Plain text only. There is no rich text and no markup inside the response.",
       "Tag and remove announcements, and the selected quote in the status line, shorten a quote to its first 60 characters, followed by \"…\". The full quote stays on the page and in the span list.",
       "The keyboard textarea relies on the page's base styles to use the same font as the rendered text: Tailwind's preflight sets font: inherit on form controls. Without preflight it may fall back to the browser's default textarea font.",
-      "Sentence and character boundaries use the browser's default locale, not the page language.",
+      "In current browsers, sentence and character boundaries come from the browser's own text segmenter and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
       "Touch selection isn't specially handled and hasn't been tested on touch devices.",
       "\"Select the whole sentence\" needs Intl.Segmenter. Where it is missing, the button isn't shown, and the keyboard and mouse selection still work. Without Intl.Segmenter a selection still avoids splitting a surrogate pair, so an emoji stays whole, but it can split a longer sequence such as a family emoji or a letter with a combining accent.",
       "A tag's description is kept with the tag and is not displayed in this release.",
