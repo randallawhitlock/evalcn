@@ -1,0 +1,373 @@
+"use client";
+
+/**
+ * Eval Matrix, from evalcn
+ * https://github.com/randallawhitlock/evalcn
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 Randall Whitlock
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * Keep this notice below "use client": the shadcn CLI drops comments above it.
+ */
+
+
+import { useId, useRef, type KeyboardEvent } from "react";
+
+import { cn } from "@/lib/utils";
+
+import {
+  describeEvalMatrixError,
+  getCellValue,
+  missesThreshold,
+  sortEvalMatrixRows,
+  summarizeEvalMatrixColumn,
+  validateEvalMatrix,
+  type EvalMatrixCell,
+  type EvalMatrixColumn,
+  type EvalMatrixRow,
+  type EvalMatrixSort,
+} from "./eval-matrix-state";
+
+export * from "./eval-matrix-state";
+
+export interface EvalMatrixCellRef {
+  rowId: string;
+  columnId: string;
+}
+
+export type EvalMatrixProps = {
+  /** Table caption; also names the scroll region. */
+  label: string;
+  rows: readonly EvalMatrixRow[];
+  columns: readonly EvalMatrixColumn[];
+  cells: readonly EvalMatrixCell[];
+  /** Header of the row-label column. Default "Model". */
+  rowHeader?: string;
+  className?: string;
+} & (
+  | { sort: EvalMatrixSort | null; onSortChange: (sort: EvalMatrixSort | null) => void }
+  | { sort?: never; onSortChange?: never }
+) &
+  (
+    | {
+        onCellSelect: (rowId: string, columnId: string) => void;
+        selectedCell?: EvalMatrixCellRef | null;
+        /** Let null cells be selected too. Default false. */
+        selectEmpty?: boolean;
+      }
+    | { onCellSelect?: never; selectedCell?: never; selectEmpty?: never }
+  );
+
+const focusRing =
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+
+function cellKey(rowId: string, columnId: string): string {
+  return JSON.stringify([rowId, columnId]);
+}
+
+export function EvalMatrix({
+  label,
+  rows,
+  columns,
+  cells,
+  rowHeader = "Model",
+  className,
+  sort,
+  onSortChange,
+  onCellSelect,
+  selectedCell,
+  selectEmpty = false,
+}: EvalMatrixProps): React.JSX.Element {
+  const headingId = useId();
+  const captionId = useId();
+  const buttonRefs = useRef(new Map<string, HTMLButtonElement>());
+
+  const rootClass = cn("@container rounded-xl border bg-card text-card-foreground", className);
+  const heading = (
+    <h2 id={headingId} className="text-base font-semibold">
+      {label}
+    </h2>
+  );
+
+  const errors = validateEvalMatrix({ rows, columns, cells, sort });
+  if (errors.length > 0) {
+    return (
+      <section data-slot="eval-matrix" aria-labelledby={headingId} className={rootClass}>
+        <div className="space-y-3 p-4 @min-[32rem]:p-6">
+          {heading}
+          <div role="alert" className="space-y-1 text-sm text-destructive">
+            {errors.map((error, index) => (
+              <p key={index}>{describeEvalMatrixError(error)}</p>
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (rows.length === 0 || columns.length === 0) {
+    return (
+      <section data-slot="eval-matrix" aria-labelledby={headingId} className={rootClass}>
+        <div className="space-y-3 p-4 @min-[32rem]:p-6">
+          {heading}
+          <p className="text-sm text-muted-foreground">No results to show yet.</p>
+        </div>
+      </section>
+    );
+  }
+
+  const sortedRows = sortEvalMatrixRows(rows, cells, sort ?? null);
+  const sortWired = onSortChange !== undefined;
+  const selectWired = onCellSelect !== undefined;
+
+  // Display order: rows as sorted, columns as given.
+  const grid = sortedRows.map((row) =>
+    columns.map((column) => {
+      const value = getCellValue(cells, row.id, column.id);
+      return { row, column, value, selectable: selectWired && (value !== null || selectEmpty) };
+    }),
+  );
+  const flat = grid.flat();
+  const selectableCount = flat.filter((entry) => entry.selectable).length;
+  const selectedEntry = selectedCell
+    ? flat.find(
+        (entry) =>
+          entry.selectable &&
+          entry.row.id === selectedCell.rowId &&
+          entry.column.id === selectedCell.columnId,
+      )
+    : undefined;
+  const tabStop = selectedEntry ?? flat.find((entry) => entry.selectable);
+
+  function onCellKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    rowIndex: number,
+    columnIndex: number,
+  ) {
+    if (event.altKey || event.metaKey) return;
+    const isSelectable = (r: number, c: number) => grid[r]?.[c]?.selectable === true;
+    const step = (dr: number, dc: number) => {
+      let r = rowIndex + dr;
+      let c = columnIndex + dc;
+      while (r >= 0 && r < grid.length && c >= 0 && c < columns.length) {
+        if (isSelectable(r, c)) return { r, c };
+        r += dr;
+        c += dc;
+      }
+      return null;
+    };
+    const inRow = (r: number, fromEnd: boolean) => {
+      const order = columns.map((_, c) => c);
+      if (fromEnd) order.reverse();
+      const c = order.find((index) => isSelectable(r, index));
+      return c === undefined ? null : { r, c };
+    };
+    const inTable = (fromEnd: boolean) => {
+      const order = grid.map((_, r) => r);
+      if (fromEnd) order.reverse();
+      for (const r of order) {
+        const found = inRow(r, fromEnd);
+        if (found) return found;
+      }
+      return null;
+    };
+    let target: { r: number; c: number } | null;
+    switch (event.key) {
+      case "ArrowRight":
+        target = step(0, 1);
+        break;
+      case "ArrowLeft":
+        target = step(0, -1);
+        break;
+      case "ArrowDown":
+        target = step(1, 0);
+        break;
+      case "ArrowUp":
+        target = step(-1, 0);
+        break;
+      case "Home":
+        target = event.ctrlKey ? inTable(false) : inRow(rowIndex, false);
+        break;
+      case "End":
+        target = event.ctrlKey ? inTable(true) : inRow(rowIndex, true);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const entry = target ? grid[target.r]?.[target.c] : undefined;
+    if (entry) buttonRefs.current.get(cellKey(entry.row.id, entry.column.id))?.focus();
+  }
+
+  // none, best first, the other order, none.
+  function nextSort(column: EvalMatrixColumn): EvalMatrixSort | null {
+    const best = column.direction === "higher-is-better" ? "descending" : "ascending";
+    const other = best === "descending" ? "ascending" : "descending";
+    if (!sort || sort.columnId !== column.id) return { columnId: column.id, order: best };
+    if (sort.order === best) return { columnId: column.id, order: other };
+    return null;
+  }
+
+  const scrollable = selectableCount === 0;
+
+  return (
+    <section data-slot="eval-matrix" className={rootClass}>
+      <div
+        className="overflow-x-auto"
+        {...(scrollable ? { role: "region", "aria-labelledby": captionId, tabIndex: 0 } : {})}
+      >
+        <table className="w-full border-collapse text-sm">
+          <caption
+            id={captionId}
+            className="px-4 py-3 text-left text-base font-semibold @min-[32rem]:px-6"
+          >
+            {label}
+          </caption>
+          <thead>
+            <tr>
+              <th
+                scope="col"
+                className="sticky left-0 z-10 bg-card px-3 py-2 text-left font-medium text-muted-foreground"
+              >
+                {rowHeader}
+              </th>
+              {columns.map((column) => {
+                const active = sort && sort.columnId === column.id ? sort.order : null;
+                return (
+                  <th
+                    key={column.id}
+                    scope="col"
+                    aria-sort={sortWired ? (active ?? "none") : undefined}
+                    className="px-3 py-2 text-left font-medium text-muted-foreground"
+                  >
+                    {sortWired ? (
+                      <button
+                        type="button"
+                        onClick={() => onSortChange(nextSort(column))}
+                        className={cn(
+                          "min-h-11 rounded-md px-2 text-left font-medium hover:bg-accent hover:text-accent-foreground",
+                          focusRing,
+                        )}
+                      >
+                        {column.label}
+                        <span aria-hidden="true">
+                          {active === "ascending" ? " ▲" : active === "descending" ? " ▼" : ""}
+                        </span>
+                      </button>
+                    ) : (
+                      column.label
+                    )}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {grid.map((line, rowIndex) => {
+              const row = sortedRows[rowIndex];
+              if (!row) return null;
+              return (
+                <tr key={row.id} className="border-t">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 bg-card px-3 py-2 text-left font-medium"
+                  >
+                    {row.label}
+                    {row.description ? (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        {row.description}
+                      </span>
+                    ) : null}
+                  </th>
+                  {line.map(({ column, value, selectable }, columnIndex) => {
+                    const missed = missesThreshold(column, value);
+                    const thresholdLabel = missed ? column.threshold?.label : undefined;
+                    const text = value === null ? "No result" : column.format(value);
+                    const content = (
+                      <>
+                        <span className="block">{text}</span>
+                        {thresholdLabel ? (
+                          <span className="block text-xs">{thresholdLabel}</span>
+                        ) : null}
+                      </>
+                    );
+                    const selected =
+                      selectedCell?.rowId === row.id && selectedCell.columnId === column.id;
+                    const isTabStop =
+                      tabStop?.row.id === row.id && tabStop.column.id === column.id;
+                    return (
+                      <td
+                        key={column.id}
+                        className={cn("p-0 align-top", missed && "bg-destructive/10")}
+                      >
+                        {selectable ? (
+                          <button
+                            type="button"
+                            ref={(element) => {
+                              const key = cellKey(row.id, column.id);
+                              if (element) buttonRefs.current.set(key, element);
+                              else buttonRefs.current.delete(key);
+                            }}
+                            aria-label={`${row.label}, ${column.label}: ${text}${
+                              thresholdLabel ? `, ${thresholdLabel}` : ""
+                            }`}
+                            aria-current={selected ? "true" : undefined}
+                            tabIndex={isTabStop ? 0 : -1}
+                            onClick={() => onCellSelect?.(row.id, column.id)}
+                            onKeyDown={(event) => onCellKeyDown(event, rowIndex, columnIndex)}
+                            className={cn(
+                              "min-h-11 w-full border-2 px-3 py-2 text-left hover:bg-accent/50",
+                              selected ? "border-foreground" : "border-transparent",
+                              focusRing,
+                            )}
+                          >
+                            {content}
+                          </button>
+                        ) : (
+                          <div className="px-3 py-2">{content}</div>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <ul className="space-y-1 border-t p-4 text-sm text-muted-foreground @min-[32rem]:px-6">
+        {columns.map((column) => {
+          const summary = summarizeEvalMatrixColumn(rows, cells, column.id);
+          return (
+            <li key={column.id}>
+              {summary.min === null || summary.max === null
+                ? `${column.label}: no results`
+                : `${column.label}: from ${column.format(summary.min)} to ${column.format(summary.max)}${
+                    summary.missing > 0 ? `, ${summary.missing} with no result` : ""
+                  }`}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
