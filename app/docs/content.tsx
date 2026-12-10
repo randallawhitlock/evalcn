@@ -1,6 +1,20 @@
 import type { ReactNode } from "react";
 
 import { PairwiseCompareDemo } from "@/components/demos/pairwise-compare-demo";
+import {
+  PairwiseBlindState,
+  PairwiseEmptyResponseState,
+  PairwiseInvalidCriteriaState,
+  PairwiseNarrowState,
+  PairwiseRejectedSubmitState,
+} from "@/components/demos/states/pairwise-compare-states";
+import {
+  RubricInvalidRubricState,
+  RubricNarrowState,
+  RubricProvisionalResultState,
+  RubricReadOnlyResultState,
+  RubricRejectedSubmitState,
+} from "@/components/demos/states/rubric-scorer-states";
 import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
 
@@ -24,6 +38,14 @@ export interface KeyDoc {
   action: ReactNode;
 }
 
+export interface StateDoc {
+  /** Unique within the page; used in the heading id. */
+  id: string;
+  title: string;
+  description: ReactNode;
+  example: ReactNode;
+}
+
 export interface ComponentDoc {
   title: string;
   status: string;
@@ -44,7 +66,10 @@ export interface ComponentDoc {
     rows: readonly KeyDoc[];
     note?: ReactNode;
   };
+  states?: readonly StateDoc[];
   accessibility: readonly ReactNode[];
+  motion: ReactNode;
+  appResponsibilities: readonly ReactNode[];
   limitations: readonly ReactNode[];
 }
 
@@ -850,6 +875,43 @@ export const componentDocs = {
       ],
       note: "Input method (IME) composition is never intercepted: while a composition is in progress, every key goes to the input method.",
     },
+    states: [
+      {
+        id: "empty-response",
+        title: "Empty response",
+        description:
+          "One response is an empty string. It reads \"Empty response\" in words, and the pair can still be compared.",
+        example: <PairwiseEmptyResponseState />,
+      },
+      {
+        id: "invalid-criteria",
+        title: "Invalid criteria",
+        description:
+          "Two questions share one id. The component shows an alert that says why and doesn't show the questions, so it never reads as a valid form.",
+        example: <PairwiseInvalidCriteriaState />,
+      },
+      {
+        id: "rejected-submit",
+        title: "Rejected submit",
+        description:
+          "Your onSubmit rejects. The component shows an alert, keeps the choice and lets the reviewer try again.",
+        example: <PairwiseRejectedSubmitState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <PairwiseNarrowState />,
+      },
+      {
+        id: "blind",
+        title: "Blind comparison",
+        description:
+          "With blind set, the panels read Response A and Response B and no model labels show. This hides the labels on screen only; it isn't a security boundary.",
+        example: <PairwiseBlindState />,
+      },
+    ],
     accessibility: [
       <>
         The overall preference and each criterion are native radio groups,
@@ -889,6 +951,17 @@ export const componentDocs = {
       </>,
       "The layout follows the width of the component's container, not the viewport, so it adapts inside sidebars and split panes.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Keep model identities out of the browser when a review has to be truly blind. Hiding a label only hides it on screen; the name is still in the page data, so send the reviewer neutral ids and keep the mapping on your server.",
+      "Choose the order the two responses appear in, and record it. The component never shuffles them.",
+      "Give each comparison its own title when several share a page, so the response panels get distinct names.",
+      "Save the decision, and decide what a failed save means for the reviewer. The component keeps the answers and shows an error; retries and drafts are up to you.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the responses correctly.
+      </>,
     ],
     limitations: [
       <>
@@ -1085,6 +1158,43 @@ export const componentDocs = {
       ],
       note: "Input method (IME) composition is never intercepted.",
     },
+    states: [
+      {
+        id: "invalid-rubric",
+        title: "Invalid rubric",
+        description:
+          "This rubric has a max below its min and a repeated id. The component lists every reason and shows no inputs. It never repairs the rubric.",
+        example: <RubricInvalidRubricState />,
+      },
+      {
+        id: "rejected-submit",
+        title: "Rejected submit",
+        description:
+          "Your onSubmit rejects. The component shows an alert, keeps every answer and lets the reviewer try again.",
+        example: <RubricRejectedSubmitState />,
+      },
+      {
+        id: "provisional-result",
+        title: "Provisional result",
+        description:
+          "A required criterion is still unscored, so the aggregate says it is provisional, in words.",
+        example: <RubricProvisionalResultState />,
+      },
+      {
+        id: "read-only-result",
+        title: "Read-only result",
+        description:
+          "Every required criterion is answered. RubricScorerResult shows the answers and the aggregate, with nothing to edit.",
+        example: <RubricReadOnlyResultState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <RubricNarrowState />,
+      },
+    ],
     accessibility: [
       <>
         Each criterion is a <code>&lt;fieldset&gt;</code> with a legend that
@@ -1095,6 +1205,16 @@ export const componentDocs = {
       "Submission errors and rubric problems appear in an alert.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Validate the rubric before it reaches a reviewer. The component refuses an invalid rubric and says why, but it can't fix your data.",
+      "Give each scorer its own title when several share a page, so the forms have distinct names.",
+      "Save the decision, and decide what a failed save means for the reviewer. The component keeps the answers and shows an error; retries and drafts are up to you.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
     ],
     limitations: [
       <>
@@ -1406,9 +1526,19 @@ export const componentDocs = {
       "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item, an incomplete item and a configuration error appear in an alert. A save that fails after the reviewer has moved to another item is announced in the live region instead (\"Item 2 was not saved.\"), and that item reads \"not saved\" in the item list until a save for it succeeds.",
       "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from.",
       "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page.",
-      "Motion: the queue doesn't animate, so there is nothing for a reduced-motion preference to switch off.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Save each item's status and judgment yourself. The queue only reports what happened through its callbacks, and it keeps no record of its own.",
+      "Decide what undoing a saved judgment means. The queue tells you with onUndo and never assumes your backend reverted anything.",
+      "Keep model identities out of the browser when a review has to be truly blind. Hiding a label doesn't hide it from the page data.",
+      "Keep drafts if you want them kept. The queue warns before a reviewer leaves one, but it never stores or restores it.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
     ],
     limitations: [
       "No virtualization. A list of a few thousand items renders in full, so page or window very large batches yourself.",

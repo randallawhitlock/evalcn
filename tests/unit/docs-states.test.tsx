@@ -1,0 +1,130 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { axe } from "jest-axe";
+import type { ComponentType } from "react";
+import { describe, expect, it } from "vitest";
+
+import { componentDocs, componentSlugs } from "../../app/docs/content";
+import {
+  PairwiseBlindState,
+  PairwiseEmptyResponseState,
+  PairwiseInvalidCriteriaState,
+  PairwiseNarrowState,
+  PairwiseRejectedSubmitState,
+} from "../../components/demos/states/pairwise-compare-states";
+import {
+  RubricInvalidRubricState,
+  RubricNarrowState,
+  RubricProvisionalResultState,
+  RubricReadOnlyResultState,
+  RubricRejectedSubmitState,
+} from "../../components/demos/states/rubric-scorer-states";
+
+const stateComponents: Record<string, ComponentType> = {
+  PairwiseEmptyResponseState,
+  PairwiseInvalidCriteriaState,
+  PairwiseRejectedSubmitState,
+  PairwiseNarrowState,
+  PairwiseBlindState,
+  RubricInvalidRubricState,
+  RubricRejectedSubmitState,
+  RubricProvisionalResultState,
+  RubricReadOnlyResultState,
+  RubricNarrowState,
+};
+
+describe("docs state demos", () => {
+  it.each([
+    ["PairwiseEmptyResponseState", /Empty response/],
+    ["PairwiseInvalidCriteriaState", /is used more than once/],
+    ["PairwiseBlindState", /Response A/],
+    ["RubricInvalidRubricState", /This rubric cannot be used\./],
+    ["RubricProvisionalResultState", /provisional/],
+    ["RubricReadOnlyResultState", /Aggregate \d+(\.\d+)?%/],
+  ])("%s renders its state", (name, text) => {
+    const State = stateComponents[name];
+    render(<State />);
+    expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+  });
+
+  it("hides the model labels in the blind state", () => {
+    render(<PairwiseBlindState />);
+    expect(screen.queryByText(/Synthetic model/)).toBeNull();
+  });
+
+  it("keeps the read-only result complete, with no provisional note", () => {
+    render(<RubricReadOnlyResultState />);
+    expect(screen.queryByText(/provisional/)).toBeNull();
+  });
+
+  it("shows the error after a rejected Pairwise submit, and keeps the choice", async () => {
+    const user = userEvent.setup();
+    render(<PairwiseRejectedSubmitState />);
+
+    await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+    await user.click(screen.getByRole("button", { name: "Submit evaluation" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not submit. Try again."
+    );
+    expect(screen.getByRole("radio", { name: "Prefer A" })).toBeChecked();
+  });
+
+  it("shows the error after a rejected Rubric submit, and keeps the answers", async () => {
+    const user = userEvent.setup();
+    render(<RubricRejectedSubmitState />);
+
+    const scope = screen.getByRole("group", { name: /Greets the customer by name/ });
+    await user.click(within(scope).getByRole("radio", { name: "Yes, greets by name" }));
+    await user.click(screen.getByRole("button", { name: "Submit scores" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not submit. Try again."
+    );
+    await waitFor(() =>
+      expect(within(scope).getByRole("radio", { name: "Yes, greets by name" })).toBeChecked()
+    );
+  });
+
+  it.each([
+    ["PairwiseNarrowState"],
+    ["RubricNarrowState"],
+  ])("%s sits in a 320px container", (name) => {
+    const State = stateComponents[name];
+    const { container } = render(<State />);
+    const narrow = container.querySelector<HTMLElement>(
+      '[data-testid="narrow-container"]'
+    );
+    expect(narrow).not.toBeNull();
+    expect(narrow?.style.width).toBe("320px");
+  });
+
+  it.each(Object.keys(stateComponents))(
+    "%s has no axe violations",
+    async (name) => {
+      const State = stateComponents[name];
+      const { container } = render(<State />);
+      expect(await axe(container)).toHaveNoViolations();
+    }
+  );
+});
+
+describe("component docs content", () => {
+  it.each(componentSlugs)(
+    "%s has a motion note and app responsibilities",
+    (slug) => {
+      const doc = componentDocs[slug as keyof typeof componentDocs];
+      expect(doc.motion).toBeTruthy();
+      expect(doc.appResponsibilities.length).toBeGreaterThanOrEqual(3);
+    }
+  );
+
+  it("lists states for Pairwise Compare and Rubric Scorer, with unique ids", () => {
+    for (const slug of ["pairwise-compare", "rubric-scorer"] as const) {
+      const states: readonly { id: string }[] =
+        componentDocs[slug].states ?? [];
+      expect(states).toHaveLength(5);
+      expect(new Set(states.map((state) => state.id)).size).toBe(5);
+    }
+  });
+});
