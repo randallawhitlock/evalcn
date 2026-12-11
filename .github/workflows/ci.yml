@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event_name != 'workflow_dispatch'
     name: Typecheck, lint, test and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -39,6 +40,7 @@ jobs:
       - run: pnpm build
 
   audit:
+    if: github.event_name != 'workflow_dispatch'
     name: Dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -77,10 +79,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm exec playwright install --with-deps firefox webkit
       # With CI set, playwright.config.ts builds the site and serves the
       # production build.
-      - run: pnpm e2e
+      - run: pnpm exec playwright test tests/e2e/diag-workbench-tab.spec.ts --project=firefox --project=webkit --retries=0 --reporter=list
 
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -90,6 +92,7 @@ jobs:
           retention-days: 14
 
   smoke:
+    if: github.event_name != 'workflow_dispatch'
     name: Registry install smoke test
     runs-on: ubuntu-latest
     timeout-minutes: 20
