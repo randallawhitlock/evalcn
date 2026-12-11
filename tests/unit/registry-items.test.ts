@@ -102,4 +102,27 @@ describe("registry.json items", () => {
       expect(file.type).toBe("registry:component");
     }
   });
+
+  it("gives the block the dependencies of every item whose files it carries", () => {
+    const block = registry.items.find((item) => item.name === "human-review-workbench");
+    const blockPaths = new Set(block?.files.map((file) => file.path));
+    const carried = registry.items.filter(
+      (item) => item !== block && item.files.some((file) => blockPaths.has(file.path)),
+    );
+    expect(carried.map((item) => item.name)).toEqual([
+      "pairwise-compare",
+      "rubric-scorer",
+      "review-queue",
+    ]);
+    for (const item of carried) {
+      for (const dependency of item.dependencies ?? []) {
+        expect(block?.dependencies, `${item.name} needs ${dependency}`).toContain(dependency);
+      }
+      for (const dependency of item.registryDependencies ?? []) {
+        expect(block?.registryDependencies, `${item.name} needs ${dependency}`).toContain(
+          dependency,
+        );
+      }
+    }
+  });
 });

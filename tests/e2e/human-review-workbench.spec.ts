@@ -5,7 +5,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // Firefox's content process (signal 11) on some pages. It has not been
 // verified for this page: Firefox was not available when this spec was
 // written. Chromium and WebKit run every axe test; Firefox runs every other
-// test, and skips the axe test unless EVALCN_E2E_FIREFOX_AXE=1 is set.
+// test, and skips the axe tests, on the harness and on the docs page, unless
+// EVALCN_E2E_FIREFOX_AXE=1 is set.
 // Setting it in a CI run checks whether the crash still happens on this page.
 // If that run passes in Firefox, remove the skip.
 const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
@@ -207,7 +208,10 @@ test.describe("Human Review Workbench docs page", () => {
       page,
       browserName,
     }) => {
-      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
+      test.skip(
+        browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1",
+        FIREFOX_AXE_CRASH
+      );
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/docs/human-review-workbench");
       await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();

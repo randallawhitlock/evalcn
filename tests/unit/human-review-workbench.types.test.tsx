@@ -36,6 +36,10 @@ describe("HumanReviewWorkbench prop contract", () => {
       <HumanReviewWorkbench {...base} onFlaggedChange={() => {}} />;
       // @ts-expect-error mode is not a Workbench prop
       <HumanReviewWorkbench {...base} mode="embedded" />;
+      // @ts-expect-error value is not a Workbench prop: drafts are internal
+      <HumanReviewWorkbench {...base} value={null} />;
+      // @ts-expect-error onValueChange is not a Workbench prop: drafts are internal
+      <HumanReviewWorkbench {...base} onValueChange={noop} />;
       // @ts-expect-error a pair item needs responseB
       const badPair: WorkbenchItem = { kind: "pairwise", id: "p", responseA: { id: "a", content: "" } };
       // @ts-expect-error a rubric item needs its rubric
