@@ -27,8 +27,15 @@ function choice(page: Page, name: RegExp): Locator {
     .getByRole("radio", { name });
 }
 
-async function isFocused(locator: Locator) {
-  return locator.evaluate((element) => element === document.activeElement);
+/**
+ * Whether focus is on one of the locator's elements. It counts matches of the
+ * locator that also match :focus, instead of evaluating a function over the
+ * elements: in Firefox, Playwright's evaluate and evaluateAll on a locator
+ * chained from a regex-named region crash the page's content process, and
+ * count does not.
+ */
+async function hasFocus(locator: Locator) {
+  return (await locator.and(locator.page().locator(":focus")).count()) > 0;
 }
 
 /**
@@ -43,18 +50,12 @@ async function chooseWithKeyboard(page: Page, option: RegExp) {
   const target = choice(page, option);
 
   for (let presses = 0; presses < 40; presses++) {
-    if (
-      await radios.evaluateAll((all) =>
-        all.some((radio) => radio === document.activeElement)
-      )
-    ) {
-      break;
-    }
+    if (await hasFocus(radios)) break;
     await page.keyboard.press("Tab");
   }
 
   for (let presses = 0; presses < 12 && !(await target.isChecked()); presses++) {
-    if (await isFocused(target)) {
+    if (await hasFocus(target)) {
       await page.keyboard.press("Space");
     } else {
       await page.keyboard.press("ArrowDown");

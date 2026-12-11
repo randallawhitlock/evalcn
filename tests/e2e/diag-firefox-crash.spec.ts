@@ -118,3 +118,28 @@ test("P13 first Tab, then the replica query", async ({ page }) => {
   await page.keyboard.press("Tab");
   expect(typeof (await region(page).getByRole("radio").evaluateAll(isActive))).toBe("boolean");
 });
+
+test("P14 region(regex) alone, evaluateAll", async ({ page }) => {
+  await load(page);
+  expect(await region(page).evaluateAll((all) => all.length)).toBe(1);
+});
+
+test("P15 region(regex) >> radio(name), single evaluate", async ({ page }) => {
+  await load(page);
+  const result = await region(page)
+    .getByRole("radio", { name: /^Prefer A/ })
+    .evaluate((element) => element === document.activeElement);
+  expect(result).toBe(false);
+});
+
+test("P16 region(exact name) >> radio, evaluateAll", async ({ page }) => {
+  await load(page);
+  const radios = page.getByRole("region", { name: "Item 1 of 6" }).getByRole("radio");
+  expect(await radios.evaluateAll(isActive)).toBe(false);
+});
+
+test("P17 the new focus check: and(:focus).count()", async ({ page }) => {
+  await load(page);
+  const radios = region(page).getByRole("radio");
+  expect(await radios.and(page.locator(":focus")).count()).toBe(0);
+});
