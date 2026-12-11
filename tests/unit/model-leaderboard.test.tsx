@@ -125,6 +125,122 @@ describe("ModelLeaderboard", () => {
     expect(plotCell("Model D").querySelector("svg")).toBeNull();
   });
 
+  describe("plot positions", () => {
+    const coordinates = ["x", "x1", "x2", "y", "y1", "y2", "cx", "cy", "width"] as const;
+
+    /** Every coordinate the plot cell emits, by attribute, as numbers in percent. */
+    function plotCoordinates(name: string): { attribute: string; raw: string; percent: number }[] {
+      const svg = within(rowFor(name)).getAllByRole("cell").at(-1)?.querySelector("svg");
+      if (!svg) throw new Error(`no plot for ${name}`);
+      const found: { attribute: string; raw: string; percent: number }[] = [];
+      for (const shape of svg.querySelectorAll("*")) {
+        for (const attribute of coordinates) {
+          const raw = shape.getAttribute(attribute);
+          if (raw !== null) found.push({ attribute, raw, percent: Number.parseFloat(raw) });
+        }
+        const style = shape.getAttribute("style");
+        if (style) throw new Error(`unexpected inline style on the plot: ${style}`);
+      }
+      return found;
+    }
+
+    function at(name: string, attribute: string): number {
+      const match = plotCoordinates(name).find((c) => c.attribute === attribute);
+      if (!match) throw new Error(`no ${attribute} on the plot for ${name}`);
+      return match.percent;
+    }
+
+    function expectAllWithinPlot(names: readonly string[]) {
+      for (const name of names) {
+        const found = plotCoordinates(name);
+        expect(found.length).toBeGreaterThan(0);
+        for (const { attribute, raw, percent } of found) {
+          expect(raw, `${name} ${attribute}`).toMatch(/%$/);
+          expect(Number.isFinite(percent), `${name} ${attribute}="${raw}"`).toBe(true);
+          expect(percent, `${name} ${attribute}="${raw}"`).toBeGreaterThanOrEqual(0);
+          expect(percent, `${name} ${attribute}="${raw}"`).toBeLessThanOrEqual(100);
+        }
+      }
+    }
+
+    const plotted: LeaderboardMetric[] = [
+      { id: "score", label: "Score", direction: "higher-is-better", format: (v) => String(v) },
+    ];
+
+    function ranked(values: readonly [string, number, { lower: number; upper: number } | null][]) {
+      return values.map(
+        ([label, value, interval], index): LeaderboardEntry => ({
+          id: label,
+          label,
+          rank: index + 1,
+          sampleCount: 100,
+          metrics: { score: { value, interval } },
+        }),
+      );
+    }
+
+    it("keeps marks finite and inside the plot when the values span more than Number.MAX_VALUE", () => {
+      const extreme = ranked([
+        ["Top", Number.MAX_VALUE, null],
+        ["Middle", 0, { lower: -Number.MAX_VALUE, upper: Number.MAX_VALUE }],
+        ["Bottom", -Number.MAX_VALUE, null],
+      ]);
+      render(<ModelLeaderboard label="Extremes" entries={extreme} metrics={plotted} plotMetricId="score" />);
+      expectAllWithinPlot(["Top", "Middle", "Bottom"]);
+
+      // The lowest value sits at the left padding, the highest at the right.
+      expect(at("Bottom", "cx")).toBe(6);
+      expect(at("Top", "cx")).toBe(94);
+      expect(at("Middle", "cx")).toBe(50);
+      // The interval spans the whole domain.
+      expect(at("Middle", "x1")).toBe(6);
+      expect(at("Middle", "x2")).toBe(94);
+    });
+
+    it("keeps marks finite with an interval at the extremes and values near zero", () => {
+      const extreme = ranked([
+        ["Wide", 1, { lower: -Number.MAX_VALUE, upper: Number.MAX_VALUE }],
+        ["Narrow", -1, null],
+      ]);
+      render(<ModelLeaderboard label="Extremes" entries={extreme} metrics={plotted} plotMetricId="score" />);
+      expectAllWithinPlot(["Wide", "Narrow"]);
+      expect(at("Wide", "x1")).toBe(6);
+      expect(at("Wide", "x2")).toBe(94);
+      expect(at("Wide", "cx")).toBeCloseTo(50, 10);
+      expect(at("Narrow", "cx")).toBeCloseTo(50, 10);
+    });
+
+    it("keeps the positions of an ordinary range", () => {
+      const ordinary = ranked([
+        ["Top", 100, null],
+        ["Upper", 75, { lower: 50, upper: 100 }],
+        ["Middle", 50, { lower: 25, upper: 75 }],
+        ["Bottom", 0, null],
+      ]);
+      render(<ModelLeaderboard label="Ordinary" entries={ordinary} metrics={plotted} plotMetricId="score" />);
+      expectAllWithinPlot(["Top", "Upper", "Middle", "Bottom"]);
+      // 6% padding on each side, so a share s sits at 6 + 88s percent.
+      expect(at("Bottom", "cx")).toBe(6);
+      expect(at("Top", "cx")).toBe(94);
+      expect(at("Middle", "cx")).toBe(50);
+      expect(at("Upper", "cx")).toBe(72);
+      expect(at("Middle", "x1")).toBe(28);
+      expect(at("Middle", "x2")).toBe(72);
+      expect(at("Upper", "x1")).toBe(50);
+      expect(at("Upper", "x2")).toBe(94);
+    });
+
+    it("puts every mark in the middle when all values are the same", () => {
+      const flat = ranked([
+        ["One", Number.MAX_VALUE, null],
+        ["Two", Number.MAX_VALUE, null],
+      ]);
+      render(<ModelLeaderboard label="Flat" entries={flat} metrics={plotted} plotMetricId="score" />);
+      expect(at("One", "cx")).toBe(50);
+      expect(at("Two", "cx")).toBe(50);
+    });
+  });
+
   it("shows each row's sample count and a note when counts differ or are unknown", () => {
     render(<ModelLeaderboard {...base} />);
     expect(screen.getByText("Sample counts differ, from 180 to 500 per model.")).toBeInTheDocument();

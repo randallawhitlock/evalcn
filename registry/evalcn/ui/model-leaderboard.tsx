@@ -80,9 +80,19 @@ function scrollIntoRegion(event: React.FocusEvent<HTMLElement>): void {
   event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
+/**
+ * Every coordinate on the plot goes through here. A domain wider than
+ * Number.MAX_VALUE, such as -Number.MAX_VALUE to Number.MAX_VALUE, overflows
+ * max - min to Infinity, so then each term is halved first, which keeps every
+ * term finite for finite inputs.
+ */
 function plotPosition(value: number, domain: { min: number; max: number }): string {
-  if (domain.min === domain.max) return "50%";
-  const share = (value - domain.min) / (domain.max - domain.min);
+  const { min, max } = domain;
+  if (min === max) return "50%";
+  const span = max - min;
+  const share = Number.isFinite(span)
+    ? (value - min) / span
+    : (value / 2 - min / 2) / (max / 2 - min / 2);
   return `${plotPadding + share * (100 - 2 * plotPadding)}%`;
 }
 
