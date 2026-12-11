@@ -527,6 +527,22 @@ describe("SpanAnnotator", () => {
     });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith(getSpanAnnotatorDecision(source, tags, [existing]));
+    // The payload as a backend would store it: each span names its source.
+    expect(JSON.parse(JSON.stringify(onSubmit.mock.calls[0]?.[0]))).toEqual({
+      sourceId: "reply-1",
+      revision: "r2",
+      spans: [
+        {
+          id: existing.id,
+          sourceId: "reply-1",
+          start: existing.start,
+          end: existing.end,
+          quote: "1990",
+          revision: "r2",
+          tagId: "error",
+        },
+      ],
+    });
     expect(submit()).toHaveTextContent("Submitting...");
     expect(submit()).toBeDisabled();
 

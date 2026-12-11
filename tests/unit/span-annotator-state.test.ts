@@ -29,6 +29,7 @@ const tags: readonly SpanTag[] = [
 ];
 const span = (start: number, end: number, over: Partial<Span> = {}): Span => ({
   id: `${start}-${end}`,
+  sourceId: "r1",
   start,
   end,
   quote: source.text.slice(start, end),
@@ -125,6 +126,40 @@ describe("span annotator state", () => {
     ]);
   });
 
+  it("rejects a span made on another source, even when it would fit this text", () => {
+    const elsewhere = span(4, 7, { sourceId: "r2" });
+    expect(source.text.slice(elsewhere.start, elsewhere.end)).toBe(elsewhere.quote);
+    expect(elsewhere.revision).toBe(source.revision);
+    const issues = validateSpans(source, tags, [elsewhere]);
+    expect(issues).toEqual([
+      { code: "wrong-source", spanId: "4-7", spanSourceId: "r2", sourceId: "r1" },
+    ]);
+    expect(describeSpanIssue(issues[0]!)).toBe(
+      'Span "4-7" was made on source "r2", but this is source "r1".',
+    );
+  });
+
+  it("checks the source, then the revision, before the offsets", () => {
+    const issues = validateSpans(source, tags, [
+      span(0, 99, { id: "elsewhere", sourceId: "other" }),
+      span(0, 99, { id: "old", revision: "v0" }),
+      span(0, 3, { id: "both", sourceId: "other", revision: "v0" }),
+      span(1.5, 3, { id: "fraction", sourceId: "other" }),
+      span(5, 2, { id: "backwards", revision: "v0" }),
+    ]);
+    expect(issues).toEqual([
+      { code: "wrong-source", spanId: "elsewhere", spanSourceId: "other", sourceId: "r1" },
+      { code: "stale-revision", spanId: "old", spanRevision: "v0", revision: "v1" },
+      { code: "wrong-source", spanId: "both", spanSourceId: "other", sourceId: "r1" },
+      { code: "wrong-source", spanId: "fraction", spanSourceId: "other", sourceId: "r1" },
+      { code: "stale-revision", spanId: "backwards", spanRevision: "v0", revision: "v1" },
+    ]);
+    // The id checks still come first.
+    expect(
+      validateSpans(source, tags, [span(0, 3, { id: "", sourceId: "other" })]),
+    ).toEqual([{ code: "empty-span-id", index: 0 }]);
+  });
+
   it("reports a duplicate span id once, at the second occurrence", () => {
     const issues = validateSpans(source, tags, [span(0, 3, { id: "d" }), span(4, 7, { id: "d" })]);
     expect(issues).toEqual([{ code: "duplicate-span-id", spanId: "d" }]);
@@ -211,9 +246,10 @@ describe("span annotator state", () => {
     expect(findOverlap(spans, { start: 6, end: 9 })).toBe(spans[1]);
   });
 
-  it("creates a positional span with the exact quote", () => {
+  it("creates a positional span with the exact quote, bound to its source", () => {
     expect(createSpan(source, { start: 4, end: 9 }, "err")).toEqual({
       id: "4-9",
+      sourceId: "r1",
       start: 4,
       end: 9,
       quote: source.text.slice(4, 9),
@@ -282,6 +318,7 @@ describe("span annotator state", () => {
       return validateSpans(at, tags, [
         {
           id: `${start}-${end}`,
+          sourceId: "g1",
           start,
           end,
           quote: text.slice(start, end),
@@ -353,7 +390,7 @@ describe("span annotator state", () => {
     it("never adjusts the rejected span", () => {
       const text = "A\u{1F600}B";
       const spans: Span[] = [
-        { id: "x", start: 1, end: 2, quote: text.slice(1, 2), revision: "v1", tagId: "err" },
+        { id: "x", sourceId: "g1", start: 1, end: 2, quote: text.slice(1, 2), revision: "v1", tagId: "err" },
       ];
       const copy = structuredClone(spans);
       const at: SpanSource = { id: "g1", text, revision: "v1" };
@@ -383,6 +420,7 @@ describe("span annotator state", () => {
       const at = (text: string): SpanSource => ({ id: "g1", text, revision: "v1" });
       const over = (text: string, start: number, end: number): Span => ({
         id: `${start}-${end}`,
+        sourceId: "g1",
         start,
         end,
         quote: text.slice(start, end),
@@ -435,6 +473,17 @@ describe("span annotator state", () => {
       sourceId: "r1",
       revision: "v1",
       spans: [span(0, 3), span(4, 7)],
+    });
+  });
+
+  it("serializes each span with its source id", () => {
+    const decision = getSpanAnnotatorDecision(source, tags, [
+      createSpan(source, { start: 4, end: 7 }, "note"),
+    ]);
+    expect(JSON.parse(JSON.stringify(decision))).toEqual({
+      sourceId: "r1",
+      revision: "v1",
+      spans: [{ id: "4-7", sourceId: "r1", start: 4, end: 7, quote: "cat", revision: "v1", tagId: "note" }],
     });
   });
 });

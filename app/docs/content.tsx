@@ -832,6 +832,7 @@ interface SpanSource {
 
 interface Span {
   id: string;
+  sourceId: string; // The id of the source the span was made on.
   start: number; // UTF-16 code unit offset, zero-based, inclusive.
   end: number; // UTF-16 code unit offset, exclusive.
   quote: string; // Always text.slice(start, end).
@@ -869,10 +870,11 @@ type SpanConfigIssue =
 type SpanIssue =
   | { code: "empty-span-id"; index: number }
   | { code: "duplicate-span-id"; spanId: string }
+  | { code: "wrong-source"; spanId: string; spanSourceId: string; sourceId: string }
+  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "non-integer-offset"; spanId: string }
   | { code: "out-of-range"; spanId: string }
   | { code: "empty-span"; spanId: string }
-  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "quote-mismatch"; spanId: string }
   | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
   | { code: "unknown-tag"; spanId: string; tagId: string }
@@ -2569,10 +2571,11 @@ export const componentDocs = {
           <code>&quot;grapheme&quot;</code> otherwise, so you can detect it.
         </>,
         <>
-          Each span carries the revision of the text it was made on. When the
-          text changes, change <code>revision</code> too. A span made on
-          another revision is reported in an alert and is never moved to the
-          new text.
+          Each span carries the <code>id</code> and the revision of the source
+          it was made on, as <code>sourceId</code> and <code>revision</code>.
+          When the text changes, change <code>revision</code> too. A span
+          made on another source or another revision is reported in an alert
+          and is never moved to the new text.
         </>,
         <>
           Overlapping spans are rejected in this release. Spans that only
@@ -2664,12 +2667,16 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The tagged spans. Each has an <code>id</code>, <code>start</code>,{" "}
-            <code>end</code>, <code>quote</code>, <code>revision</code> and{" "}
-            <code>tagId</code>. A span that is invalid for this text is
-            reported and never repaired or skipped: a duplicate or empty id,
-            offsets that aren&apos;t whole numbers, a range outside the text
-            or with nothing in it, another revision, a quote that doesn&apos;t
+            The tagged spans. Each has an <code>id</code>, a{" "}
+            <code>sourceId</code> (the <code>id</code> of the source it was
+            made on), <code>start</code>, <code>end</code>,{" "}
+            <code>quote</code>, <code>revision</code> and <code>tagId</code>.
+            A span that is invalid for this text is reported and never
+            repaired or skipped: a duplicate or empty id, another source or
+            another revision (checked before the offsets, which only make
+            sense against the text they were made on), offsets that
+            aren&apos;t whole numbers, a range outside the text or with
+            nothing in it, a quote that doesn&apos;t
             match the text, a start or end in the middle of a character, an
             unknown tag, or an overlap with another span.
             While any span is invalid, tagging, removing and submitting are

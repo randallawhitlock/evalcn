@@ -49,6 +49,8 @@ export interface SpanSource {
 
 export interface Span {
   id: string;
+  /** The id of the source the span was made on. */
+  sourceId: string;
   start: number;
   end: number;
   quote: string;
@@ -77,10 +79,11 @@ export type SpanConfigIssue =
 export type SpanIssue =
   | { code: "empty-span-id"; index: number }
   | { code: "duplicate-span-id"; spanId: string }
+  | { code: "wrong-source"; spanId: string; spanSourceId: string; sourceId: string }
+  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "non-integer-offset"; spanId: string }
   | { code: "out-of-range"; spanId: string }
   | { code: "empty-span"; spanId: string }
-  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "quote-mismatch"; spanId: string }
   | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
   | { code: "unknown-tag"; spanId: string; tagId: string }
@@ -150,12 +153,15 @@ export function validateSpans(
       return;
     }
     seen.add(span.id);
-    if (!Number.isInteger(span.start) || !Number.isInteger(span.end)) {
-      issues.push({ code: "non-integer-offset", spanId: span.id });
-    } else if (span.start < 0 || span.end > source.text.length) {
-      issues.push({ code: "out-of-range", spanId: span.id });
-    } else if (span.start >= span.end) {
-      issues.push({ code: "empty-span", spanId: span.id });
+    // A span from other content or an older revision has offsets into some
+    // other text, so the source checks come before any check of the offsets.
+    if (span.sourceId !== source.id) {
+      issues.push({
+        code: "wrong-source",
+        spanId: span.id,
+        spanSourceId: span.sourceId,
+        sourceId: source.id,
+      });
     } else if (span.revision !== source.revision) {
       issues.push({
         code: "stale-revision",
@@ -163,6 +169,12 @@ export function validateSpans(
         spanRevision: span.revision,
         revision: source.revision,
       });
+    } else if (!Number.isInteger(span.start) || !Number.isInteger(span.end)) {
+      issues.push({ code: "non-integer-offset", spanId: span.id });
+    } else if (span.start < 0 || span.end > source.text.length) {
+      issues.push({ code: "out-of-range", spanId: span.id });
+    } else if (span.start >= span.end) {
+      issues.push({ code: "empty-span", spanId: span.id });
     } else if (source.text.slice(span.start, span.end) !== span.quote) {
       issues.push({ code: "quote-mismatch", spanId: span.id });
     } else if (!isBoundary(span.start)) {
@@ -216,14 +228,16 @@ export function describeSpanIssue(issue: SpanIssue): string {
       return `Span ${issue.index + 1} needs an id.`;
     case "duplicate-span-id":
       return `Two spans share the id "${issue.spanId}".`;
+    case "wrong-source":
+      return `Span "${issue.spanId}" was made on source "${issue.spanSourceId}", but this is source "${issue.sourceId}".`;
+    case "stale-revision":
+      return `Span "${issue.spanId}" was made on revision "${issue.spanRevision}", but the text is now revision "${issue.revision}".`;
     case "non-integer-offset":
       return `Span "${issue.spanId}" has offsets that aren't whole numbers.`;
     case "out-of-range":
       return `Span "${issue.spanId}" runs past the edge of the text.`;
     case "empty-span":
       return `Span "${issue.spanId}" is empty.`;
-    case "stale-revision":
-      return `Span "${issue.spanId}" was made on revision "${issue.spanRevision}", but the text is now revision "${issue.revision}".`;
     case "quote-mismatch":
       return `Span "${issue.spanId}" doesn't match the text at its offsets.`;
     case "splits-grapheme":
@@ -360,6 +374,7 @@ export function createSpan(
   for (let suffix = 2; taken.has(id); suffix += 1) id = `${base}-${suffix}`;
   return {
     id,
+    sourceId: source.id,
     start,
     end,
     quote: source.text.slice(start, end),
