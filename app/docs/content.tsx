@@ -2430,7 +2430,7 @@ export const componentDocs = {
       "There is no mode prop. The workbench is always the outer component that owns the form, so it can't be embedded inside another form. To put a pair or a rubric inside your own form, use Pairwise Compare or Rubric Scorer in embedded mode directly.",
       "There is no value or onValueChange either. The drafts are internal, so you can't set or read an answer from outside before it is saved.",
       "The install writes the composed files directly, because there is no public registry host yet for the block to point at. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards skips a shared file that matches, and asks before overwriting one you've edited. The workbench needs the versions it ships with. Once a host exists, the block will name those items by URL, and the files will keep the same paths.",
-      "Each queue names its item region \"Item N of M\", whatever its label, so two workbenches on one page that show the same item repeat landmark names. Put one workbench on a page.",
+      "The item region is named with the workbench's label and the position, such as \"Human review: Item 2 of 5\". The label defaults to \"Human review\", so give each workbench its own label when several share a page, or their regions repeat the same name.",
       "No virtualization. A very long list of items renders in full.",
       "Invalid configuration is rejected, not repaired. Duplicate ids, ids or revisions that are empty or only whitespace, invalid criteria and invalid rubrics each show an alert that says why.",
       "Items render as plain text. Treat model-generated text as untrusted and don't build markup from it.",

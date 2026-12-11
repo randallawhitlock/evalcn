@@ -1157,7 +1157,7 @@ describe("ReviewQueue draft protection", () => {
       ["b", "undo"],
     ]);
     expect(recorder.undos).toEqual([{ itemId: "b", action: "navigate" }]);
-    expect(screen.getByRole("region", { name: "Item 2 of 3" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 2 of 3" })).toBeInTheDocument();
   });
 
   it("falls back to the next older record the reviewer could have undone when the one they asked about leaves, and keeps a save that finished meanwhile on top", async () => {
@@ -1204,7 +1204,7 @@ describe("ReviewQueue draft protection", () => {
       ["b", "undo"],
     ]);
     expect(recorder.undos).toEqual([{ itemId: "b", action: "navigate" }]);
-    expect(screen.getByRole("region", { name: "Item 2 of 3" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 2 of 3" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(recorder.undos).toEqual([
@@ -1240,7 +1240,7 @@ describe("ReviewQueue draft protection", () => {
 
     await user.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(recorder.undos).toEqual([{ itemId: "b", action: "navigate" }]);
-    expect(screen.getByRole("region", { name: "Item 1 of 2" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 1 of 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
   });
 

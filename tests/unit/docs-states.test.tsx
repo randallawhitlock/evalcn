@@ -187,7 +187,7 @@ describe("docs state demos", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Item 2 was not saved. Your answers are kept, so you can try again."
     );
-    expect(screen.getByRole("region", { name: /^Item 2 of \d+$/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /^Synthetic workbench, rejected save: Item 2 of \d+$/ })).toBeInTheDocument();
     expect(
       within(screen.getByRole("group", { name: /Overall/ })).getByRole("radio", {
         name: /Prefer B/,
