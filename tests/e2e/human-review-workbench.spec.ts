@@ -137,7 +137,7 @@ test.describe("Human Review Workbench", () => {
     ]);
   });
 
-  test("keeps the draft and the item after a rejected save, then saves on retry", async ({
+  test("keeps the draft and the item after a rejected save", async ({
     page,
   }) => {
     await gotoExample(page, { fail: "wb-rubric-1" });
