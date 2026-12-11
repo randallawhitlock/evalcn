@@ -1308,6 +1308,7 @@ describe("SpanAnnotator when the source changes", () => {
           onSubmit={noop}
         />
         <button type="button">Outside</button>
+        <p>Notes in another panel.</p>
       </>
     );
   }
@@ -1344,6 +1345,37 @@ describe("SpanAnnotator when the source changes", () => {
     await selectMuseum(container);
 
     rerender(<PerSource current={{ ...source, revision: "r3" }} />);
+    expectNothingPending();
+  });
+
+  it("clears the page selection in the text, so a later selectionchange can't bring it back", async () => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    await selectMuseum(container);
+
+    // The text is the same, so React keeps the text node the selection is in.
+    rerender(<PerSource current={twin} />);
+    await act(async () => {
+      document.dispatchEvent(new Event("selectionchange"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expectNothingPending();
+
+    const selection = document.getSelection();
+    if (!selection) throw new Error("no selection");
+    const block = textBlock(container);
+    for (let index = 0; index < selection.rangeCount; index += 1) {
+      expect(selection.getRangeAt(index).intersectsNode(block)).toBe(false);
+    }
+    expect(selection.toString()).toBe("");
+  });
+
+  it("leaves a selection elsewhere on the page alone", async () => {
+    const { rerender } = render(<PerSource current={source} />);
+    const notes = textIn(screen.getByText("Notes in another panel."));
+    await select([notes, 0], [notes, 5]);
+
+    rerender(<PerSource current={twin} />);
+    expect(document.getSelection()?.toString()).toBe("Notes");
     expectNothingPending();
   });
 

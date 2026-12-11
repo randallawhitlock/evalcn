@@ -454,9 +454,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // The textarea's last selection on its unchanged value, to put back after an
   // edit that couldn't be cancelled.
   const textareaSelection = useRef<TextareaSelection | null>(null);
-  // Whether focus was in the keyboard textarea when the source changed. The
-  // change ends keyboard mode and removes the textarea, so focus moves on.
-  const refocusAfterSourceChange = useRef(false);
+  // Set when the source changes, for the layout effect that finishes the
+  // change once it is on the page. focusInTextarea: whether focus was in the
+  // keyboard textarea, which the change removes along with keyboard mode.
+  const sourceChange = useRef<{ focusInTextarea: boolean } | null>(null);
 
   const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingSelection | null>(null);
@@ -471,8 +472,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
 
   if (item.key !== itemKey) {
     const textarea = textareaRef.current;
-    refocusAfterSourceChange.current =
-      textarea !== null && textarea.ownerDocument.activeElement === textarea;
+    sourceChange.current = {
+      focusInTextarea: textarea !== null && textarea.ownerDocument.activeElement === textarea,
+    };
     setItem({ key: itemKey, generation: item.generation + 1 });
     setPending(null);
     setKeyboardMode(false);
@@ -621,20 +623,38 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     };
   }, [keyboardOn, text]);
 
-  // A new source ends keyboard mode. If focus was in the textarea, it would
-  // drop to the page, so move it to the keyboard toggle, or to the list
-  // heading when the toggle is disabled, as it is for an empty text. Focus
-  // anywhere else is left alone.
+  // Finish a source change once it is on the page.
   useLayoutEffect(() => {
-    if (!refocusAfterSourceChange.current) return;
-    refocusAfterSourceChange.current = false;
+    const change = sourceChange.current;
+    if (change === null) return;
+    sourceChange.current = null;
+
+    // The change dropped the pending range, but when the text is the same
+    // React keeps the text block's nodes, and the browser's selection stays
+    // on them. Clear it, or the next selectionchange would make it the
+    // pending range on the new source. A selection elsewhere is left alone.
+    const block = textRef.current;
+    const selection = block?.ownerDocument.getSelection();
+    if (
+      block &&
+      selection &&
+      sourceRangeFromSelection(block, text.length, selection) !== "outside"
+    ) {
+      selection.removeAllRanges();
+    }
+
+    // The change ends keyboard mode. If focus was in the textarea, it would
+    // drop to the page, so move it to the keyboard toggle, or to the list
+    // heading when the toggle is disabled, as it is for an empty text. Focus
+    // anywhere else is left alone.
+    if (!change.focusInTextarea) return;
     const toggle = keyboardToggleRef.current;
     const target = toggle !== null && !toggle.disabled ? toggle : listHeadingRef.current;
     if (!target) return;
     const { activeElement, body } = target.ownerDocument;
     if (activeElement !== null && activeElement !== body) return;
     target.focus();
-  }, [generation]);
+  }, [generation, text]);
 
   // The failed submission whose focus has been dealt with.
   const focusHandled = useRef<Submission | null>(null);
