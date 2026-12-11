@@ -2570,12 +2570,14 @@ export const componentDocs = {
           <code>&quot;grapheme&quot;</code> otherwise, so you can detect it.
         </>,
         <>
-          Stored spans, the ones you pass in, are rejected only when an edge
-          splits a surrogate pair: half of an emoji or another character
+          The edges of a stored span, one you pass in, are checked more
+          loosely than a selection: an edge is rejected only when it splits a
+          surrogate pair, that is half of an emoji or another character
           outside the Basic Multilingual Plane. Browsers agree on that, so a
           span saved in one browser loads the same way in every other one.
           Edges inside a longer cluster, such as between a letter and its
-          accent or inside a joined emoji, are accepted.
+          accent or inside a joined emoji, are accepted. Stored spans still go
+          through every other check listed under <code>value</code>.
         </>,
         <>
           Each span carries the <code>id</code> and the revision of the source
@@ -2915,7 +2917,7 @@ export const componentDocs = {
       "The keyboard toggle reads \"Select with the keyboard\", and \"Done selecting\" while keyboard mode is on. It has no pressed state, because the label already says which mode it is in.",
       "A status line shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. Tagging and removing are announced in a separate status region, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
       "Each Remove button is named \"Remove span 1, Unclear\", with the position and label hidden visually. After a removal, focus moves to a nearby Remove button or the \"Tagged spans\" heading, so it is never lost.",
-      "When a new response, revision or text removes or disables the control that has focus, such as a tag button, Clear selection or the keyboard textarea, focus moves to the keyboard toggle. If the toggle is off, it moves to the \"Tagged spans\" heading, and if that isn't shown either, because the new configuration is invalid, to the annotator's heading. Focus that is still on a control that works, or that is outside the annotator, stays where it is.",
+      "When a new response, revision or text removes or disables the control that has focus, such as a tag button, Clear selection or the keyboard textarea, focus moves to the keyboard toggle. If the toggle can't be used, as for an empty response, invalid spans or a disabled annotator, focus moves to the \"Tagged spans\" heading instead, and if that isn't shown either, because the new configuration is invalid, to the annotator's heading. Focus that is still on a control that works, or that is outside the annotator, stays where it is.",
       "In form mode, \"Submitting annotations.\" and \"Annotations submitted.\" are announced from a status region outside the form, because a busy form can silence live regions inside it. A failed submit shows \"Could not submit. Try again.\" in an alert, and focus returns to the submit button if the submit took it away.",
       "Invalid configuration and invalid spans each show an alert that lists every problem.",
       "The layout follows the width of the component's container, not the viewport. Colors come from the shadcn tokens, so the component follows light and dark themes.",
@@ -2943,7 +2945,7 @@ export const componentDocs = {
       "Where the browser has Intl.Segmenter, sentence and character boundaries come from it and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
       "Touch selection isn't specially handled and hasn't been tested on touch devices.",
       "Full character boundaries need Intl.Segmenter. Where it is missing, only surrogate pairs are kept together. A selection still keeps an emoji that is a single code point whole, but it can split a combining mark from its letter, a ZWJ sequence such as a family emoji, a flag or a \\r\\n line ending. getGraphemeSegmentation() returns \"code-point\" in that mode, so your application can detect it. \"Select the whole sentence\" isn't shown there either, and the keyboard and mouse selection still work.",
-      "A stored span with an edge inside a longer cluster, such as between a letter and its accent, is accepted and drawn exactly as stored, so its highlight can start or end partway through a character as people see it.",
+      "A stored span with an edge inside a longer cluster, such as between a letter and its accent, is accepted and drawn exactly as stored, so its highlight can start or end partway through a character as people see it. A new selection that touches the rest of that character snaps outward to the whole character, so it overlaps the stored span and can't be tagged until that span is removed.",
       "A tag's description is kept with the tag and is not displayed in this release.",
       "No virtualization. A very long text renders in full.",
       "Invalid configuration and invalid spans are rejected, not repaired: each shows an alert that says why.",
