@@ -14,6 +14,17 @@ import {
   type ReviewStatuses,
   type ReviewUndoEntry,
 } from "../../registry/evalcn/ui/review-queue";
+import {
+  getPairwiseCompletion,
+  PairwiseCompare,
+  type Preference,
+} from "../../registry/evalcn/ui/pairwise-compare";
+import { RubricScorer } from "../../registry/evalcn/ui/rubric-scorer";
+import {
+  getRubricScorerCompletion,
+  type Rubric,
+  type RubricScorerValue,
+} from "../../registry/evalcn/ui/rubric-scorer-scoring";
 
 interface TestItem extends ReviewQueueItem {
   text: string;
@@ -1367,5 +1378,107 @@ describe("ReviewQueue shortcuts", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       '"k" is assigned to more than one action.',
     );
+  });
+});
+
+describe("ReviewQueue with embedded judgment components", () => {
+  const items: readonly ReviewQueueItem[] = [{ id: "one" }, { id: "two" }];
+
+  function PairQueue({ onComplete }: { onComplete: () => void }) {
+    const [activeId, setActiveId] = useState("one");
+    const [value, setValue] = useState<Preference | null>(null);
+    return (
+      <ReviewQueue
+        label="Pairs"
+        items={items}
+        activeId={activeId}
+        onActiveIdChange={(id) => setActiveId(id)}
+        statuses={{}}
+        getCompletion={() => {
+          const completion = getPairwiseCompletion({ value });
+          return completion.complete
+            ? { complete: true }
+            : { complete: false, message: "The overall preference still needs an answer." };
+        }}
+        onComplete={onComplete}
+        renderItem={(_item, ctx) => (
+          <PairwiseCompare
+            mode="embedded"
+            responseA={{ id: "a", content: "Alpha text" }}
+            responseB={{ id: "b", content: "Bravo text" }}
+            value={value}
+            onValueChange={setValue}
+            showValidation={ctx.showValidation}
+            disabled={ctx.disabled}
+          />
+        )}
+      />
+    );
+  }
+
+  const rubric: Rubric = {
+    id: "quality",
+    criteria: [
+      { id: "clarity", kind: "numeric", label: "Clarity", min: 1, max: 5, direction: "higher-is-better" },
+    ],
+  };
+
+  function RubricQueue({ onComplete }: { onComplete: () => void }) {
+    const [activeId, setActiveId] = useState("one");
+    const [value, setValue] = useState<RubricScorerValue>({});
+    return (
+      <ReviewQueue
+        label="Rubrics"
+        items={items}
+        activeId={activeId}
+        onActiveIdChange={(id) => setActiveId(id)}
+        statuses={{}}
+        getCompletion={() =>
+          getRubricScorerCompletion(rubric, value).status === "complete"
+            ? { complete: true }
+            : { complete: false, message: "Clarity still needs an answer." }
+        }
+        onComplete={onComplete}
+        renderItem={(_item, ctx) => (
+          <RubricScorer
+            mode="embedded"
+            rubric={rubric}
+            response={{ id: "x", content: "Rubric response" }}
+            value={value}
+            onValueChange={setValue}
+            showValidation={ctx.showValidation}
+            disabled={ctx.disabled}
+          />
+        )}
+      />
+    );
+  }
+
+  it("shows the queue's own message for an embedded Pairwise Compare with no preference, then saves once one is chosen", async () => {
+    const user = userEvent.setup();
+    const onComplete = vi.fn();
+    render(<PairQueue onComplete={onComplete} />);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Item 1 is not complete: The overall preference still needs an answer.",
+    );
+    expect(onComplete).not.toHaveBeenCalled();
+    await user.click(screen.getAllByRole("radio")[0]);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows the queue's own message for an embedded Rubric Scorer with a required criterion unscored, then saves once it is scored", async () => {
+    const user = userEvent.setup();
+    const onComplete = vi.fn();
+    render(<RubricQueue onComplete={onComplete} />);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Item 1 is not complete: Clarity still needs an answer.",
+    );
+    expect(onComplete).not.toHaveBeenCalled();
+    await user.click(screen.getAllByRole("radio")[0]);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
   });
 });
