@@ -157,13 +157,13 @@ interface PendingNavigation {
   opener: HTMLElement | null;
 }
 
-/** Focus is gone when nothing has it, or what has it was disabled or removed. */
 /** The item an undo would make active, or null when it moves nowhere. */
 function undoTarget(record: UndoRecord | undefined): string | null {
   if (record === undefined || record.action === "flag") return null;
   return record.action === "navigate" ? record.previousActiveId : record.itemId;
 }
 
+/** Focus is gone when nothing has it, or what has it was disabled or removed. */
 function isFocusLost(): boolean {
   const active = document.activeElement;
   if (active === null || active === document.body) return true;
@@ -482,13 +482,12 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           inFlightRef.current.has(activeItem.id)
           ? null
           : performSkip;
-      case "undo":
-        {
-          const target = undoTarget(latestUndoRecord(intent.asked));
-          return target === null || target === activeId
-            ? null
-            : () => undoLast(intent.asked);
-        }
+      case "undo": {
+        const target = undoTarget(latestUndoRecord(intent.asked));
+        return target === null || target === activeId
+          ? null
+          : () => undoLast(intent.asked);
+      }
     }
   }
 
@@ -669,7 +668,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     if (position !== -1) announce(`Saved item ${position + 1}.`);
 
     // Move only from the item that was saved, only if it is still active, and
-    // only if the reviewer has not asked to move since the save started.
+    // only if the epoch is unchanged since the save started. So the active
+    // item has not changed since, by the consumer or anyone else, not even
+    // away and back, and the reviewer has not asked to move, even if the
+    // consumer has not committed that move yet.
     if (
       stillActive &&
       position !== -1 &&
