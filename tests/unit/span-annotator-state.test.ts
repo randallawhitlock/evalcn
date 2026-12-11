@@ -92,6 +92,41 @@ describe("span annotator state", () => {
     ).toEqual([{ code: "duplicate-tag-code", tagCode: "X" }]);
   });
 
+  it("rejects whitespace-only ids and revisions with the same codes as empty ones", () => {
+    for (const blank of [" ", "\t\n"]) {
+      expect(validateSpanConfig({ ...source, id: blank }, tags)).toEqual([{ code: "empty-source-id" }]);
+      expect(validateSpanConfig({ ...source, revision: blank }, tags)).toEqual([
+        { code: "empty-revision" },
+      ]);
+      expect(
+        validateSpanConfig(source, [tags[0]!, { id: blank, label: "B", code: "B", marker: "solid" }]),
+      ).toEqual([{ code: "empty-tag-id", index: 1 }]);
+      expect(validateSpans(source, tags, [span(0, 3), span(4, 7, { id: blank })])).toEqual([
+        { code: "empty-span-id", index: 1 },
+      ]);
+    }
+  });
+
+  it("keeps a padded id exactly as given, distinct from the trimmed one", () => {
+    const padded: SpanSource = { id: " r1 ", text: source.text, revision: " v1 " };
+    const paddedTags: readonly SpanTag[] = [
+      { id: " err ", label: "Error", code: "E", marker: "solid" },
+      { id: "err", label: "Error again", code: "F", marker: "solid" },
+    ];
+    const spans: Span[] = [
+      { ...createSpan(padded, { start: 0, end: 3 }, " err "), id: " a " },
+      { ...createSpan(padded, { start: 4, end: 7 }, "err"), id: "a" },
+    ];
+    expect(validateSpanConfig(padded, paddedTags)).toEqual([]);
+    expect(validateSpans(padded, paddedTags, spans)).toEqual([]);
+    const decision = getSpanAnnotatorDecision(padded, paddedTags, spans);
+    expect(decision).toEqual({ sourceId: " r1 ", revision: " v1 ", spans });
+    expect(decision?.spans.map((s) => [s.id, s.sourceId, s.revision, s.tagId])).toEqual([
+      [" a ", " r1 ", " v1 ", " err "],
+      ["a", " r1 ", " v1 ", "err"],
+    ]);
+  });
+
   it("reports the first failing check per span, in input order", () => {
     const spans: Span[] = [
       span(0, 3, { id: "" }),

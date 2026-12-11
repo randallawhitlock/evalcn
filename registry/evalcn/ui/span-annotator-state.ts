@@ -89,19 +89,24 @@ export type SpanIssue =
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };
 
+function isBlank(value: string): boolean {
+  return value.trim() === "";
+}
+
 export function validateSpanConfig(
   source: SpanSource,
   tags: readonly SpanTag[],
 ): readonly SpanConfigIssue[] {
   const issues: SpanConfigIssue[] = [];
-  if (source.id === "") issues.push({ code: "empty-source-id" });
-  if (source.revision === "") issues.push({ code: "empty-revision" });
+  // Blank means empty or whitespace only. A valid id is never trimmed.
+  if (isBlank(source.id)) issues.push({ code: "empty-source-id" });
+  if (isBlank(source.revision)) issues.push({ code: "empty-revision" });
   if (tags.length === 0) issues.push({ code: "no-tags" });
 
   const ids = new Set<string>();
   const codes = new Set<string>();
   tags.forEach((tag, index) => {
-    if (tag.id === "") {
+    if (isBlank(tag.id)) {
       issues.push({ code: "empty-tag-id", index });
       return;
     }
@@ -144,7 +149,7 @@ export function validateSpans(
   const isBoundary = graphemeBoundaryTest(source.text);
 
   spans.forEach((span, index) => {
-    if (span.id === "") {
+    if (isBlank(span.id)) {
       issues.push({ code: "empty-span-id", index });
       return;
     }

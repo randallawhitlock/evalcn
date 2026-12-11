@@ -2591,7 +2591,9 @@ export const componentDocs = {
           <code>&quot;-3&quot;</code> and so on, such as{" "}
           <code>&quot;42-60-2&quot;</code>, and uses the first one that&apos;s
           free. Ids you pass in can be anything, as long as they are unique
-          and not empty.
+          and not blank (empty or only whitespace). They are never trimmed, so{" "}
+          <code>&quot; a &quot;</code> and <code>&quot;a&quot;</code> are two
+          different ids.
         </>,
         <>
           The text is never trimmed or normalized, so leading spaces, tabs,
@@ -2635,11 +2637,12 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The response to annotate: a stable, non-empty <code>id</code>, the{" "}
-            <code>text</code>, a non-empty <code>revision</code> and an
+            The response to annotate: a stable, non-blank <code>id</code>, the{" "}
+            <code>text</code>, a non-blank <code>revision</code> and an
             optional <code>label</code> for the heading. An empty{" "}
             <code>text</code> is allowed and shows &quot;Empty response&quot;.
-            An empty id or revision is rejected with an alert that says why.
+            An id or revision that is empty or only whitespace is rejected
+            with an alert that says why.
           </>
         ),
       },
@@ -2649,7 +2652,7 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The tags a person can choose. Each has a unique, non-empty{" "}
+            The tags a person can choose. Each has a unique, non-blank{" "}
             <code>id</code>, a <code>label</code>, a unique short{" "}
             <code>code</code> and a <code>marker</code> (the underline style:{" "}
             <code>solid</code>, <code>double</code>, <code>dotted</code>,{" "}
@@ -2672,7 +2675,8 @@ export const componentDocs = {
             made on), <code>start</code>, <code>end</code>,{" "}
             <code>quote</code>, <code>revision</code> and <code>tagId</code>.
             A span that is invalid for this text is reported and never
-            repaired or skipped: a duplicate or empty id, another source or
+            repaired or skipped: a duplicate id or one that is empty or only
+            whitespace, another source or
             another revision (checked before the offsets, which only make
             sense against the text they were made on), offsets that
             aren&apos;t whole numbers, a range outside the text or with
