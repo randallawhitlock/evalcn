@@ -40,6 +40,11 @@ import {
   PairwiseRejectedSubmitState,
 } from "../../components/demos/states/pairwise-compare-states";
 import {
+  WorkbenchFinishedState,
+  WorkbenchNarrowState,
+  WorkbenchRejectedSaveState,
+} from "../../components/demos/states/human-review-workbench-states";
+import {
   ReviewQueueEmptyState,
   ReviewQueueFinishedState,
   ReviewQueueInvalidState,
@@ -70,6 +75,9 @@ const stateComponents: Record<string, ComponentType> = {
   ReviewQueueRejectedSaveState,
   ReviewQueueFinishedState,
   ReviewQueueNarrowState,
+  WorkbenchRejectedSaveState,
+  WorkbenchFinishedState,
+  WorkbenchNarrowState,
   EvalMatrixEmptyState,
   EvalMatrixInvalidState,
   EvalMatrixMissingValuesState,
@@ -95,6 +103,7 @@ describe("docs state demos", () => {
     ["ReviewQueueEmptyState", /No items to review\./],
     ["ReviewQueueInvalidState", /Two items share the id "item-1"\./],
     ["ReviewQueueFinishedState", /All items reviewed\./],
+    ["WorkbenchFinishedState", /All items reviewed\./],
     ["EvalMatrixEmptyState", /No results to show yet\./],
     ["EvalMatrixInvalidState", /Two rows share the id "model-a"\./],
     ["LeaderboardEmptyState", /No models to show yet\./],
@@ -163,6 +172,27 @@ describe("docs state demos", () => {
     );
     expect(screen.getByRole("region", { name: /^Item 1 of \d+$/ })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Prefer A" })).toBeChecked();
+  });
+
+  it("keeps the active item and the answer after a rejected Workbench save", async () => {
+    const user = userEvent.setup();
+    render(<WorkbenchRejectedSaveState />);
+
+    const accuracy = screen.getByRole("group", { name: /Accuracy/ });
+    await user.click(within(accuracy).getByRole("radio", { name: /Prefer A/ }));
+    const overall = screen.getByRole("group", { name: /Overall/ });
+    await user.click(within(overall).getByRole("radio", { name: /Prefer B/ }));
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Item 2 was not saved. Your answers are kept, so you can try again."
+    );
+    expect(screen.getByRole("region", { name: /^Item 2 of \d+$/ })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("group", { name: /Overall/ })).getByRole("radio", {
+        name: /Prefer B/,
+      })
+    ).toBeChecked();
   });
 
   it("does not report the empty or invalid queue as finished", () => {
@@ -243,6 +273,7 @@ describe("docs state demos", () => {
     ["PairwiseNarrowState"],
     ["RubricNarrowState"],
     ["ReviewQueueNarrowState"],
+    ["WorkbenchNarrowState"],
     ["EvalMatrixNarrowState"],
     ["LeaderboardNarrowState"],
     ["SpanAnnotatorNarrowState"],
@@ -353,5 +384,11 @@ describe("component docs content", () => {
       expect(states).toHaveLength(5);
       expect(new Set(states.map((state) => state.id)).size).toBe(5);
     }
+  });
+
+  it("lists three states for the Workbench, with unique ids", () => {
+    const states = componentDocs["human-review-workbench"].states ?? [];
+    expect(states).toHaveLength(3);
+    expect(new Set(states.map((state) => state.id)).size).toBe(3);
   });
 });

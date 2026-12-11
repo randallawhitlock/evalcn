@@ -44,6 +44,11 @@ import {
   LeaderboardMissingDataState,
   LeaderboardNarrowState,
 } from "@/components/demos/states/model-leaderboard-states";
+import {
+  WorkbenchFinishedState,
+  WorkbenchNarrowState,
+  WorkbenchRejectedSaveState,
+} from "@/components/demos/states/human-review-workbench-states";
 import { HumanReviewWorkbenchDemo } from "@/components/demos/human-review-workbench-demo";
 import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
@@ -2310,6 +2315,29 @@ export const componentDocs = {
       ],
       note: "Shortcuts are off by default and can be remapped or switched off per action. Input method (IME) composition and browser shortcuts are never intercepted.",
     },
+    states: [
+      {
+        id: "rejected-save",
+        title: "Rejected save",
+        description:
+          "Your onSaveJudgment rejects. The workbench shows an alert, keeps the answers and stays on the same item, so the reviewer can try again.",
+        example: <WorkbenchRejectedSaveState />,
+      },
+      {
+        id: "finished",
+        title: "Finished queue",
+        description:
+          "Every item is completed. The workbench says \"All items reviewed.\" in words.",
+        example: <WorkbenchFinishedState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <WorkbenchNarrowState />,
+      },
+    ],
     accessibility: [
       "The workbench is one native form, with the labelled controls of Pairwise Compare and Rubric Scorer inside it. Position, status and flags are written as text, never shown by color alone.",
       "Pairs and rubric items use native radio groups, so the arrow keys and Space work the way they do everywhere else.",
