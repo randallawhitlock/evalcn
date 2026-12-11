@@ -10,6 +10,7 @@ const items: readonly WorkbenchItem[] = [
   {
     kind: "pairwise",
     id: "p",
+    revision: "r1",
     responseA: { id: "a", content: "A" },
     responseB: { id: "b", content: "B" },
   },
@@ -41,11 +42,27 @@ describe("HumanReviewWorkbench prop contract", () => {
       // @ts-expect-error onValueChange is not a Workbench prop: drafts are internal
       <HumanReviewWorkbench {...base} onValueChange={noop} />;
       // @ts-expect-error a pair item needs responseB
-      const badPair: WorkbenchItem = { kind: "pairwise", id: "p", responseA: { id: "a", content: "" } };
+      const badPair: WorkbenchItem = { kind: "pairwise", id: "p", revision: "r1", responseA: { id: "a", content: "" } };
       // @ts-expect-error a rubric item needs its rubric
-      const badRubric: WorkbenchItem = { kind: "rubric", id: "r", response: { id: "x", content: "" } };
+      const badRubric: WorkbenchItem = { kind: "rubric", id: "r", revision: "r1", response: { id: "x", content: "" } };
+      // @ts-expect-error a pair item needs its revision
+      const unrevisedPair: WorkbenchItem = {
+        kind: "pairwise",
+        id: "p",
+        responseA: { id: "a", content: "" },
+        responseB: { id: "b", content: "" },
+      };
+      // @ts-expect-error a rubric item needs its revision
+      const unrevisedRubric: WorkbenchItem = {
+        kind: "rubric",
+        id: "r",
+        response: { id: "x", content: "" },
+        rubric: { id: "q", criteria: [] },
+      };
       void badPair;
       void badRubric;
+      void unrevisedPair;
+      void unrevisedRubric;
     };
     void never;
   });

@@ -29,7 +29,7 @@
  * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
 
-import { useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   getPairwiseCompletion,
@@ -62,6 +62,12 @@ import {
 export interface WorkbenchPairItem extends ReviewQueueItem {
   kind: "pairwise";
   id: string;
+  /**
+   * Identifies this version of the item's content: its prompt, responses and
+   * criteria. Change it whenever any of them change. A draft belongs to one
+   * revision.
+   */
+  revision: string;
   title?: string;
   prompt?: string;
   responseA: CompareResponse;
@@ -73,6 +79,12 @@ export interface WorkbenchPairItem extends ReviewQueueItem {
 export interface WorkbenchRubricItem extends ReviewQueueItem {
   kind: "rubric";
   id: string;
+  /**
+   * Identifies this version of the item's content: its prompt, response and
+   * rubric. Change it whenever any of them change. A draft belongs to one
+   * revision.
+   */
+  revision: string;
   prompt?: string;
   response: RubricResponse;
   rubric: Rubric;
@@ -89,9 +101,45 @@ export type WorkbenchDraft =
     }
   | { kind: "rubric"; value: RubricScorerValue };
 
+/**
+ * `revision` is the saved item's, so a backend can reject a judgment made
+ * against content it has since replaced.
+ */
 export type WorkbenchJudgment =
-  | { itemId: string; kind: "pairwise"; decision: PairwiseDecision }
-  | { itemId: string; kind: "rubric"; decision: RubricScorerDecision };
+  | {
+      itemId: string;
+      revision: string;
+      kind: "pairwise";
+      decision: PairwiseDecision;
+    }
+  | {
+      itemId: string;
+      revision: string;
+      kind: "rubric";
+      decision: RubricScorerDecision;
+    };
+
+const UNSUPPORTED_KIND =
+  "This item's kind isn't supported, so it can't be saved.";
+const NO_REVISION = "This item has no revision, so it can't be saved.";
+
+/** Untyped data can carry any revision, so this checks the type too. */
+function hasRevision(item: WorkbenchItem): boolean {
+  const revision: unknown = item.revision;
+  return typeof revision === "string" && revision.trim() !== "";
+}
+
+/**
+ * Why the workbench can't take a judgment for this item at all, or null when
+ * it can. An unsupported kind comes first: such an item has no revision to
+ * speak of.
+ */
+function itemProblem(item: WorkbenchItem): string | null {
+  // Untyped data can carry any other kind.
+  if (item.kind !== "pairwise" && item.kind !== "rubric") return UNSUPPORTED_KIND;
+  if (!hasRevision(item)) return NO_REVISION;
+  return null;
+}
 
 export function emptyWorkbenchDraft(item: WorkbenchItem): WorkbenchDraft {
   return item.kind === "pairwise"
@@ -109,11 +157,16 @@ function stillNeedsAnAnswer(parts: readonly string[]): string {
   return `${sentence} still ${parts.length === 1 ? "needs" : "need"} an answer.`;
 }
 
-/** A draft of the other kind counts as no draft. */
+/**
+ * A draft of the other kind counts as no draft. An item with an unsupported
+ * kind, or without a revision, is never complete.
+ */
 export function getWorkbenchCompletion(
   item: WorkbenchItem,
   draft: WorkbenchDraft | undefined,
 ): ReviewCompletion {
+  const problem = itemProblem(item);
+  if (problem !== null) return { complete: false, message: problem };
   if (item.kind === "pairwise") {
     const own = draft?.kind === "pairwise" ? draft : undefined;
     const completion = getPairwiseCompletion({
@@ -169,18 +222,19 @@ export function getWorkbenchCompletion(
       }
     }
   }
-  // Untyped data can carry any other kind.
-  return {
-    complete: false,
-    message: "This item's kind isn't supported, so it can't be saved.",
-  };
+  // itemProblem has already caught any other kind; this satisfies the types.
+  return { complete: false, message: UNSUPPORTED_KIND };
 }
 
-/** null while incomplete or invalid, or when the draft's kind doesn't match. */
+/**
+ * null while incomplete or invalid, when the item has no revision, or when the
+ * draft's kind doesn't match.
+ */
 export function getWorkbenchJudgment(
   item: WorkbenchItem,
   draft: WorkbenchDraft | undefined,
 ): WorkbenchJudgment | null {
+  if (itemProblem(item) !== null) return null;
   if (item.kind === "pairwise" && draft?.kind === "pairwise") {
     const decision = getPairwiseDecision({
       value: draft.value,
@@ -193,7 +247,7 @@ export function getWorkbenchJudgment(
     });
     return decision === null
       ? null
-      : { itemId: item.id, kind: "pairwise", decision };
+      : { itemId: item.id, revision: item.revision, kind: "pairwise", decision };
   }
   if (item.kind === "rubric" && draft?.kind === "rubric") {
     const decision = getRubricScorerDecision(item.rubric, draft.value, {
@@ -201,7 +255,7 @@ export function getWorkbenchJudgment(
     });
     return decision === null
       ? null
-      : { itemId: item.id, kind: "rubric", decision };
+      : { itemId: item.id, revision: item.revision, kind: "rubric", decision };
   }
   return null;
 }
@@ -215,13 +269,16 @@ interface DraftRecord {
 }
 
 /**
- * What a draft belongs to: the item's kind, its response ids, its rubric id
- * and its criterion ids in order. null for a kind the workbench can't show.
+ * What a draft belongs to: the item's kind and revision, and, as an extra
+ * guard, its response ids, its rubric id and its criterion ids in order. null
+ * for an item the workbench can't take a judgment for.
  */
 function draftIdentity(item: WorkbenchItem): string | null {
+  if (itemProblem(item) !== null) return null;
   if (item.kind === "pairwise") {
     return JSON.stringify([
       item.kind,
+      item.revision,
       item.responseA.id,
       item.responseB.id,
       (item.criteria ?? []).map((criterion) => criterion.id),
@@ -230,12 +287,31 @@ function draftIdentity(item: WorkbenchItem): string | null {
   if (item.kind === "rubric") {
     return JSON.stringify([
       item.kind,
+      item.revision,
       item.rubric.id,
       item.response.id,
       item.rubric.criteria.map((criterion) => criterion.id),
     ]);
   }
   return null;
+}
+
+/**
+ * The entries whose item is still in `identities` with the same identity, or
+ * the same map when every entry is current.
+ */
+function keepCurrent<V>(
+  entries: ReadonlyMap<string, V>,
+  identities: ReadonlyMap<string, string | null>,
+  identityOf: (entry: V) => string,
+): ReadonlyMap<string, V> {
+  let next: Map<string, V> | null = null;
+  for (const [id, entry] of entries) {
+    if (identities.get(id) === identityOf(entry)) continue;
+    next ??= new Map(entries);
+    next.delete(id);
+  }
+  return next ?? entries;
 }
 
 /** The item's record, unless it was started for other content and is stale. */
@@ -278,7 +354,7 @@ export type HumanReviewWorkbenchProps = {
 /**
  * Review Queue as the one form, with Pairwise Compare or Rubric Scorer in
  * embedded mode for each item. Drafts live here, keyed by item id, and each
- * belongs to the responses and rubric its item showed when it was started.
+ * belongs to the item's id and revision when it was started.
  */
 export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
   const {
@@ -290,22 +366,62 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
     ...rest
   } = props;
 
-  // Maps and a Set, never plain objects, so an id such as "constructor" is safe.
+  // Maps, never plain objects, so an id such as "constructor" is safe.
   const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftRecord>>(
     () => new Map(),
   );
-  /** Ids edited since their last successful save. */
-  const [changed, setChanged] = useState<ReadonlySet<string>>(() => new Set());
+  /** Ids edited since their last successful save, with the identity edited. */
+  const [changed, setChanged] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
   /**
    * The draft each item was last saved from, for Discard to go back to. It is
-   * read and written only in event handlers, never during render.
+   * read and written only in event handlers and effects, never during render.
    */
   const savedRef = useRef<Map<string, DraftRecord>>(new Map());
+  /**
+   * The record each in-flight save started from. The cleanup below drops it
+   * with the item's other records, so a save that outlives its item's place
+   * in `items`, or its identity, can tell, even if the item has come back.
+   */
+  const savingRef = useRef<Map<string, DraftRecord>>(new Map());
+  /** The latest committed items, for a save that resolves later to check. */
+  const itemsRef = useRef(items);
+
+  // A layout effect, so there is no gap after a commit in which a resolving
+  // save could still read the previous items.
+  useLayoutEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
+  // A draft lasts only while its item stays in `items` with the same identity.
+  // After each commit that changed `items`, every record of an item that left
+  // or changed identity is dropped for good, so it can't come back with the
+  // old revision or the item. Until this runs, matchingRecord already keeps
+  // the render from showing or sending a stale record. If `items` goes from A
+  // to B and back to A within one render batch, this never sees B, and the
+  // draft made for A stays.
+  useEffect(() => {
+    const identities = new Map(
+      items.map((item) => [item.id, draftIdentity(item)] as const),
+    );
+    setDrafts((current) =>
+      keepCurrent(current, identities, (record) => record.identity),
+    );
+    setChanged((current) =>
+      keepCurrent(current, identities, (identity) => identity),
+    );
+    for (const records of [savedRef.current, savingRef.current]) {
+      for (const [id, record] of records) {
+        if (identities.get(id) !== record.identity) records.delete(id);
+      }
+    }
+  }, [items]);
 
   /**
-   * A stale draft, one started for other responses, another rubric, other
-   * criteria or another kind, is ignored: the item starts over, and the
-   * stale draft is never sent.
+   * A stale draft, one started for another revision, other responses, another
+   * rubric, other criteria or another kind, is ignored: the item starts over,
+   * and the stale draft is never sent.
    */
   function draftFor(item: WorkbenchItem): WorkbenchDraft | undefined {
     return matchingRecord(drafts, item)?.draft;
@@ -323,21 +439,28 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
         matchingRecord(current, item)?.draft ?? emptyWorkbenchDraft(item);
       return new Map(current).set(item.id, { draft: change(draft), identity });
     });
-    setChanged((current) => new Set(current).add(item.id));
+    setChanged((current) => new Map(current).set(item.id, identity));
+  }
+
+  /** Ends an in-flight save, and says whether its item stayed current throughout. */
+  function finishSaving(id: string, record: DraftRecord): boolean {
+    const stayed = savingRef.current.get(id) === record;
+    if (stayed) savingRef.current.delete(id);
+    return stayed;
   }
 
   function clearChanged(id: string) {
     setChanged((current) => {
       if (!current.has(id)) return current;
-      const next = new Set(current);
+      const next = new Map(current);
       next.delete(id);
       return next;
     });
   }
 
   /**
-   * Goes back to the answers last saved for what the item shows now, or to
-   * no answers when there are none.
+   * Goes back to the answers last saved for the item's current revision, or
+   * to no answers when there are none.
    */
   function discard(id: string) {
     const item = items.find((candidate) => candidate.id === id);
@@ -365,13 +488,34 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
         if (record === undefined || judgment === null) {
           throw new Error(`Item "${item.id}" has no complete judgment to save.`);
         }
-        await onSaveJudgment(judgment);
-        savedRef.current.set(item.id, record);
+        // One save per item can be in flight, so the id is enough of a key.
+        savingRef.current.set(item.id, record);
+        try {
+          await onSaveJudgment(judgment);
+        } catch (error) {
+          finishSaving(item.id, record);
+          throw error;
+        }
+        // Keep the record for Discard only if the item stayed in `items` with
+        // the identity the save started from, and is still there now.
+        const stayed = finishSaving(item.id, record);
+        const latest = itemsRef.current.find(
+          (candidate) => candidate.id === item.id,
+        );
+        if (
+          stayed &&
+          latest !== undefined &&
+          draftIdentity(latest) === record.identity
+        ) {
+          savedRef.current.set(item.id, record);
+        }
         clearChanged(item.id);
       }}
       isDirty={(item) => draftFor(item) !== undefined && changed.has(item.id)}
       onDraftDiscard={discard}
       renderItem={(item, context) => {
+        const problem = itemProblem(item);
+        if (problem !== null) return <p role="alert">{problem}</p>;
         const draft = draftFor(item) ?? emptyWorkbenchDraft(item);
         if (item.kind === "pairwise" && draft.kind === "pairwise") {
           // The latest draft of a pair is always a pair draft; the check narrows the type.
@@ -427,11 +571,7 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
             />
           );
         }
-        return (
-          <p role="alert">
-            This item&apos;s kind isn&apos;t supported, so it can&apos;t be saved.
-          </p>
-        );
+        return <p role="alert">{UNSUPPORTED_KIND}</p>;
       }}
     />
   );

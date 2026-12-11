@@ -80,7 +80,7 @@ async function chooseWithKeyboard(
 
 async function savedJudgments(page: Page) {
   const text = await page.getByTestId("saved-judgments").innerText();
-  return JSON.parse(text) as { itemId: string; kind: string }[];
+  return JSON.parse(text) as { itemId: string; revision: string; kind: string }[];
 }
 
 test.describe("Human Review Workbench", () => {
@@ -149,6 +149,14 @@ test.describe("Human Review Workbench", () => {
       "pairwise",
       "rubric",
       "rubric",
+    ]);
+    // Each judgment names the revision of the item it was made for.
+    expect(judgments.map((judgment) => judgment.revision)).toEqual([
+      "r1",
+      "r1",
+      "r1",
+      "r1",
+      "r1",
     ]);
   });
 

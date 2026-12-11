@@ -52,6 +52,7 @@ export const workbenchRubric: Rubric = {
 export const workbenchItems: readonly WorkbenchItem[] = [
   {
     id: "wb-pair-1",
+    revision: "r1",
     kind: "pairwise",
     title: "Pack for a day hike",
     prompt: "List three things to pack for a day hike.",
@@ -68,6 +69,7 @@ export const workbenchItems: readonly WorkbenchItem[] = [
   },
   {
     id: "wb-pair-2",
+    revision: "r1",
     kind: "pairwise",
     title: "Explain a rainbow",
     prompt: "Explain in one sentence why a rainbow has colors.",
@@ -91,6 +93,7 @@ export const workbenchItems: readonly WorkbenchItem[] = [
   },
   {
     id: "wb-pair-3",
+    revision: "r1",
     kind: "pairwise",
     title: "Thank a neighbor",
     prompt: "Write one sentence thanking a neighbor for watering your plants.",
@@ -107,6 +110,7 @@ export const workbenchItems: readonly WorkbenchItem[] = [
   },
   {
     id: "wb-rubric-1",
+    revision: "r1",
     kind: "rubric",
     prompt: "Why is the sky blue?",
     response: {
@@ -119,6 +123,7 @@ export const workbenchItems: readonly WorkbenchItem[] = [
   },
   {
     id: "wb-rubric-2",
+    revision: "r1",
     kind: "rubric",
     prompt: "What does a thermostat do?",
     response: {

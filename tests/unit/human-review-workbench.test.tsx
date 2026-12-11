@@ -22,6 +22,7 @@ import type { ReviewStatuses } from "../../registry/evalcn/ui/review-queue";
 const pair: WorkbenchPairItem = {
   kind: "pairwise",
   id: "p1",
+  revision: "r1",
   title: "Pair one",
   responseA: { id: "a1", content: "Alpha text", label: "Model Alpha" },
   responseB: { id: "b1", content: "Bravo text", label: "Model Bravo" },
@@ -31,6 +32,7 @@ const pair: WorkbenchPairItem = {
 const rubricItem: WorkbenchRubricItem = {
   kind: "rubric",
   id: "r1",
+  revision: "r1",
   response: { id: "x1", content: "Rubric response" },
   rubric: {
     id: "quality",
@@ -112,6 +114,26 @@ describe("getWorkbenchCompletion", () => {
     expect(getWorkbenchJudgment(rubricItem, completePairDraft)).toBeNull();
   });
 
+  it("rejects an empty or whitespace-only revision, and says why", () => {
+    for (const revision of ["", "   ", "\n\t"]) {
+      expect(getWorkbenchCompletion({ ...pair, revision }, completePairDraft)).toEqual({
+        complete: false,
+        message: "This item has no revision, so it can't be saved.",
+      });
+      expect(getWorkbenchCompletion({ ...rubricItem, revision }, completeRubricDraft)).toEqual({
+        complete: false,
+        message: "This item has no revision, so it can't be saved.",
+      });
+    }
+    // Untyped data can leave it out altogether.
+    const withoutRevision = { ...pair, revision: undefined } as unknown as WorkbenchItem;
+    expect(getWorkbenchCompletion(withoutRevision, completePairDraft)).toEqual({
+      complete: false,
+      message: "This item has no revision, so it can't be saved.",
+    });
+    expect(getWorkbenchJudgment(withoutRevision, completePairDraft)).toBeNull();
+  });
+
   it("reports answers that don't fit the rubric and an unsupported kind", () => {
     const outOfRange: WorkbenchDraft = {
       kind: "rubric",
@@ -130,9 +152,10 @@ describe("getWorkbenchCompletion", () => {
 });
 
 describe("getWorkbenchJudgment", () => {
-  it("wraps getPairwiseDecision with the item id and kind", () => {
+  it("wraps getPairwiseDecision with the item id, revision and kind", () => {
     expect(getWorkbenchJudgment(pair, completePairDraft)).toEqual({
       itemId: pair.id,
+      revision: "r1",
       kind: "pairwise",
       decision: getPairwiseDecision({
         ...(completePairDraft as Extract<WorkbenchDraft, { kind: "pairwise" }>),
@@ -143,9 +166,9 @@ describe("getWorkbenchJudgment", () => {
     });
   });
 
-  it("wraps getRubricScorerDecision with the response id", () => {
+  it("wraps getRubricScorerDecision with the item id, revision and response id", () => {
     const judgment = getWorkbenchJudgment(rubricItem, completeRubricDraft);
-    expect(judgment).toMatchObject({ itemId: rubricItem.id, kind: "rubric" });
+    expect(judgment).toMatchObject({ itemId: rubricItem.id, revision: "r1", kind: "rubric" });
     expect(judgment?.decision).toMatchObject({
       responseId: rubricItem.response.id,
       rubricId: rubricItem.rubric.id,
@@ -154,6 +177,11 @@ describe("getWorkbenchJudgment", () => {
 
   it("returns null while incomplete", () => {
     expect(getWorkbenchJudgment(pair, emptyWorkbenchDraft(pair))).toBeNull();
+  });
+
+  it("returns null for an item with an empty or whitespace-only revision, however complete the draft", () => {
+    expect(getWorkbenchJudgment({ ...pair, revision: "" }, completePairDraft)).toBeNull();
+    expect(getWorkbenchJudgment({ ...rubricItem, revision: "  " }, completeRubricDraft)).toBeNull();
   });
 });
 
@@ -170,6 +198,7 @@ function deferred() {
 interface Recorder {
   saves: WorkbenchJudgment[];
   setItems: (items: readonly WorkbenchItem[]) => void;
+  setActiveId: (id: string | null) => void;
 }
 
 function Harness({
@@ -187,7 +216,10 @@ function Harness({
   const [activeId, setActiveId] = useState<string | null>(initialItems[0]?.id ?? null);
   const [statuses, setStatuses] = useState<ReviewStatuses>({});
   const [flagged, setFlagged] = useState<readonly string[]>([]);
-  if (recorder) recorder.setItems = setItems;
+  if (recorder) {
+    recorder.setItems = setItems;
+    recorder.setActiveId = setActiveId;
+  }
 
   return (
     <HumanReviewWorkbench
@@ -211,7 +243,7 @@ function Harness({
 }
 
 function newRecorder(): Recorder {
-  return { saves: [], setItems: () => undefined };
+  return { saves: [], setItems: () => undefined, setActiveId: () => undefined };
 }
 
 async function answerPair(user: ReturnType<typeof userEvent.setup>) {
@@ -225,6 +257,32 @@ async function answerPair(user: ReturnType<typeof userEvent.setup>) {
 
 function overallRadio(name: RegExp) {
   return within(screen.getByRole("group", { name: /Overall/ })).getByRole("radio", { name });
+}
+
+function accuracyRadio(name: RegExp) {
+  return within(screen.getByRole("group", { name: /Accuracy/ })).getByRole("radio", { name });
+}
+
+function rubricRadio(group: RegExp, name: string | RegExp) {
+  return within(screen.getByRole("group", { name: group })).getByRole("radio", { name });
+}
+
+/** Neither the pair's criterion nor its overall preference has an answer. */
+function expectPairUnanswered() {
+  for (const name of [/Prefer A/, /Prefer B/]) {
+    expect(overallRadio(name)).not.toBeChecked();
+    expect(accuracyRadio(name)).not.toBeChecked();
+  }
+}
+
+/** Edits the pair, leaves it with Discard, and comes back to it. */
+async function discardPairEdit(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(overallRadio(/Prefer A/));
+  await user.click(screen.getByRole("button", { name: "Next item" }));
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  await screen.findByText("Rubric response");
+  await user.click(screen.getByRole("button", { name: "Previous item" }));
 }
 
 describe("HumanReviewWorkbench", () => {
@@ -408,8 +466,6 @@ describe("HumanReviewWorkbench", () => {
         ],
       },
     };
-    const rubricRadio = (group: RegExp, name: string | RegExp) =>
-      within(screen.getByRole("group", { name: group })).getByRole("radio", { name });
     render(<Harness initialItems={[withTone]} recorder={recorder} />);
     await user.click(rubricRadio(/Clarity/, "4"));
     await user.click(rubricRadio(/Cites a source/, /^Yes/));
@@ -472,5 +528,213 @@ describe("HumanReviewWorkbench", () => {
     render(<HumanReviewWorkbenchDemo />);
     expect(screen.getByText(/synthetic/i, { selector: "p strong" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save and continue" })).toBeInTheDocument();
+  });
+});
+
+describe("HumanReviewWorkbench drafts and revisions", () => {
+  const saveButton = () => screen.getByRole("button", { name: "Save and continue" });
+  const pairIncomplete =
+    "Item 1 is not complete: Accuracy and the overall preference still need an answer.";
+
+  it("starts a pair over when its revision changes under the same ids, and never sends the old answer", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(<Harness recorder={recorder} />);
+    await answerPair(user);
+    act(() =>
+      recorder.setItems([
+        {
+          ...pair,
+          revision: "r2",
+          responseA: { ...pair.responseA, content: "Alpha, corrected" },
+        },
+        rubricItem,
+      ]),
+    );
+    expect(await screen.findByText("Alpha, corrected")).toBeInTheDocument();
+    expectPairUnanswered();
+    await user.click(saveButton());
+    expect(await screen.findByText(pairIncomplete)).toHaveAttribute("role", "alert");
+    expect(recorder.saves).toHaveLength(0);
+    // Nothing is left to protect, so leaving doesn't ask.
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Rubric response")).toBeInTheDocument();
+  });
+
+  it("doesn't bring a draft back when the revision returns to the one it was made for", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(<Harness recorder={recorder} />);
+    await answerPair(user);
+    act(() => recorder.setItems([{ ...pair, revision: "r2" }, rubricItem]));
+    await waitFor(() => expect(overallRadio(/Prefer B/)).not.toBeChecked());
+    act(() => recorder.setItems([{ ...pair }, rubricItem]));
+    expectPairUnanswered();
+    await user.click(saveButton());
+    expect(await screen.findByText(pairIncomplete)).toHaveAttribute("role", "alert");
+    expect(recorder.saves).toHaveLength(0);
+  });
+
+  it("doesn't bring a draft back when its item leaves and returns with the same revision", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(<Harness recorder={recorder} />);
+    await answerPair(user);
+    act(() => {
+      recorder.setActiveId(rubricItem.id);
+      recorder.setItems([rubricItem]);
+    });
+    expect(await screen.findByText("Rubric response")).toBeInTheDocument();
+    act(() => recorder.setItems([pair, rubricItem]));
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    expectPairUnanswered();
+    await user.click(saveButton());
+    expect(await screen.findByText(pairIncomplete)).toHaveAttribute("role", "alert");
+    expect(recorder.saves).toHaveLength(0);
+  });
+
+  it("discards to no answers after a revision change, never to the answers saved for the old revision", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(<Harness recorder={recorder} />);
+    await answerPair(user);
+    await user.click(saveButton());
+    await screen.findByText("Rubric response");
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    expect(overallRadio(/Prefer B/)).toBeChecked();
+
+    act(() => recorder.setItems([{ ...pair, revision: "r2" }, rubricItem]));
+    await waitFor(() => expect(overallRadio(/Prefer B/)).not.toBeChecked());
+    expectPairUnanswered();
+    await discardPairEdit(user);
+    expectPairUnanswered();
+
+    // Back on the revision they were saved for, they stay gone.
+    act(() => recorder.setItems([{ ...pair }, rubricItem]));
+    expectPairUnanswered();
+    await discardPairEdit(user);
+    expectPairUnanswered();
+  });
+
+  it("doesn't keep the answers of a save that resolves after the revision changed", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    const gate = deferred();
+    const onSave = vi.fn().mockReturnValueOnce(gate.promise).mockResolvedValue(undefined);
+    render(<Harness recorder={recorder} onSave={onSave} />);
+    await answerPair(user);
+    await user.click(saveButton());
+    await waitFor(() => expect(recorder.saves).toHaveLength(1));
+    act(() => recorder.setItems([{ ...pair, revision: "r2" }, rubricItem]));
+    await act(async () => gate.resolve());
+    expect(await screen.findByText("Rubric response")).toBeInTheDocument();
+
+    // On r2 a record saved for r1 would be ignored anyway. Returning to r1
+    // shows whether the late save wrote one.
+    act(() => recorder.setItems([{ ...pair }, rubricItem]));
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    expectPairUnanswered();
+    await discardPairEdit(user);
+    expectPairUnanswered();
+  });
+
+  it("doesn't keep the answers of a save that resolves after its item left and returned", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    const gate = deferred();
+    const onSave = vi.fn().mockReturnValueOnce(gate.promise).mockResolvedValue(undefined);
+    render(<Harness recorder={recorder} onSave={onSave} />);
+    await answerPair(user);
+    await user.click(saveButton());
+    await waitFor(() => expect(recorder.saves).toHaveLength(1));
+    act(() => {
+      recorder.setActiveId(rubricItem.id);
+      recorder.setItems([rubricItem]);
+    });
+    act(() => recorder.setItems([pair, rubricItem]));
+    await act(async () => gate.resolve());
+
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    expectPairUnanswered();
+    await discardPairEdit(user);
+    expectPairUnanswered();
+  });
+
+  it("rejects an item with a whitespace-only revision, and says why", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(<Harness initialItems={[{ ...pair, revision: "  " }]} recorder={recorder} />);
+    expect(screen.getByText("This item has no revision, so it can't be saved.")).toHaveAttribute(
+      "role",
+      "alert",
+    );
+    expect(screen.queryByRole("group", { name: /Overall/ })).not.toBeInTheDocument();
+    await user.click(saveButton());
+    expect(
+      await screen.findByText(
+        "Item 1 is not complete: This item has no revision, so it can't be saved.",
+      ),
+    ).toHaveAttribute("role", "alert");
+    expect(recorder.saves).toHaveLength(0);
+  });
+
+  it("sends each judgment with the revision of the item it was made for", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(
+      <Harness
+        initialItems={[
+          { ...pair, revision: "pair-v7" },
+          { ...rubricItem, revision: "rubric-v3" },
+        ]}
+        recorder={recorder}
+      />,
+    );
+    await answerPair(user);
+    await user.click(saveButton());
+    await screen.findByText("Rubric response");
+    await user.click(rubricRadio(/Clarity/, "4"));
+    await user.click(rubricRadio(/Cites a source/, /^Yes/));
+    await user.click(saveButton());
+    await waitFor(() => expect(recorder.saves).toHaveLength(2));
+    expect(
+      recorder.saves.map(({ itemId, revision, kind }) => ({ itemId, revision, kind })),
+    ).toEqual([
+      { itemId: pair.id, revision: "pair-v7", kind: "pairwise" },
+      { itemId: rubricItem.id, revision: "rubric-v3", kind: "rubric" },
+    ]);
+  });
+
+  it("drops a rubric answer when a new revision widens its criterion, though the answer still fits", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(<Harness initialItems={[rubricItem]} recorder={recorder} />);
+    await user.click(rubricRadio(/Clarity/, "4"));
+    await user.click(rubricRadio(/Cites a source/, /^Yes/));
+
+    // 4 of 1 to 5 is 75%; 4 of 1 to 10 is 33%. Same ids, so only the revision says so.
+    const widened: WorkbenchRubricItem = {
+      ...rubricItem,
+      revision: "r2",
+      rubric: {
+        ...rubricItem.rubric,
+        criteria: [
+          { id: "clarity", kind: "numeric", label: "Clarity", min: 1, max: 10, direction: "higher-is-better" },
+          { id: "source", kind: "boolean", label: "Cites a source", scores: { true: 1, false: 0 } },
+        ],
+      },
+    };
+    act(() => recorder.setItems([widened]));
+    expect(await screen.findByRole("radio", { name: "10" })).toBeInTheDocument();
+    expect(rubricRadio(/Clarity/, "4")).not.toBeChecked();
+    expect(rubricRadio(/Cites a source/, /^Yes/)).not.toBeChecked();
+    await user.click(saveButton());
+    expect(
+      await screen.findByText(
+        "Item 1 is not complete: Clarity and Cites a source still need an answer.",
+      ),
+    ).toHaveAttribute("role", "alert");
+    expect(recorder.saves).toHaveLength(0);
   });
 });

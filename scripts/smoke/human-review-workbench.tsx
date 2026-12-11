@@ -24,6 +24,7 @@ const items: readonly WorkbenchItem[] = [
   {
     kind: "pairwise",
     id: "smoke-pair",
+    revision: "r1",
     prompt: "Say something about the weather.",
     responseA: { id: "smoke-pair-a", content: "A synthetic response about rain." },
     responseB: { id: "smoke-pair-b", content: "A synthetic response about sun." },
@@ -31,6 +32,7 @@ const items: readonly WorkbenchItem[] = [
   {
     kind: "rubric",
     id: "smoke-rubric",
+    revision: "r1",
     prompt: "Say something about a recipe.",
     response: { id: "smoke-rubric-a", content: "A synthetic response about soup." },
     rubric: {
