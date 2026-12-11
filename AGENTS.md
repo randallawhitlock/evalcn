@@ -146,7 +146,7 @@ Missing data is `null`, never `0`, `""` or `NaN`, in every component. Missing va
 
 Installable component source belongs in registry/evalcn/.
 
-Each component exports its public types from its own file. No installed file is shared between components. Types used only by fixtures and demos live in `fixtures/types.ts`.
+Each component exports its public types from its own file. No installed file is shared between components. A block may install the files of the components it wraps, unchanged and at their own paths. Types used only by fixtures and demos live in `fixtures/types.ts`.
 
 Registry files install under `@components/evalcn/`. A published file's target path never changes.
 
