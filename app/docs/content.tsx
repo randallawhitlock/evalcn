@@ -2605,7 +2605,12 @@ export const componentDocs = {
           of the text. In a textarea, browsers let people move through the
           text with the arrow keys and extend a selection with Shift, with
           nothing to turn on. On ordinary page text that only works with caret
-          browsing turned on, or when the page makes the text editable.
+          browsing turned on, or when the page makes the text editable. The
+          textarea is read-only in code, not with the{" "}
+          <code>readonly</code> attribute, because Safari won&apos;t move the
+          caret with the arrow keys in a <code>readonly</code> field. It has{" "}
+          <code>aria-readonly=&quot;true&quot;</code>, asks for no on-screen
+          keyboard, and refuses or undoes every edit.
           Turning keyboard mode on swaps the highlighted text for the
           textarea, and the list of tagged spans below stays on the page.
           After you leave keyboard mode, the selection you made there stays

@@ -751,7 +751,9 @@ describe("SpanAnnotator", () => {
 
     const textarea = responseTextarea();
     expect(textarea).toHaveFocus();
-    expect(textarea).toHaveAttribute("readonly");
+    // Read-only in code, not with readonly (see "SpanAnnotator keyboard textarea").
+    expect(textarea).not.toHaveAttribute("readonly");
+    expect(textarea).toHaveAttribute("aria-readonly", "true");
     // The markup holds the source text as given; the value the browser reports
     // turns every "\r\n" into "\n".
     expect(textarea.defaultValue).toBe(source.text);
@@ -1431,5 +1433,161 @@ describe("SpanAnnotator when the source changes", () => {
     rerender(<PerSource current={{ ...source }} />);
     expect(statusLine("Selected: “museum”")).toBeInTheDocument();
     expect(tagButton("UNC Unclear")).toBeEnabled();
+  });
+});
+
+describe("SpanAnnotator keyboard textarea", () => {
+  // The value the textarea reports: every "\r\n" and lone "\r" is "\n".
+  const shown = source.text.replace(/\r\n|\r/g, "\n");
+
+  /** Keyboard mode on, with "The" selected. */
+  function selectTheInKeyboardMode(): HTMLTextAreaElement {
+    fireEvent.click(keyboardToggle());
+    const textarea = responseTextarea();
+    selectInTextarea(textarea, 2, 5);
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
+    return textarea;
+  }
+
+  function expectTheStillSelected(textarea: HTMLTextAreaElement) {
+    expect(textarea.value).toBe(shown);
+    expect(textarea.selectionStart).toBe(2);
+    expect(textarea.selectionEnd).toBe(5);
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
+    expect(tagButton("UNS Unsupported claim")).toBeEnabled();
+  }
+
+  it("is read-only in code and to assistive tech, not with readonly", () => {
+    render(<Harness />);
+    fireEvent.click(keyboardToggle());
+    const textarea = responseTextarea();
+    // WebKit won't move or extend the caret with the arrow keys in a readonly
+    // field, so Shift and the arrow keys would select nothing.
+    expect(textarea).not.toHaveAttribute("readonly");
+    expect(textarea.readOnly).toBe(false);
+    expect(textarea).toHaveAttribute("aria-readonly", "true");
+    // No on-screen keyboard, and nothing that would offer to change the text.
+    expect(textarea).toHaveAttribute("inputmode", "none");
+    expect(textarea).toHaveAttribute("autocapitalize", "off");
+    expect(textarea).toHaveAttribute("autocorrect", "off");
+    expect(textarea).toHaveAttribute("spellcheck", "false");
+    expect(textarea).toHaveAttribute("dir", "auto");
+    expect(textarea).toHaveAccessibleDescription(keyboardHint);
+  });
+
+  it("ignores typing, deleting and pasting, and keeps the selection", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    const textarea = selectTheInKeyboardMode();
+
+    await user.type(textarea, "x", { skipClick: true });
+    expectTheStillSelected(textarea);
+    await user.keyboard("{Backspace}{Delete}");
+    expectTheStillSelected(textarea);
+    await user.paste("pasted");
+    expectTheStillSelected(textarea);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("cancels every beforeinput", () => {
+    render(<Harness />);
+    const textarea = selectTheInKeyboardMode();
+    const inputTypes = [
+      "insertText",
+      "insertLineBreak",
+      "deleteContentBackward",
+      "deleteContentForward",
+      "deleteWordBackward",
+      "insertFromPaste",
+      "deleteByCut",
+      "insertFromDrop",
+      "deleteByDrag",
+      "insertReplacementText",
+      "historyUndo",
+      "historyRedo",
+      "formatBold",
+    ];
+    for (const inputType of inputTypes) {
+      const event = new InputEvent("beforeinput", {
+        inputType,
+        data: inputType === "insertText" ? "x" : null,
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea.dispatchEvent(event);
+      expect(event.defaultPrevented, inputType).toBe(true);
+    }
+    expectTheStillSelected(textarea);
+  });
+
+  it("puts back the value and the last selection after an edit it couldn't cancel", () => {
+    render(<Harness />);
+    const textarea = selectTheInKeyboardMode();
+
+    act(() => {
+      textarea.value = "Changed by something that couldn't be cancelled.";
+    });
+    fireEvent.input(textarea);
+    expectTheStillSelected(textarea);
+  });
+
+  it("waits for IME composition to end before putting the value back", () => {
+    render(<Harness />);
+    const textarea = selectTheInKeyboardMode();
+
+    fireEvent.compositionStart(textarea);
+    act(() => {
+      textarea.value = `${shown.slice(0, 2)}あ${shown.slice(5)}`;
+      textarea.setSelectionRange(3, 3);
+    });
+    fireEvent.input(textarea, { isComposing: true });
+    // Mid-composition, the IME's text stays, and the pending selection isn't
+    // worked out from it.
+    expect(textarea.value).not.toBe(shown);
+    fireEvent.select(textarea);
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
+
+    fireEvent.compositionEnd(textarea);
+    expectTheStillSelected(textarea);
+  });
+
+  it("leaves copying, select all and caret movement alone", () => {
+    render(<Harness />);
+    const textarea = selectTheInKeyboardMode();
+    expect(fireEvent.copy(textarea)).toBe(true);
+    for (const init of [
+      { key: "c", ctrlKey: true },
+      { key: "c", metaKey: true },
+      { key: "a", metaKey: true },
+      { key: "ArrowLeft" },
+      { key: "ArrowDown", shiftKey: true },
+      { key: "Home", shiftKey: true },
+      { key: "End" },
+    ]) {
+      expect(fireEvent.keyDown(textarea, init), JSON.stringify(init)).toBe(true);
+    }
+    expectTheStillSelected(textarea);
+  });
+
+  it("still selects with Shift and the arrow keys", async () => {
+    // jsdom doesn't extend a selection with Shift and the arrow keys, so each
+    // press is set as the selection it would make, as the tests above do. The
+    // e2e spec presses the real keys.
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    selectInTextarea(textarea, 2, 2);
+    expect(statusLine("Select some text to tag it.")).toBeInTheDocument();
+    for (const [end, quote] of [
+      [3, "T"],
+      [4, "Th"],
+      [5, "The"],
+    ] as const) {
+      selectInTextarea(textarea, 2, end);
+      expect(statusLine(`Selected: “${quote}”`)).toBeInTheDocument();
+    }
+    expect(tagButton("UNS Unsupported claim")).toBeEnabled();
   });
 });

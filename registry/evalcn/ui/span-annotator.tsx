@@ -182,6 +182,20 @@ function shortQuote(quote: string): string {
   return quote;
 }
 
+/**
+ * The value a textarea reports for the text: every "\r\n" and lone "\r" is
+ * "\n", which is what textareaToSourceOffset and sourceToTextareaOffset map.
+ */
+function textareaValueOf(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+interface TextareaSelection {
+  start: number;
+  end: number;
+  direction: "forward" | "backward" | "none";
+}
+
 function describeCount(count: number): string {
   if (count === 0) return "No spans tagged";
   if (count === 1) return "1 span tagged";
@@ -437,6 +451,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const focusAfterRemoval = useRef<{ removedId: string; targetId: string | null } | null>(null);
   // The textarea selection to set, in textarea offsets, when keyboard mode starts.
   const keyboardEntry = useRef<SpanRange | null>(null);
+  // The textarea's last selection on its unchanged value, to put back after an
+  // edit that couldn't be cancelled.
+  const textareaSelection = useRef<TextareaSelection | null>(null);
   // Whether focus was in the keyboard textarea when the source changed. The
   // change ends keyboard mode and removes the textarea, so focus moves on.
   const refocusAfterSourceChange = useRef(false);
@@ -553,6 +570,56 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     textarea.setSelectionRange(entry.start, entry.end);
     textarea.focus();
   }, [keyboardOn]);
+
+  // The keyboard textarea isn't readonly: WebKit won't move or extend the
+  // caret with the arrow keys in a readonly field. It is read-only in code
+  // instead. Every beforeinput is cancelled, which stops typing, deleting,
+  // paste, cut, drop, undo and redo; a native listener, since React's
+  // onBeforeInput is a different event. An edit that can't be cancelled, such
+  // as IME composition, is put back with the last selection on input, or
+  // once composition ends, so the IME isn't fought mid-composition.
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!keyboardOn || !textarea) return;
+    const shown = textareaValueOf(text);
+    textareaSelection.current = {
+      start: textarea.selectionStart,
+      end: textarea.selectionEnd,
+      direction: textarea.selectionDirection,
+    };
+    let composing = false;
+
+    function putBack() {
+      if (!textarea || textarea.value === shown) return;
+      textarea.value = shown;
+      const last = textareaSelection.current;
+      if (last !== null) textarea.setSelectionRange(last.start, last.end, last.direction);
+    }
+    function refuse(event: Event) {
+      event.preventDefault();
+    }
+    function startComposition() {
+      composing = true;
+    }
+    function endComposition() {
+      composing = false;
+      putBack();
+    }
+    function handleInput() {
+      if (!composing) putBack();
+    }
+
+    textarea.addEventListener("beforeinput", refuse);
+    textarea.addEventListener("compositionstart", startComposition);
+    textarea.addEventListener("compositionend", endComposition);
+    textarea.addEventListener("input", handleInput);
+    return () => {
+      textarea.removeEventListener("beforeinput", refuse);
+      textarea.removeEventListener("compositionstart", startComposition);
+      textarea.removeEventListener("compositionend", endComposition);
+      textarea.removeEventListener("input", handleInput);
+    };
+  }, [keyboardOn, text]);
 
   // A new source ends keyboard mode. If focus was in the textarea, it would
   // drop to the page, so move it to the keyboard toggle, or to the list
@@ -723,7 +790,16 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // The textarea's value turns every "\r\n" and lone "\r" into "\n", so its
   // offsets are mapped back to the source text before they're used.
   function handleTextareaSelect(event: SyntheticEvent<HTMLTextAreaElement>) {
-    const { selectionStart, selectionEnd } = event.currentTarget;
+    const textarea = event.currentTarget;
+    // While an IME is composing, the value holds its text until it is put
+    // back, so offsets into it don't belong to this text.
+    if (textarea.value !== textareaValueOf(text)) return;
+    const { selectionStart, selectionEnd, selectionDirection } = textarea;
+    textareaSelection.current = {
+      start: selectionStart,
+      end: selectionEnd,
+      direction: selectionDirection,
+    };
     if (selectionStart === selectionEnd) {
       updatePending(null);
       return;
@@ -873,14 +949,23 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
             line endings. Browsers skip an assignment that changes nothing,
             but jsdom moves the caret to the end, and the selection is the
             point of this textarea.
+
+            Not readonly: WebKit won't move or extend the caret with the arrow
+            keys in a readonly field, so Shift and the arrows would select
+            nothing. aria-readonly tells assistive tech, inputMode="none"
+            keeps the on-screen keyboard away, and the beforeinput and input
+            listeners above refuse or undo every edit.
           */}
           <textarea
             key={text}
             ref={textareaRef}
             id={textareaId}
             dir="auto"
-            readOnly
             defaultValue={text}
+            aria-readonly="true"
+            inputMode="none"
+            autoCapitalize="off"
+            autoCorrect="off"
             spellCheck={false}
             aria-describedby={textareaHintId}
             onSelect={handleTextareaSelect}
