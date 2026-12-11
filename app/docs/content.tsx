@@ -2363,6 +2363,7 @@ export const componentDocs = {
     ],
     limitations: [
       "Drafts live inside the workbench, keyed by item id, and are lost on reload. Nothing is persisted.",
+      "Drafts are kept per item id and the responses and rubric the item shows. When those change under the same id, for example after a refetch that brings new responses, the draft starts over and the old answers are never sent.",
       "It takes pairs and rubrics only. There is no span tagging in the workbench; the Span Annotator is a separate component.",
       "There is no mode prop. The workbench is always the outer component that owns the form, so it can't be embedded inside another form. To put a pair or a rubric inside your own form, use Pairwise Compare or Rubric Scorer in embedded mode directly.",
       "There is no value or onValueChange either. The drafts are internal, so you can't set or read an answer from outside before it is saved.",

@@ -315,6 +315,28 @@ describe("HumanReviewWorkbench", () => {
     expect(overallRadio(/Prefer A/)).toBeChecked();
   });
 
+  it("restores the last saved answers on Discard, and doesn't ask again", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await answerPair(user);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await screen.findByText("Rubric response");
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    await user.click(overallRadio(/Prefer A/));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    await screen.findByText("Rubric response");
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    expect(overallRadio(/Prefer B/)).toBeChecked();
+    expect(
+      within(screen.getByRole("group", { name: /Accuracy/ })).getByRole("radio", { name: /Prefer A/ }),
+    ).toBeChecked();
+    expect(screen.getAllByText(/1 of 2 completed/).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Rubric response")).toBeInTheDocument();
+  });
+
   it("does not ask after a successful save", async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -342,6 +364,74 @@ describe("HumanReviewWorkbench", () => {
       ),
     ).toHaveAttribute("role", "alert");
     expect(recorder.saves).toHaveLength(0);
+  });
+
+  it("starts a pair over when its responses change under the same id, and never sends the old answers", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(<Harness recorder={recorder} />);
+    await answerPair(user);
+    act(() =>
+      recorder.setItems([
+        {
+          ...pair,
+          responseA: { id: "a2", content: "Alpha two" },
+          responseB: { id: "b2", content: "Bravo two" },
+        },
+        rubricItem,
+      ]),
+    );
+    expect(await screen.findByText("Alpha two")).toBeInTheDocument();
+    expect(overallRadio(/Prefer B/)).not.toBeChecked();
+    expect(
+      within(screen.getByRole("group", { name: /Accuracy/ })).getByRole("radio", { name: /Prefer A/ }),
+    ).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(
+      await screen.findByText(
+        "Item 1 is not complete: Accuracy and the overall preference still need an answer.",
+      ),
+    ).toHaveAttribute("role", "alert");
+    expect(recorder.saves).toHaveLength(0);
+  });
+
+  it("starts a rubric item over when its rubric loses a criterion, and saves it once answered", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    const withTone: WorkbenchRubricItem = {
+      ...rubricItem,
+      rubric: {
+        ...rubricItem.rubric,
+        criteria: [
+          ...rubricItem.rubric.criteria,
+          { id: "tone", kind: "boolean", label: "Polite tone", scores: { true: 1, false: 0 } },
+        ],
+      },
+    };
+    const rubricRadio = (group: RegExp, name: string | RegExp) =>
+      within(screen.getByRole("group", { name: group })).getByRole("radio", { name });
+    render(<Harness initialItems={[withTone]} recorder={recorder} />);
+    await user.click(rubricRadio(/Clarity/, "4"));
+    await user.click(rubricRadio(/Cites a source/, /^Yes/));
+    await user.click(rubricRadio(/Polite tone/, /^Yes/));
+
+    act(() => recorder.setItems([rubricItem]));
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: /Polite tone/ })).not.toBeInTheDocument(),
+    );
+    expect(rubricRadio(/Clarity/, "4")).not.toBeChecked();
+    expect(rubricRadio(/Cites a source/, /^Yes/)).not.toBeChecked();
+
+    await user.click(rubricRadio(/Clarity/, "4"));
+    await user.click(rubricRadio(/Cites a source/, /^Yes/));
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(recorder.saves).toHaveLength(1));
+    const saved = recorder.saves[0];
+    expect(saved).toMatchObject({ itemId: rubricItem.id, kind: "rubric" });
+    expect(saved?.kind === "rubric" && saved.decision.criteria.map((c) => c.criterionId)).toEqual([
+      "clarity",
+      "source",
+    ]);
   });
 
   it("hides response labels when blind", () => {

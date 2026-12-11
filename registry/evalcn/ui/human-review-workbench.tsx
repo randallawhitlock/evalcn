@@ -29,7 +29,7 @@
  * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   getPairwiseCompletion,
@@ -162,6 +162,11 @@ export function getWorkbenchCompletion(
         );
         return { complete: false, message: stillNeedsAnAnswer(parts) };
       }
+      default: {
+        // A new completion status must be handled above before this compiles.
+        const unhandled: never = completion;
+        throw new Error(`Unhandled rubric completion: ${JSON.stringify(unhandled)}`);
+      }
     }
   }
   // Untyped data can carry any other kind.
@@ -201,6 +206,49 @@ export function getWorkbenchJudgment(
   return null;
 }
 
+type PairDraft = Extract<WorkbenchDraft, { kind: "pairwise" }>;
+
+/** A draft and the item content it was started for. */
+interface DraftRecord {
+  draft: WorkbenchDraft;
+  identity: string;
+}
+
+/**
+ * What a draft belongs to: the item's kind, its response ids, its rubric id
+ * and its criterion ids in order. null for a kind the workbench can't show.
+ */
+function draftIdentity(item: WorkbenchItem): string | null {
+  if (item.kind === "pairwise") {
+    return JSON.stringify([
+      item.kind,
+      item.responseA.id,
+      item.responseB.id,
+      (item.criteria ?? []).map((criterion) => criterion.id),
+    ]);
+  }
+  if (item.kind === "rubric") {
+    return JSON.stringify([
+      item.kind,
+      item.rubric.id,
+      item.response.id,
+      item.rubric.criteria.map((criterion) => criterion.id),
+    ]);
+  }
+  return null;
+}
+
+/** The item's record, unless it was started for other content and is stale. */
+function matchingRecord(
+  records: ReadonlyMap<string, DraftRecord>,
+  item: WorkbenchItem,
+): DraftRecord | undefined {
+  const record = records.get(item.id);
+  return record !== undefined && record.identity === draftIdentity(item)
+    ? record
+    : undefined;
+}
+
 export type HumanReviewWorkbenchProps = {
   /** Names the queue. Defaults to "Human review". */
   label?: string;
@@ -229,7 +277,8 @@ export type HumanReviewWorkbenchProps = {
 
 /**
  * Review Queue as the one form, with Pairwise Compare or Rubric Scorer in
- * embedded mode for each item. Drafts live here, keyed by item id.
+ * embedded mode for each item. Drafts live here, keyed by item id, and each
+ * belongs to the responses and rubric its item showed when it was started.
  */
 export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
   const {
@@ -241,25 +290,43 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
     ...rest
   } = props;
 
-  // A Map and a Set, never plain objects, so an id such as "constructor" is safe.
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, WorkbenchDraft>>(
+  // Maps and a Set, never plain objects, so an id such as "constructor" is safe.
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftRecord>>(
     () => new Map(),
   );
   /** Ids edited since their last successful save. */
   const [changed, setChanged] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * The draft each item was last saved from, for Discard to go back to. It is
+   * read and written only in event handlers, never during render.
+   */
+  const savedRef = useRef<Map<string, DraftRecord>>(new Map());
 
-  /** A draft of the wrong kind, such as one left from an item that changed kind, is ignored. */
+  /**
+   * A stale draft, one started for other responses, another rubric, other
+   * criteria or another kind, is ignored: the item starts over, and the
+   * stale draft is never sent.
+   */
   function draftFor(item: WorkbenchItem): WorkbenchDraft | undefined {
-    const draft = drafts.get(item.id);
-    return draft?.kind === item.kind ? draft : undefined;
+    return matchingRecord(drafts, item)?.draft;
   }
 
-  function setDraft(id: string, draft: WorkbenchDraft) {
-    setDrafts((current) => new Map(current).set(id, draft));
-    setChanged((current) => new Set(current).add(id));
+  /** Changes the latest draft, never a copy taken at render time. */
+  function updateDraft(
+    item: WorkbenchItem,
+    change: (draft: WorkbenchDraft) => WorkbenchDraft,
+  ) {
+    const identity = draftIdentity(item);
+    if (identity === null) return;
+    setDrafts((current) => {
+      const draft =
+        matchingRecord(current, item)?.draft ?? emptyWorkbenchDraft(item);
+      return new Map(current).set(item.id, { draft: change(draft), identity });
+    });
+    setChanged((current) => new Set(current).add(item.id));
   }
 
-  function markSaved(id: string) {
+  function clearChanged(id: string) {
     setChanged((current) => {
       if (!current.has(id)) return current;
       const next = new Set(current);
@@ -268,14 +335,22 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
     });
   }
 
+  /**
+   * Goes back to the answers last saved for what the item shows now, or to
+   * no answers when there are none.
+   */
   function discard(id: string) {
+    const item = items.find((candidate) => candidate.id === id);
+    const saved =
+      item === undefined ? undefined : matchingRecord(savedRef.current, item);
     setDrafts((current) => {
-      if (!current.has(id)) return current;
+      if (saved === undefined && !current.has(id)) return current;
       const next = new Map(current);
-      next.delete(id);
+      if (saved === undefined) next.delete(id);
+      else next.set(id, saved);
       return next;
     });
-    markSaved(id);
+    clearChanged(id);
   }
 
   return (
@@ -285,18 +360,25 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
       items={items}
       getCompletion={(item) => getWorkbenchCompletion(item, draftFor(item))}
       onComplete={async (item) => {
-        const judgment = getWorkbenchJudgment(item, draftFor(item));
-        if (judgment === null) {
+        const record = matchingRecord(drafts, item);
+        const judgment = getWorkbenchJudgment(item, record?.draft);
+        if (record === undefined || judgment === null) {
           throw new Error(`Item "${item.id}" has no complete judgment to save.`);
         }
         await onSaveJudgment(judgment);
-        markSaved(item.id);
+        savedRef.current.set(item.id, record);
+        clearChanged(item.id);
       }}
       isDirty={(item) => draftFor(item) !== undefined && changed.has(item.id)}
       onDraftDiscard={discard}
       renderItem={(item, context) => {
         const draft = draftFor(item) ?? emptyWorkbenchDraft(item);
         if (item.kind === "pairwise" && draft.kind === "pairwise") {
+          // The latest draft of a pair is always a pair draft; the check narrows the type.
+          const updatePair = (change: (current: PairDraft) => PairDraft) =>
+            updateDraft(item, (current) =>
+              current.kind === "pairwise" ? change(current) : current,
+            );
           const shared = {
             mode: "embedded",
             title: item.title,
@@ -305,10 +387,10 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
             responseB: item.responseB,
             value: draft.value,
             onValueChange: (value: Preference | null) =>
-              setDraft(item.id, { ...draft, value }),
+              updatePair((current) => ({ ...current, value })),
             rationale: draft.rationale,
             onRationaleChange: (rationale: string) =>
-              setDraft(item.id, { ...draft, rationale }),
+              updatePair((current) => ({ ...current, rationale })),
             blind,
             showDiff,
             requireRationale: item.requireRationale,
@@ -323,7 +405,7 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
               criteria={item.criteria}
               criteriaValues={draft.criteriaValues}
               onCriteriaValuesChange={(criteriaValues) =>
-                setDraft(item.id, { ...draft, criteriaValues })
+                updatePair((current) => ({ ...current, criteriaValues }))
               }
             />
           );
@@ -337,7 +419,9 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
               // A copy, so the item is never changed. The heading falls back to "Response".
               response={blind ? { ...item.response, label: undefined } : item.response}
               value={draft.value}
-              onValueChange={(value) => setDraft(item.id, { kind: "rubric", value })}
+              onValueChange={(value) =>
+                updateDraft(item, () => ({ kind: "rubric", value }))
+              }
               showValidation={context.showValidation}
               disabled={context.disabled}
             />
