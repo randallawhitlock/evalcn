@@ -44,6 +44,12 @@ import {
   LeaderboardMissingDataState,
   LeaderboardNarrowState,
 } from "@/components/demos/states/model-leaderboard-states";
+import {
+  WorkbenchFinishedState,
+  WorkbenchNarrowState,
+  WorkbenchRejectedSaveState,
+} from "@/components/demos/states/human-review-workbench-states";
+import { HumanReviewWorkbenchDemo } from "@/components/demos/human-review-workbench-demo";
 import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
 
@@ -420,6 +426,126 @@ interface RubricScorerDecision {
  * Documentation for each published component, keyed by its registry slug.
  * The docs route renders one page per key.
  */
+const workbenchUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  HumanReviewWorkbench,
+  type WorkbenchItem,
+  type WorkbenchJudgment,
+} from "@/components/evalcn/human-review-workbench";
+import type { ReviewStatuses } from "@/components/evalcn/review-queue";
+
+// Synthetic. Each item names the version of its content with a revision.
+// Change it whenever the prompt, responses, criteria or rubric change: a
+// draft belongs to one revision, so a new revision starts the item over.
+export const sampleItems: readonly WorkbenchItem[] = [
+  {
+    kind: "pairwise",
+    id: "pair-1",
+    revision: "r1",
+    prompt: "What is 2 + 2?",
+    responseA: { id: "pair-1-a", content: "4." },
+    responseB: { id: "pair-1-b", content: "5." },
+  },
+];
+
+export function ReviewSession({ items }: { items: readonly WorkbenchItem[] }) {
+  const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
+  const [statuses, setStatuses] = useState<ReviewStatuses>({});
+  const [flagged, setFlagged] = useState<readonly string[]>([]);
+
+  return (
+    <HumanReviewWorkbench
+      label="Human review"
+      items={items}
+      activeId={activeId}
+      onActiveIdChange={(id) => setActiveId(id)}
+      statuses={statuses}
+      flagged={flagged}
+      onFlaggedChange={(id, next) =>
+        setFlagged((current) =>
+          next ? [...current, id] : current.filter((item) => item !== id)
+        )
+      }
+      onSkip={(id) => setStatuses((current) => ({ ...current, [id]: "skipped" }))}
+      onUndo={({ itemId, action }) => {
+        // Undo moves back, but the status is yours: clear the skip you set.
+        if (action === "skip") {
+          setStatuses((current) => ({ ...current, [itemId]: undefined }));
+        }
+      }}
+      onSaveJudgment={async (judgment: WorkbenchJudgment) => {
+        // Your endpoint. The judgment carries the item's revision, so it can
+        // refuse one made for content it has since replaced. A rejection
+        // keeps the draft and the active item.
+        const response = await fetch("/api/judgments", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(judgment),
+        });
+        if (!response.ok) throw new Error("The judgment was not saved.");
+        setStatuses((current) => ({ ...current, [judgment.itemId]: "completed" }));
+      }}
+    />
+  );
+}
+`;
+
+const workbenchTypes = `// Each item says what it is with "kind". Both extend ReviewQueueItem.
+interface WorkbenchPairItem {
+  kind: "pairwise";
+  id: string;
+  // This version of the prompt, responses and criteria. Change it whenever
+  // any of them change. A draft belongs to one revision. Not blank: empty or
+  // only whitespace is rejected.
+  revision: string;
+  title?: string;
+  prompt?: string;
+  responseA: CompareResponse;
+  responseB: CompareResponse;
+  criteria?: readonly PairwiseCriterion[];
+  requireRationale?: boolean;
+}
+
+interface WorkbenchRubricItem {
+  kind: "rubric";
+  id: string;
+  // This version of the prompt, response and rubric. Change it whenever any
+  // of them change. A draft belongs to one revision. Not blank: empty or
+  // only whitespace is rejected.
+  revision: string;
+  prompt?: string;
+  response: RubricResponse;
+  rubric: Rubric;
+}
+
+type WorkbenchItem = WorkbenchPairItem | WorkbenchRubricItem;
+
+// What the reviewer has entered so far. The workbench keeps one per item id,
+// for the item's current revision.
+type WorkbenchDraft =
+  | {
+      kind: "pairwise";
+      value: Preference | null;
+      rationale: string;
+      criteriaValues: PairwiseCriteriaValues;
+    }
+  | { kind: "rubric"; value: RubricScorerValue };
+
+// What onSaveJudgment receives. revision is the saved item's. The decision is
+// the one Pairwise Compare or Rubric Scorer builds, with the same stable
+// response ids.
+type WorkbenchJudgment =
+  | { itemId: string; revision: string; kind: "pairwise"; decision: PairwiseDecision }
+  | { itemId: string; revision: string; kind: "rubric"; decision: RubricScorerDecision };
+
+emptyWorkbenchDraft(item: WorkbenchItem): WorkbenchDraft
+getWorkbenchCompletion(item, draft): ReviewCompletion
+getWorkbenchJudgment(item, draft): WorkbenchJudgment | null
+`;
+
 const reviewQueueUsage = `"use client";
 
 import { useState } from "react";
@@ -1982,6 +2108,321 @@ export const componentDocs = {
       </>,
       "Invalid configuration is rejected, not repaired: duplicate or empty item ids, an active id that is not an item, and conflicting shortcut keys each show an alert that says why.",
       "Items render as whatever your renderItem returns. Treat model-generated text as untrusted and render it as plain text.",
+    ],
+  },
+  "human-review-workbench": {
+    title: "Human Review Workbench",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "A block that puts Review Queue, Pairwise Compare and Rubric Scorer together. One queue holds pairs and rubric items, each is judged in place, and one button saves it.",
+    example: <HumanReviewWorkbenchDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/human-review-workbench.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes six files into{" "}
+          <code>components/evalcn/</code>:{" "}
+          <code>human-review-workbench.tsx</code>,{" "}
+          <code>review-queue.tsx</code>, <code>review-queue-state.ts</code>,{" "}
+          <code>pairwise-compare.tsx</code>, <code>rubric-scorer.tsx</code> and{" "}
+          <code>rubric-scorer-scoring.ts</code>. It adds the{" "}
+          <code>diff</code> package, which Pairwise Compare uses, and the shadcn{" "}
+          <code>utils</code> helper. If you installed one of those components
+          already, shadcn skips each file that matches what the block
+          installs. It asks before overwriting a file that differs, such as
+          one you&apos;ve edited, and <code>--overwrite</code> replaces it
+          without asking. The workbench needs the versions it ships with: if
+          you keep your own copy, the workbench imports that copy instead.
+        </>
+      ),
+    },
+    usage: {
+      code: workbenchUsage,
+      notes: [
+        <>
+          Your application owns the items, the active id, the statuses and the
+          flags, as it does with Review Queue. The workbench reports changes
+          through <code>onActiveIdChange</code>, <code>onSkip</code> and{" "}
+          <code>onFlaggedChange</code>, and you update your state.
+        </>,
+        <>
+          Each item says what it is with <code>kind</code>:{" "}
+          <code>&quot;pairwise&quot;</code> or <code>&quot;rubric&quot;</code>.
+          A pair carries its two responses and, if you want them, criteria. A
+          rubric item carries one response and its rubric.
+        </>,
+        <>
+          Every item also carries a <code>revision</code>, a non-blank string
+          that names this version of its content. Change it whenever the
+          prompt, the responses, the criteria or the rubric change.
+        </>,
+        <>
+          <code>onSaveJudgment</code> receives the judgment for the item that
+          was saved, with the item id, the item&apos;s <code>revision</code>{" "}
+          and the same decision object Pairwise Compare or Rubric Scorer would
+          give you. Your backend can use the revision to refuse a judgment made
+          for content it has since replaced. Set the item&apos;s status
+          to <code>completed</code> in your own state when your save resolves.
+          A rejection keeps the draft and the active item, and{" "}
+          <code>onError</code> hears about it.
+        </>,
+        <>
+          The reviewer&apos;s answers live inside the workbench, one draft per
+          item, and a draft belongs to the item&apos;s id and revision. Drafts
+          survive moving between items, and the queue asks before the reviewer
+          leaves an unsaved draft. Changing an item&apos;s revision, or
+          removing the item from <code>items</code>, discards its draft for
+          good: it doesn&apos;t come back if the old revision or the item
+          does. Keep items in place while you refetch: an empty list in
+          between discards every draft. Drafts are not stored anywhere else,
+          so a page reload loses them.
+        </>,
+        <>
+          There is no <code>mode</code>, <code>value</code> or{" "}
+          <code>onValueChange</code>. Like Review Queue, the workbench is
+          always the outer component: it owns the one form and the one save
+          button, and the pair or rubric inside it is in embedded mode.
+        </>,
+        <>
+          The pure helpers <code>getWorkbenchCompletion</code> and{" "}
+          <code>getWorkbenchJudgment</code> use the same logic as the save, so
+          you can check a draft or build a payload outside the component.{" "}
+          <code>emptyWorkbenchDraft</code> gives the blank draft for an item.
+        </>,
+        <>
+          For the details of the queue, such as undo, flags and shortcuts, see
+          the Review Queue page. The inner controls are documented on the
+          Pairwise Compare and Rubric Scorer pages.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: false,
+        defaultValue: '"Human review"',
+        description: "Names the queue's form and region.",
+      },
+      {
+        name: "items",
+        type: "readonly WorkbenchItem[]",
+        required: true,
+        description: (
+          <>
+            The pairs and rubric items, each with a stable, unique, non-blank{" "}
+            <code>id</code> and a non-blank <code>revision</code>. Duplicate
+            ids, and ids that are empty or only whitespace, are rejected with
+            an alert that says why. An item whose revision is empty or only
+            whitespace shows an alert that says why, and can&apos;t be saved.
+          </>
+        ),
+      },
+      {
+        name: "activeId",
+        type: "string | null",
+        required: true,
+        description:
+          "The id of the item shown. It must be the id of an item, or null.",
+      },
+      {
+        name: "onActiveIdChange",
+        type: "(id: string, reason: ReviewNavigationReason) => void",
+        required: true,
+        description: "Called when the reviewer or a save moves the queue.",
+      },
+      {
+        name: "statuses",
+        type: "ReviewStatuses",
+        required: true,
+        description:
+          'Status by item id. A missing entry means "pending".',
+      },
+      {
+        name: "onSaveJudgment",
+        type: "(judgment: WorkbenchJudgment) => void | Promise<void>",
+        required: true,
+        description:
+          "Saves the judgment for one item. One save per item can be in flight. A rejection keeps the draft and the active item.",
+      },
+      {
+        name: "onError",
+        type: "(error: unknown, itemId: string) => void",
+        required: false,
+        description: "Called when onSaveJudgment rejects.",
+      },
+      {
+        name: "flagged",
+        type: "readonly string[]",
+        required: false,
+        description: (
+          <>
+            Ids of flagged items. Pass it together with{" "}
+            <code>onFlaggedChange</code>; one without the other does not
+            compile.
+          </>
+        ),
+      },
+      {
+        name: "onFlaggedChange",
+        type: "(id: string, flagged: boolean) => void",
+        required: false,
+        description: "Called when a flag is set or cleared. Shows the flag button.",
+      },
+      {
+        name: "onSkip",
+        type: "(id: string) => void",
+        required: false,
+        description:
+          "Called when the reviewer skips an item. Shows the skip button. Mark the item skipped in your statuses.",
+      },
+      {
+        name: "onUndo",
+        type: "(entry: ReviewUndoEntry) => void",
+        required: false,
+        description:
+          "Called after a local undo, with the item id and the action reverted.",
+      },
+      {
+        name: "blind",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Hides response labels in pairs and rubric items. This is not a security boundary: the labels are still in the data you pass in.",
+      },
+      {
+        name: "showDiff",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description: "Passed to Pairwise Compare for every pair.",
+      },
+      {
+        name: "shortcuts",
+        type: "boolean | ReviewShortcuts",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Turns the queue's single-key shortcuts on, or remaps them. Set an action to null to turn it off.",
+      },
+      {
+        name: "submitting",
+        type: "boolean",
+        required: false,
+        description: "Shows a pending state from outside and disables the controls.",
+      },
+      {
+        name: "disabled",
+        type: "boolean",
+        required: false,
+        description: "Disables every control.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Extra classes for the root element.",
+      },
+    ],
+    types: workbenchTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves through the toolbar, the active item's controls, the save button and then the item list. An open unsaved-draft confirmation comes right after the toolbar.",
+        },
+        {
+          keys: [["Arrow keys"]],
+          action:
+            "Moves within a radio group: the overall preference, a pair's criterion, or a rubric criterion. As in any native radio group, the choice reached is selected.",
+        },
+        {
+          keys: [["Space"]],
+          action: "Selects the focused choice.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On Clear answer: returns that optional question or criterion to unanswered.",
+        },
+        {
+          keys: [
+            ["Ctrl", "Enter"],
+            ["Cmd", "Enter"],
+          ],
+          action:
+            "Saves the active item when focus is inside the form: in the item or on the save button. It works from a text field.",
+        },
+        {
+          keys: [["J"], ["K"], ["S"], ["F"], ["Z"]],
+          action:
+            "Next, previous, skip, flag and undo. Only when shortcuts is on, only while focus is inside the queue, and never while typing in a text field.",
+        },
+      ],
+      note: "Shortcuts are off by default and can be remapped or switched off per action. Input method (IME) composition and browser shortcuts are never intercepted.",
+    },
+    states: [
+      {
+        id: "rejected-save",
+        title: "Rejected save",
+        description:
+          "Your onSaveJudgment rejects. The workbench shows an alert, keeps the answers and stays on the same item, so the reviewer can try again.",
+        example: <WorkbenchRejectedSaveState />,
+      },
+      {
+        id: "finished",
+        title: "Finished queue",
+        description:
+          "Every item is completed. The workbench says \"All items reviewed.\" in words.",
+        example: <WorkbenchFinishedState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <WorkbenchNarrowState />,
+      },
+    ],
+    accessibility: [
+      "The workbench is one native form, with the labelled controls of Pairwise Compare and Rubric Scorer inside it. Position, status and flags are written as text, never shown by color alone.",
+      "Pairs and rubric items use native radio groups, so the arrow keys and Space work the way they do everywhere else.",
+      "An item that can't be saved yet says which answers are missing, by name, in an alert. A configuration error, such as a repeated id or an invalid rubric, is also an alert and says why.",
+      "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item appears in an alert.",
+      "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from. After a save or a move, focus goes back to the item or the save button instead of being dropped to the page.",
+      "Diff highlighting is off unless showDiff is set. When it is on, differences between a pair's two responses are highlighted neutrally, with visually hidden text, so the highlight is not the only signal. Neither added nor removed text is treated as better.",
+      "The layout follows the width of the component's container, not the viewport. Colors come from the shadcn tokens, so it follows light and dark themes.",
+      "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Save each judgment yourself, and set the item's status when the save resolves. The workbench keeps no record of its own.",
+      "Decide the order of the items and of each pair's responses. The workbench never shuffles anything while rendering.",
+      "Keep model identities out of the browser when a review has to be truly blind. Hiding a label doesn't hide it from the page data.",
+      "Decide what undoing a saved judgment means. The queue tells you with onUndo and never assumes your backend reverted anything.",
+      "Don't present synthetic items as real model output. Label them, as the demo above does.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "Drafts live inside the workbench, keyed by item id, and are lost on reload. Nothing is persisted.",
+      "The workbench can't see a change in content by itself: a draft belongs to its item's id and revision. Change the revision whenever the rubric changes, even when a criterion keeps its id and only its range or options change, and whenever the prompt, responses or criteria change, for example after a refetch. A new revision, or removing the item, discards the draft for good, and the old answers are never sent.",
+      "It takes pairs and rubrics only. There is no span tagging in the workbench; the Span Annotator is a separate component.",
+      "There is no mode prop. The workbench is always the outer component that owns the form, so it can't be embedded inside another form. To put a pair or a rubric inside your own form, use Pairwise Compare or Rubric Scorer in embedded mode directly.",
+      "There is no value or onValueChange either. The drafts are internal, so you can't set or read an answer from outside before it is saved.",
+      "The install writes the composed files directly, because there is no public registry host yet for the block to point at. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards skips a shared file that matches, and asks before overwriting one you've edited. The workbench needs the versions it ships with. Once a host exists, the block will name those items by URL, and the files will keep the same paths.",
+      "Each queue names its item region \"Item N of M\", whatever its label, so two workbenches on one page that show the same item repeat landmark names. Put one workbench on a page.",
+      "No virtualization. A very long list of items renders in full.",
+      "Invalid configuration is rejected, not repaired. Duplicate ids, ids or revisions that are empty or only whitespace, invalid criteria and invalid rubrics each show an alert that says why.",
+      "Items render as plain text. Treat model-generated text as untrusted and don't build markup from it.",
     ],
   },
   "eval-matrix": {
