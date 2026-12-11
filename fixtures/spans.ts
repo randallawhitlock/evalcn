@@ -55,7 +55,7 @@ export const spanSources: readonly SpanSource[] = [
     id: "response-unicode",
     revision: "r1",
     label: "Response 2: a trip",
-    text: "The family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} packed café snacks for the trip. The guide, \u{1F1F3}\u{1F1F4} by birth, said the cave is 40 metres deep. It is nearly always dry.",
+    text: "The family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} packed cafe\u0301 snacks for the trip. The guide, \u{1F1F3}\u{1F1F4} by birth, said the cave is 40 metres deep. It is nearly always dry.",
   },
   {
     // Windows line endings, a tab and leading spaces, which are all kept.

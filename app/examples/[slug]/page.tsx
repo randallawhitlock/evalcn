@@ -95,6 +95,11 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   required=1                          require at least one span to submit
  *   fail=1                              the first submit rejects; later ones
  *                                       succeed
+ *   revise=1                            a CustomEvent "evalcn:span-revision"
+ *                                       on window sets the source's revision
+ *                                       to its detail, a string, without
+ *                                       moving focus or the selection. Spans
+ *                                       are kept per revision.
  * The submitted decision shows as JSON in data-testid="last-decision",
  * empty until a submit succeeds.
  */
@@ -518,6 +523,7 @@ function SpanAnnotatorPage({ query }: { query: SearchParams }) {
         initialValue={initialValue}
         required={parseFlag(single(query, "required"))}
         fail={parseFlag(single(query, "fail"))}
+        revise={parseFlag(single(query, "revise"))}
       />
     </main>
   );

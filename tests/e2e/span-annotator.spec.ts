@@ -79,8 +79,28 @@ async function dragSelect(page: Page, from: number, to: number) {
   await page.mouse.up();
 }
 
+/**
+ * Whether focus is on the locator's element. Counts matches that also match
+ * :focus, rather than evaluating a function over elements (see the Firefox
+ * note in review-queue.spec.ts).
+ */
+async function hasFocus(locator: Locator) {
+  return (await locator.and(locator.page().locator(":focus")).count()) > 0;
+}
+
+/**
+ * Changes the source's revision through the harness's revise=1 hook. It is a
+ * window event, so neither focus nor the selection moves on its own.
+ */
+async function reviseTo(page: Page, revision: string) {
+  await page.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent("evalcn:span-revision", { detail }));
+  }, revision);
+}
+
 const plain = spanSources[0];
 const seed = spanInitialValues[0][0];
+const trip = spanSources[1];
 const crlf = spanSources[2];
 
 test.describe("Span Annotator", () => {
@@ -244,6 +264,60 @@ test.describe("Span Annotator", () => {
     const decision = await readDecision(page);
     expect(decision.spans).toHaveLength(1);
     expect(decision.spans[0].quote).toBe(seed.quote);
+  });
+
+  test("keeps focus in the annotator and drops the selection when the revision changes", async ({
+    page,
+  }) => {
+    await gotoExample(page, { source: "1", revise: "1" });
+
+    const toggle = page.getByRole("button", { name: "Select with the keyboard" });
+    const controls = [
+      tagButton(page, /^UNS Unsupported claim/),
+      tagButton(page, /^ERR Factual error/),
+      tagButton(page, /^UNC Unclear/),
+      page.getByRole("button", { name: "Clear selection" }),
+    ];
+    async function expectNothingPending() {
+      await expect(page.getByText("Select some text to tag it.")).toBeVisible();
+      for (const control of controls) await expect(control).toBeDisabled();
+    }
+
+    // A mouse selection in the text: the new revision drops it, and the
+    // browser's own selection goes too, so a later selectionchange can't
+    // bring it back.
+    const from = trip.text.indexOf("snacks");
+    await dragSelect(page, from, from + "snacks".length);
+    await expect(page.getByText("Selected: “snacks”")).toBeVisible();
+    await reviseTo(page, "r2");
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.toString() ?? "")).toBe("");
+    await expectNothingPending();
+
+    // Keyboard only: focus is on a tag button, which the new revision
+    // disables. Focus moves to the keyboard toggle.
+    await tabTo(page, toggle);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "Response text" })).toBeFocused();
+    for (let count = 0; count < 3; count++) {
+      await page.keyboard.press("Shift+ArrowRight");
+    }
+    await expect(page.getByText(`Selected: “${trip.text.slice(0, 3)}”`)).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => hasFocus(controls[0])).toBe(true);
+
+    await reviseTo(page, "r3");
+    await expect.poll(() => hasFocus(toggle)).toBe(true);
+    await expectNothingPending();
+
+    // A blank revision is an invalid configuration, which shows only the
+    // heading and an alert. Focus moves from the toggle to the heading.
+    await reviseTo(page, " ");
+    await expect(page.getByTestId("example").getByRole("alert")).toContainText(
+      "The source text needs a revision."
+    );
+    const heading = page.getByRole("heading", { level: 2, name: trip.label });
+    await expect.poll(() => hasFocus(heading)).toBe(true);
+    await expect(heading).toHaveAttribute("tabindex", "-1");
   });
 
   // All axe rules, including color-contrast, scoped to the harness so that

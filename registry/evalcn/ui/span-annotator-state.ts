@@ -76,6 +76,12 @@ export type SpanConfigIssue =
   | { code: "duplicate-tag-code"; tagCode: string }
   | { code: "unknown-marker"; tagId: string };
 
+/**
+ * A problem with one span, as validateSpans reports it. "splits-surrogate-pair"
+ * means an edge falls between the two halves of a surrogate pair, such as half
+ * of an emoji. An edge inside a longer grapheme cluster, such as between a
+ * letter and its combining accent, is not an issue.
+ */
 export type SpanIssue =
   | { code: "empty-span-id"; index: number }
   | { code: "duplicate-span-id"; spanId: string }
@@ -85,7 +91,7 @@ export type SpanIssue =
   | { code: "out-of-range"; spanId: string }
   | { code: "empty-span"; spanId: string }
   | { code: "quote-mismatch"; spanId: string }
-  | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
+  | { code: "splits-surrogate-pair"; spanId: string; edge: "start" | "end" }
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };
 
@@ -131,11 +137,15 @@ export function validateSpanConfig(
  * Every problem with the spans, for this source and these tags. Each span
  * reports its first failing check; overlaps are checked among the rest.
  *
- * A span edge in the middle of a character is rejected. Full grapheme-cluster
- * boundaries need Intl.Segmenter. Without it, only surrogate pairs are kept
- * together, so a span that splits a combining mark from its letter, a ZWJ
- * sequence, a flag or a CRLF is accepted. getGraphemeSegmentation() says which
- * mode is in use.
+ * A span edge between the two halves of a surrogate pair (half of an emoji or
+ * another character outside the Basic Multilingual Plane) is rejected. That
+ * check reads UTF-16 code units only, so it gives the same result in every
+ * runtime, with or without Intl.Segmenter. An edge inside a longer grapheme
+ * cluster, such as between a letter and its combining accent, inside a ZWJ
+ * sequence or a flag, or between CR and LF, is accepted: where those
+ * clusters end depends on the runtime's Unicode version, so a span saved in
+ * one browser could otherwise be rejected in another. Selections made in the
+ * component still snap to whole graphemes; see snapToGraphemes.
  */
 export function validateSpans(
   source: SpanSource,
@@ -146,7 +156,6 @@ export function validateSpans(
   const tagIds = new Set(tags.map((tag) => tag.id));
   const seen = new Set<string>();
   const clean: Span[] = [];
-  const isBoundary = graphemeBoundaryTest(source.text);
 
   spans.forEach((span, index) => {
     if (isBlank(span.id)) {
@@ -182,10 +191,10 @@ export function validateSpans(
       issues.push({ code: "empty-span", spanId: span.id });
     } else if (source.text.slice(span.start, span.end) !== span.quote) {
       issues.push({ code: "quote-mismatch", spanId: span.id });
-    } else if (!isBoundary(span.start)) {
-      issues.push({ code: "splits-grapheme", spanId: span.id, edge: "start" });
-    } else if (!isBoundary(span.end)) {
-      issues.push({ code: "splits-grapheme", spanId: span.id, edge: "end" });
+    } else if (splitsSurrogatePair(source.text, span.start)) {
+      issues.push({ code: "splits-surrogate-pair", spanId: span.id, edge: "start" });
+    } else if (splitsSurrogatePair(source.text, span.end)) {
+      issues.push({ code: "splits-surrogate-pair", spanId: span.id, edge: "end" });
     } else if (!tagIds.has(span.tagId)) {
       issues.push({ code: "unknown-tag", spanId: span.id, tagId: span.tagId });
     } else {
@@ -245,7 +254,7 @@ export function describeSpanIssue(issue: SpanIssue): string {
       return `Span "${issue.spanId}" is empty.`;
     case "quote-mismatch":
       return `Span "${issue.spanId}" doesn't match the text at its offsets.`;
-    case "splits-grapheme":
+    case "splits-surrogate-pair":
       return issue.edge === "start"
         ? `Span "${issue.spanId}" starts in the middle of a character.`
         : `Span "${issue.spanId}" ends in the middle of a character.`;
@@ -264,37 +273,28 @@ function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
+/** Whether `offset` falls between a high surrogate and the low surrogate after it. */
+function splitsSurrogatePair(text: string, offset: number): boolean {
+  return (
+    offset > 0 &&
+    offset < text.length &&
+    isHighSurrogate(text.charCodeAt(offset - 1)) &&
+    isLowSurrogate(text.charCodeAt(offset))
+  );
+}
+
 /**
- * How this module finds character boundaries here: "grapheme" when the
- * runtime has Intl.Segmenter, so whole grapheme clusters are kept together,
- * and "code-point" when it doesn't, so only surrogate pairs are. In
- * "code-point" mode, combining marks, ZWJ sequences, flags and CRLF can be
- * split by a selection, and spans that split them are accepted.
+ * How this module finds character boundaries for selections, in
+ * snapToGraphemes and isGraphemeBoundary: "grapheme" when the runtime has
+ * Intl.Segmenter, so whole grapheme clusters are kept together, and
+ * "code-point" when it doesn't, so only surrogate pairs are. In "code-point"
+ * mode, combining marks, ZWJ sequences, flags and CRLF can be split by a
+ * selection. validateSpans doesn't depend on it.
  */
 export function getGraphemeSegmentation(): "grapheme" | "code-point" {
   return typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
     ? "grapheme"
     : "code-point";
-}
-
-/**
- * A boundary test for one text. With Intl.Segmenter it segments the text
- * once, so a caller that checks many offsets, such as validateSpans, doesn't
- * segment it again for each.
- */
-function graphemeBoundaryTest(text: string): (offset: number) => boolean {
-  const segments =
-    getGraphemeSegmentation() === "grapheme"
-      ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)
-      : null;
-  return (offset) => {
-    if (!Number.isInteger(offset) || offset < 0 || offset > text.length) return false;
-    if (offset === 0 || offset === text.length) return true;
-    if (segments === null) {
-      return !(isHighSurrogate(text.charCodeAt(offset - 1)) && isLowSurrogate(text.charCodeAt(offset)));
-    }
-    return segments.containing(offset)?.index === offset;
-  };
 }
 
 /**
@@ -307,7 +307,11 @@ function graphemeBoundaryTest(text: string): (offset: number) => boolean {
  * says which mode is in use.
  */
 export function isGraphemeBoundary(text: string, offset: number): boolean {
-  return graphemeBoundaryTest(text)(offset);
+  if (!Number.isInteger(offset) || offset < 0 || offset > text.length) return false;
+  if (offset === 0 || offset === text.length) return true;
+  if (getGraphemeSegmentation() === "code-point") return !splitsSurrogatePair(text, offset);
+  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+  return segments.containing(offset)?.index === offset;
 }
 
 /**
@@ -327,12 +331,8 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
   let end = Math.max(a, b);
 
   if (getGraphemeSegmentation() === "code-point") {
-    if (start > 0 && isLowSurrogate(text.charCodeAt(start)) && isHighSurrogate(text.charCodeAt(start - 1))) {
-      start -= 1;
-    }
-    if (end > 0 && end < text.length && isLowSurrogate(text.charCodeAt(end)) && isHighSurrogate(text.charCodeAt(end - 1))) {
-      end += 1;
-    }
+    if (splitsSurrogatePair(text, start)) start -= 1;
+    if (splitsSurrogatePair(text, end)) end += 1;
     return { start, end };
   }
 
@@ -347,7 +347,14 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
   };
 }
 
-/** The sentence holding the offset. An offset outside the text gets the last sentence. */
+/**
+ * The sentence holding the offset. An offset outside the text gets the last
+ * sentence.
+ *
+ * Needs Intl.Segmenter. Where it is missing, any text but an empty one throws
+ * a TypeError. Check getGraphemeSegmentation() === "grapheme" first, as the
+ * component does before it shows "Select the whole sentence".
+ */
 export function sentenceRangeAt(text: string, offset: number): SpanRange | null {
   if (text.length === 0) return null;
   const segments = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);
