@@ -1387,6 +1387,7 @@ describe("ReviewQueue with embedded judgment components", () => {
   function PairQueue({ onComplete }: { onComplete: () => void }) {
     const [activeId, setActiveId] = useState("one");
     const [value, setValue] = useState<Preference | null>(null);
+    const [rationale, setRationale] = useState("");
     return (
       <ReviewQueue
         label="Pairs"
@@ -1408,6 +1409,8 @@ describe("ReviewQueue with embedded judgment components", () => {
             responseB={{ id: "b", content: "Bravo text" }}
             value={value}
             onValueChange={setValue}
+            rationale={rationale}
+            onRationaleChange={setRationale}
             showValidation={ctx.showValidation}
             disabled={ctx.disabled}
           />
