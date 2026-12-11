@@ -1,6 +1,49 @@
 import type { ReactNode } from "react";
 
 import { PairwiseCompareDemo } from "@/components/demos/pairwise-compare-demo";
+import {
+  PairwiseBlindState,
+  PairwiseEmptyResponseState,
+  PairwiseInvalidCriteriaState,
+  PairwiseNarrowState,
+  PairwiseRejectedSubmitState,
+} from "@/components/demos/states/pairwise-compare-states";
+import {
+  RubricInvalidRubricState,
+  RubricNarrowState,
+  RubricProvisionalResultState,
+  RubricReadOnlyResultState,
+  RubricRejectedSubmitState,
+} from "@/components/demos/states/rubric-scorer-states";
+import {
+  ReviewQueueEmptyState,
+  ReviewQueueFinishedState,
+  ReviewQueueInvalidState,
+  ReviewQueueNarrowState,
+  ReviewQueueRejectedSaveState,
+} from "@/components/demos/states/review-queue-states";
+import { EvalMatrixDemo } from "@/components/demos/eval-matrix-demo";
+import {
+  EvalMatrixEmptyState,
+  EvalMatrixInvalidState,
+  EvalMatrixMissingValuesState,
+  EvalMatrixNarrowState,
+} from "@/components/demos/states/eval-matrix-states";
+import { SpanAnnotatorDemo } from "@/components/demos/span-annotator-demo";
+import {
+  SpanAnnotatorEmptyState,
+  SpanAnnotatorNarrowState,
+  SpanAnnotatorOverlapState,
+  SpanAnnotatorStaleState,
+  SpanAnnotatorUnicodeState,
+} from "@/components/demos/states/span-annotator-states";
+import { ModelLeaderboardDemo } from "@/components/demos/model-leaderboard-demo";
+import {
+  LeaderboardEmptyState,
+  LeaderboardInvalidRanksState,
+  LeaderboardMissingDataState,
+  LeaderboardNarrowState,
+} from "@/components/demos/states/model-leaderboard-states";
 import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
 
@@ -24,6 +67,14 @@ export interface KeyDoc {
   action: ReactNode;
 }
 
+export interface StateDoc {
+  /** Unique within the page; used in the heading id. */
+  id: string;
+  title: string;
+  description: ReactNode;
+  example: ReactNode;
+}
+
 export interface ComponentDoc {
   title: string;
   status: string;
@@ -44,7 +95,10 @@ export interface ComponentDoc {
     rows: readonly KeyDoc[];
     note?: ReactNode;
   };
+  states?: readonly StateDoc[];
   accessibility: readonly ReactNode[];
+  motion: ReactNode;
+  appResponsibilities: readonly ReactNode[];
   limitations: readonly ReactNode[];
 }
 
@@ -472,6 +526,360 @@ type ReviewQueueConfigError =
   | { type: "invalid-shortcut"; action: ReviewShortcutAction }
   | { type: "duplicate-shortcut"; key: string; actions: readonly ReviewShortcutAction[] };`;
 
+const evalMatrixUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  EvalMatrix,
+  type EvalMatrixCell,
+  type EvalMatrixCellRef,
+  type EvalMatrixColumn,
+  type EvalMatrixRow,
+  type EvalMatrixSort,
+} from "@/components/evalcn/eval-matrix";
+
+const rows: readonly EvalMatrixRow[] = [
+  { id: "run-1", label: "Run 1" },
+  { id: "run-2", label: "Run 2" },
+];
+
+const columns: readonly EvalMatrixColumn[] = [
+  {
+    id: "accuracy",
+    label: "Accuracy",
+    direction: "higher-is-better",
+    format: (value) => value.toFixed(2),
+    // A value equal to the threshold meets it.
+    threshold: { value: 0.8, label: "Below target" },
+  },
+  {
+    id: "latency",
+    label: "Latency",
+    direction: "lower-is-better",
+    format: (value) => \`\${value} ms\`,
+  },
+];
+
+// A missing result is null, never 0. A pair you leave out reads the same way.
+const cells: readonly EvalMatrixCell[] = [
+  { rowId: "run-1", columnId: "accuracy", value: 0.91 },
+  { rowId: "run-1", columnId: "latency", value: null },
+  { rowId: "run-2", columnId: "accuracy", value: 0.74 },
+  { rowId: "run-2", columnId: "latency", value: 480 },
+];
+
+export function RunResults() {
+  const [sort, setSort] = useState<EvalMatrixSort | null>(null);
+  const [selected, setSelected] = useState<EvalMatrixCellRef | null>(null);
+
+  return (
+    <EvalMatrix
+      label="Run results"
+      rows={rows}
+      columns={columns}
+      cells={cells}
+      sort={sort}
+      onSortChange={setSort}
+      selectedCell={selected}
+      onCellSelect={(rowId, columnId) => setSelected({ rowId, columnId })}
+    />
+  );
+}
+`;
+
+const evalMatrixTypes = `type MetricDirection = "higher-is-better" | "lower-is-better";
+
+interface EvalMatrixRow {
+  id: string; // stable, unique, non-empty
+  label: string;
+  description?: string;
+}
+
+interface EvalMatrixColumn {
+  id: string; // stable, unique, non-empty
+  label: string;
+  direction: MetricDirection;
+  format: (value: number) => string;
+  threshold?: { value: number; label: string };
+}
+
+// A missing value is null, never 0.
+interface EvalMatrixCell {
+  rowId: string;
+  columnId: string;
+  value: number | null;
+}
+
+interface EvalMatrixSort {
+  columnId: string;
+  order: "ascending" | "descending";
+}
+
+interface EvalMatrixCellRef {
+  rowId: string;
+  columnId: string;
+}
+
+// Returned, as a readonly array, by validateEvalMatrix({ rows, columns, cells, sort }).
+type EvalMatrixConfigError =
+  | { type: "invalid-row-id"; index: number }
+  | { type: "duplicate-row-id"; rowId: string }
+  | { type: "invalid-column-id"; index: number }
+  | { type: "duplicate-column-id"; columnId: string }
+  | { type: "unknown-row"; rowId: string; columnId: string }
+  | { type: "unknown-column"; rowId: string; columnId: string }
+  | { type: "duplicate-cell"; rowId: string; columnId: string }
+  | { type: "non-finite-value"; rowId: string; columnId: string }
+  | { type: "invalid-threshold"; columnId: string }
+  | { type: "unknown-sort-column"; columnId: string };`;
+
+const modelLeaderboardUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  ModelLeaderboard,
+  type LeaderboardEntry,
+  type LeaderboardMetric,
+  type LeaderboardSort,
+} from "@/components/evalcn/model-leaderboard";
+
+const metrics: readonly LeaderboardMetric[] = [
+  {
+    id: "win-rate",
+    label: "Win rate",
+    direction: "higher-is-better",
+    format: (value) => \`\${value.toFixed(1)}%\`,
+  },
+  {
+    id: "latency",
+    label: "Latency",
+    direction: "lower-is-better",
+    format: (value) => \`\${value} ms\`,
+  },
+];
+
+// Ranks, values and intervals are yours. Competition ranking: 1, 2, 2, 4.
+// A missing value, interval or sample count is null, never 0.
+const entries: readonly LeaderboardEntry[] = [
+  {
+    id: "model-a",
+    label: "Model A",
+    rank: 1,
+    sampleCount: 500,
+    previousRank: 2,
+    metrics: {
+      "win-rate": { value: 78.4, interval: { lower: 75.1, upper: 81.7 } },
+      latency: { value: 640, interval: null },
+    },
+  },
+  {
+    id: "model-b",
+    label: "Model B",
+    rank: 2,
+    sampleCount: 480,
+    previousRank: 1,
+    metrics: {
+      "win-rate": { value: 71.2, interval: { lower: 67.0, upper: 75.4 } },
+    },
+  },
+  {
+    id: "model-c",
+    label: "Model C",
+    rank: 2,
+    sampleCount: null,
+    metrics: {
+      "win-rate": { value: 71.0, interval: null },
+      latency: { value: null, interval: null },
+    },
+  },
+];
+
+export function Standings() {
+  const [sort, setSort] = useState<LeaderboardSort | null>(null);
+
+  return (
+    <ModelLeaderboard
+      label="Standings"
+      entries={entries}
+      metrics={metrics}
+      plotMetricId="win-rate"
+      sort={sort}
+      onSortChange={setSort}
+    />
+  );
+}
+`;
+
+const modelLeaderboardTypes = `type MetricDirection = "higher-is-better" | "lower-is-better";
+
+interface LeaderboardMetric {
+  id: string; // stable, unique, non-empty
+  label: string;
+  direction: MetricDirection;
+  format: (value: number) => string;
+}
+
+interface LeaderboardInterval {
+  lower: number;
+  upper: number;
+}
+
+// A missing value or interval is null, never 0.
+interface LeaderboardMetricValue {
+  value: number | null;
+  interval: LeaderboardInterval | null; // needs a value
+}
+
+interface LeaderboardEntry {
+  id: string; // stable, unique, non-empty
+  label: string;
+  rank: number; // yours, competition ranking: 1, 2, 2, 4
+  sampleCount: number | null; // a whole number of 0 or more
+  metrics: Readonly<Record<string, LeaderboardMetricValue | undefined>>;
+  previousRank?: number | null; // null: new. Left out: not known.
+}
+
+interface LeaderboardSort {
+  metricId: string;
+  order: "ascending" | "descending";
+}
+
+// Returned, as a readonly array, by validateLeaderboard({ entries, metrics, plotMetricId, sort }).
+type LeaderboardConfigError =
+  | { type: "invalid-entry-id"; index: number }
+  | { type: "duplicate-entry-id"; entryId: string }
+  | { type: "invalid-metric-id"; index: number }
+  | { type: "duplicate-metric-id"; metricId: string }
+  | { type: "invalid-rank"; entryId: string; expected: readonly number[] }
+  | { type: "invalid-previous-rank"; entryId: string }
+  | { type: "invalid-sample-count"; entryId: string }
+  | { type: "unknown-metric"; entryId: string; metricId: string }
+  | { type: "non-finite-value"; entryId: string; metricId: string }
+  | { type: "invalid-interval"; entryId: string; metricId: string }
+  | { type: "interval-without-value"; entryId: string; metricId: string }
+  | { type: "unknown-plot-metric"; metricId: string }
+  | { type: "unknown-sort-metric"; metricId: string };`;
+
+const spanAnnotatorUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  SpanAnnotator,
+  type SpanAnnotatorValue,
+  type SpanSource,
+  type SpanTag,
+} from "@/components/evalcn/span-annotator";
+
+const tags: readonly SpanTag[] = [
+  { id: "unsupported", label: "Unsupported claim", code: "UNS", marker: "solid" },
+  { id: "error", label: "Factual error", code: "ERR", marker: "dashed" },
+];
+
+export function ReviewResponse({
+  response,
+}: {
+  response: { id: string; revision: string; text: string };
+}) {
+  // Key this by response.id and revision, so the spans start over with the text.
+  const [spans, setSpans] = useState<SpanAnnotatorValue>([]);
+
+  const source: SpanSource = {
+    id: response.id,
+    revision: response.revision,
+    text: response.text,
+    label: "Response",
+  };
+
+  return (
+    <SpanAnnotator
+      source={source}
+      tags={tags}
+      value={spans}
+      onValueChange={setSpans}
+      onSubmit={async (decision) => {
+        // { sourceId, revision, spans }, with the spans in text order.
+        const res = await fetch("/api/annotations", {
+          method: "POST",
+          body: JSON.stringify(decision),
+        });
+        // fetch only rejects when the network fails. Throw on an error status
+        // too, so the annotator keeps the spans and offers another try.
+        if (!res.ok) throw new Error("The annotations weren't saved.");
+      }}
+    />
+  );
+}`;
+
+const spanAnnotatorTypes = `type SpanMarker = "solid" | "double" | "dotted" | "dashed" | "wavy";
+
+interface SpanTag {
+  id: string;
+  label: string;
+  code: string; // Short, unique, shown on the highlight and the tag button.
+  marker: SpanMarker; // The underline style, so a tag never relies on color.
+  description?: string; // Kept with the tag. Not displayed in this release.
+}
+
+interface SpanSource {
+  id: string;
+  text: string; // Plain text, kept exactly as stored.
+  revision: string; // Changes whenever text changes.
+  label?: string; // The heading. Defaults to "Response".
+}
+
+interface Span {
+  id: string;
+  sourceId: string; // The id of the source the span was made on.
+  start: number; // UTF-16 code unit offset, zero-based, inclusive.
+  end: number; // UTF-16 code unit offset, exclusive.
+  quote: string; // Always text.slice(start, end).
+  revision: string; // The revision the offsets were made against.
+  tagId: string;
+}
+
+type SpanAnnotatorValue = readonly Span[];
+
+interface SpanAnnotatorDecision {
+  sourceId: string;
+  revision: string;
+  spans: readonly Span[]; // Sorted by start, then end, then id.
+}
+
+type SpanAnnotatorCompletion =
+  | { status: "complete" }
+  | { status: "incomplete" } // Only when required is true and no span is tagged.
+  | { status: "invalid-config"; issues: readonly SpanConfigIssue[] }
+  | { status: "invalid-spans"; issues: readonly SpanIssue[] };
+
+// Returned, as a readonly array, by validateSpanConfig(source, tags).
+type SpanConfigIssue =
+  | { code: "empty-source-id" }
+  | { code: "empty-revision" }
+  | { code: "no-tags" }
+  | { code: "empty-tag-id"; index: number }
+  | { code: "duplicate-tag-id"; tagId: string }
+  | { code: "empty-tag-label"; tagId: string }
+  | { code: "empty-tag-code"; tagId: string }
+  | { code: "duplicate-tag-code"; tagCode: string }
+  | { code: "unknown-marker"; tagId: string };
+
+// Returned, as a readonly array, by validateSpans(source, tags, spans).
+type SpanIssue =
+  | { code: "empty-span-id"; index: number }
+  | { code: "duplicate-span-id"; spanId: string }
+  | { code: "wrong-source"; spanId: string; spanSourceId: string; sourceId: string }
+  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
+  | { code: "non-integer-offset"; spanId: string }
+  | { code: "out-of-range"; spanId: string }
+  | { code: "empty-span"; spanId: string }
+  | { code: "quote-mismatch"; spanId: string }
+  | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
+  | { code: "unknown-tag"; spanId: string; tagId: string }
+  | { code: "overlap"; spanId: string; otherSpanId: string };`;
+
 export const componentDocs = {
   "pairwise-compare": {
     title: "Pairwise Compare",
@@ -850,6 +1258,43 @@ export const componentDocs = {
       ],
       note: "Input method (IME) composition is never intercepted: while a composition is in progress, every key goes to the input method.",
     },
+    states: [
+      {
+        id: "empty-response",
+        title: "Empty response",
+        description:
+          "One response is an empty string. It reads \"Empty response\" in words, and the pair can still be compared.",
+        example: <PairwiseEmptyResponseState />,
+      },
+      {
+        id: "invalid-criteria",
+        title: "Invalid criteria",
+        description:
+          "Two questions share one id. The component shows an alert that says why and doesn't show the questions, so it never reads as a valid form.",
+        example: <PairwiseInvalidCriteriaState />,
+      },
+      {
+        id: "rejected-submit",
+        title: "Rejected submit",
+        description:
+          "Your onSubmit rejects. The component shows an alert, keeps the choice and lets the reviewer try again.",
+        example: <PairwiseRejectedSubmitState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <PairwiseNarrowState />,
+      },
+      {
+        id: "blind",
+        title: "Blind comparison",
+        description:
+          "With blind set, the panels read Response A and Response B and no model labels show. This hides the labels on screen only; it isn't a security boundary.",
+        example: <PairwiseBlindState />,
+      },
+    ],
     accessibility: [
       <>
         The overall preference and each criterion are native radio groups,
@@ -889,6 +1334,17 @@ export const componentDocs = {
       </>,
       "The layout follows the width of the component's container, not the viewport, so it adapts inside sidebars and split panes.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Keep model identities out of the browser when a review has to be truly blind. Hiding a label only hides it on screen; the name is still in the page data, so send the reviewer neutral ids and keep the mapping on your server.",
+      "Choose the order the two responses appear in, and record it. The component never shuffles them.",
+      "Give each comparison its own title when several share a page, so the response panels get distinct names.",
+      "Save the decision, and decide what a failed save means for the reviewer. The component keeps the answers and shows an error; retries and drafts are up to you.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the responses correctly.
+      </>,
     ],
     limitations: [
       <>
@@ -1085,6 +1541,43 @@ export const componentDocs = {
       ],
       note: "Input method (IME) composition is never intercepted.",
     },
+    states: [
+      {
+        id: "invalid-rubric",
+        title: "Invalid rubric",
+        description:
+          "This rubric has a max below its min and a repeated id. The component lists every reason and shows no inputs. It never repairs the rubric.",
+        example: <RubricInvalidRubricState />,
+      },
+      {
+        id: "rejected-submit",
+        title: "Rejected submit",
+        description:
+          "Your onSubmit rejects. The component shows an alert, keeps every answer and lets the reviewer try again.",
+        example: <RubricRejectedSubmitState />,
+      },
+      {
+        id: "provisional-result",
+        title: "Provisional result",
+        description:
+          "A required criterion is still unscored, so the aggregate says it is provisional, in words.",
+        example: <RubricProvisionalResultState />,
+      },
+      {
+        id: "read-only-result",
+        title: "Read-only result",
+        description:
+          "Every required criterion is answered. RubricScorerResult shows the answers and the aggregate, with nothing to edit.",
+        example: <RubricReadOnlyResultState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <RubricNarrowState />,
+      },
+    ],
     accessibility: [
       <>
         Each criterion is a <code>&lt;fieldset&gt;</code> with a legend that
@@ -1095,6 +1588,16 @@ export const componentDocs = {
       "Submission errors and rubric problems appear in an alert.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Validate the rubric before it reaches a reviewer. The component refuses an invalid rubric and says why, but it can't fix your data.",
+      "Give each rubric its own title when you show more than one scorer on a page. Each scorer is a labelled region named after its rubric, and two regions with the same name are hard to tell apart with a screen reader.",
+      "Save the decision, and decide what a failed save means for the reviewer. The component keeps the answers and shows an error; retries and drafts are up to you.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
     ],
     limitations: [
       <>
@@ -1180,7 +1683,7 @@ export const componentDocs = {
         </>,
         <>
           <code>onComplete</code> receives the item it was started for. A save
-          that resolves after the reviewer has moved elsewhere, or asked to,
+          that resolves after the active item changed, even if it changed back,
           never moves the queue, and the queue advances only from the saved
           item to the one after it. Set the item&apos;s status to <code>completed</code> in
           your own state when the save resolves.
@@ -1397,6 +1900,43 @@ export const componentDocs = {
       ],
       note: "Shortcuts are off by default and can be remapped or switched off per action. Input method (IME) composition and browser shortcuts are never intercepted.",
     },
+    states: [
+      {
+        id: "empty",
+        title: "Empty queue",
+        description:
+          "There are no items. The queue says so in words and has nothing to save.",
+        example: <ReviewQueueEmptyState />,
+      },
+      {
+        id: "invalid-configuration",
+        title: "Invalid configuration",
+        description:
+          "Two items share one id. The queue shows an alert that says why and doesn't show the item, so it never reads as a working queue.",
+        example: <ReviewQueueInvalidState />,
+      },
+      {
+        id: "rejected-save",
+        title: "Rejected save",
+        description:
+          "Your onComplete rejects. The queue shows an alert, keeps the answers and stays on the same item, so the reviewer can try again.",
+        example: <ReviewQueueRejectedSaveState />,
+      },
+      {
+        id: "finished",
+        title: "Finished queue",
+        description:
+          "Every item is completed. The queue says \"All items reviewed.\" in words.",
+        example: <ReviewQueueFinishedState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <ReviewQueueNarrowState />,
+      },
+    ],
     accessibility: [
       <>
         The queue is one native <code>&lt;form&gt;</code> with a label. Position,
@@ -1404,11 +1944,21 @@ export const componentDocs = {
       </>,
       "The item list is a disclosure with native buttons, and each item reads its status, its flag and a failed save in words.",
       "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item, an incomplete item and a configuration error appear in an alert. A save that fails after the reviewer has moved to another item is announced in the live region instead (\"Item 2 was not saved.\"), and that item reads \"not saved\" in the item list until a save for it succeeds.",
-      "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from.",
+      "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from. If the move can no longer happen when the reviewer chooses Discard changes, for example because its target left the list, the draft is kept and the live region says \"That move is no longer available, so your draft was kept.\"",
       "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page.",
-      "Motion: the queue doesn't animate, so there is nothing for a reduced-motion preference to switch off.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Save each item's status and judgment yourself. The queue only reports what happened through its callbacks, and it keeps no record of its own.",
+      "Decide what undoing a saved judgment means. The queue tells you with onUndo and never assumes your backend reverted anything.",
+      "Keep model identities out of the browser when a review has to be truly blind. Hiding a label doesn't hide it from the page data.",
+      "Keep drafts if you want them kept. The queue warns before a reviewer leaves one, but it never stores or restores it.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
     ],
     limitations: [
       "No virtualization. A list of a few thousand items renders in full, so page or window very large batches yourself.",
@@ -1432,6 +1982,959 @@ export const componentDocs = {
       </>,
       "Invalid configuration is rejected, not repaired: duplicate or empty item ids, an active id that is not an item, and conflicting shortcut keys each show an alert that says why.",
       "Items render as whatever your renderItem returns. Treat model-generated text as untrusted and render it as plain text.",
+    ],
+  },
+  "eval-matrix": {
+    title: "Eval Matrix",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Scores for every model and test case in one native table. Missing results read \"No result\", thresholds are written out, columns can be sorted and cells can be selected from the keyboard. It shows the numbers you give it and computes nothing.",
+    example: <EvalMatrixDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/eval-matrix.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/eval-matrix.tsx</code> and{" "}
+          <code>components/evalcn/eval-matrix-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: evalMatrixUsage,
+      notes: [
+        <>
+          Your application owns the rows, the columns, the cells, the sort and
+          the selected cell. The matrix never stores them; it reports a sort
+          through <code>onSortChange</code> and a chosen cell through{" "}
+          <code>onCellSelect</code>, and you update your state.
+        </>,
+        <>
+          Rows and columns carry stable ids, and a cell points at one of each
+          by id. A value is a number or <code>null</code>. A pair you leave out
+          counts as <code>null</code> too, and both read &quot;No
+          result&quot;. Zero is a real score and is never used for a missing
+          one.
+        </>,
+        <>
+          Each column declares its <code>direction</code> and its{" "}
+          <code>format</code>. A column can add a <code>threshold</code> with a
+          value and a label. A cell that misses it shows the label as text
+          next to a tinted background, and a value equal to the threshold
+          meets it. The direction decides what &quot;miss&quot; means: below
+          the value when higher is better, above it when lower is better.
+        </>,
+        <>
+          A documented deviation from the shared API conventions: there is no{" "}
+          <code>mode</code>, <code>value</code> or <code>onSubmit</code>, and
+          no <code>getEvalMatrixCompletion</code> or{" "}
+          <code>getEvalMatrixDecision</code>. The matrix shows results and
+          collects no judgment, so there is no form, no embedded mode and no
+          payload.
+        </>,
+        <>
+          <code>sort</code> and <code>onSortChange</code> come as a pair, and
+          so do the selection props. Passing one without the other fails to
+          compile. Without <code>onSortChange</code> the headers are plain
+          text; without <code>onCellSelect</code> the cells are too. Empty
+          cells can be selected only if you set <code>selectEmpty</code>.
+        </>,
+        <>
+          Sorting reorders the rows for viewing and nothing else. Your data
+          stays as you passed it. A first click sorts best first, a second
+          reverses it and a third clears the sort. Rows with no result in the
+          sorted column go last in both orders.
+        </>,
+        <>
+          <code>validateEvalMatrix({"{"} rows, columns, cells, sort {"}"})</code>{" "}
+          returns the configuration errors the matrix would show in its alert,
+          as typed objects, and an empty array when the configuration is
+          valid. <code>describeEvalMatrixError</code> turns one into a
+          sentence. Both live in <code>eval-matrix-state.ts</code>, which has
+          no React and no <code>&quot;use client&quot;</code>. In a Server
+          Component, import them from <code>eval-matrix-state</code>, not from{" "}
+          <code>eval-matrix</code>.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: true,
+        description:
+          "The table's caption. It also names the scrolling region when the cells are not selectable.",
+      },
+      {
+        name: "rows",
+        type: "readonly EvalMatrixRow[]",
+        required: true,
+        description: (
+          <>
+            The rows, each with a stable, unique, non-empty <code>id</code>, a{" "}
+            <code>label</code> and an optional <code>description</code>.
+            Duplicate or empty ids are rejected with an alert that says why.
+          </>
+        ),
+      },
+      {
+        name: "columns",
+        type: "readonly EvalMatrixColumn[]",
+        required: true,
+        description: (
+          <>
+            The columns, each with a stable, unique, non-empty{" "}
+            <code>id</code>, a <code>label</code>, a <code>direction</code>, a{" "}
+            <code>format</code> function and an optional{" "}
+            <code>threshold</code>.
+          </>
+        ),
+      },
+      {
+        name: "cells",
+        type: "readonly EvalMatrixCell[]",
+        required: true,
+        description:
+          "One entry per row and column pair, with a finite number or null. A pair left out reads No result. A cell that points at an unknown row or column, a second cell for the same pair or a value that isn't finite is rejected.",
+      },
+      {
+        name: "rowHeader",
+        type: "string",
+        required: false,
+        defaultValue: '"Model"',
+        description: "The header of the first column, which holds the row labels.",
+      },
+      {
+        name: "sort",
+        type: "EvalMatrixSort | null",
+        required: false,
+        description: (
+          <>
+            The current sort, or <code>null</code> for the order you passed.
+            Requires <code>onSortChange</code>.
+          </>
+        ),
+      },
+      {
+        name: "onSortChange",
+        type: "(sort: EvalMatrixSort | null) => void",
+        required: false,
+        description:
+          "Called when a column header is pressed. Turns the headers into buttons. Requires sort.",
+      },
+      {
+        name: "onCellSelect",
+        type: "(rowId: string, columnId: string) => void",
+        required: false,
+        description:
+          "Called when a cell is chosen, by click, Enter or Space. Turns the cells into buttons.",
+      },
+      {
+        name: "selectedCell",
+        type: "EvalMatrixCellRef | null",
+        required: false,
+        description: (
+          <>
+            The chosen cell. It is marked with <code>aria-current</code> and a
+            heavier border. Requires <code>onCellSelect</code>.
+          </>
+        ),
+      },
+      {
+        name: "selectEmpty",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Let cells with no result be selected too. Requires onCellSelect.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: evalMatrixTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves between the sort buttons in the headers and the table. The cells are one tab stop: the last cell you were on, or else the selected cell, or else the first selectable one.",
+        },
+        {
+          keys: [["ArrowRight"], ["ArrowLeft"], ["ArrowDown"], ["ArrowUp"]],
+          action:
+            "Moves to the next selectable cell in that direction. Cells that can't be selected, such as ones with no result, are skipped.",
+        },
+        {
+          keys: [["Home"], ["End"]],
+          action: "Moves to the first or last selectable cell in the row.",
+        },
+        {
+          keys: [
+            ["Ctrl", "Home"],
+            ["Ctrl", "End"],
+          ],
+          action: "Moves to the first or last selectable cell in the table.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action: "Chooses the focused cell and calls onCellSelect.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On a column header button, sorts by that column: best first, then the other way, then none.",
+        },
+      ],
+      note: "Only cells you can select take part in arrow navigation. The sort buttons are ordinary buttons and follow the Tab order.",
+    },
+    states: [
+      {
+        id: "empty",
+        title: "Empty matrix",
+        description:
+          "There are no rows. The matrix says \"No results to show yet.\" in words and draws no table.",
+        example: <EvalMatrixEmptyState />,
+      },
+      {
+        id: "invalid-configuration",
+        title: "Invalid configuration",
+        description:
+          "Two rows share one id. The matrix shows an alert that says why and draws no table, so it never reads as a valid result.",
+        example: <EvalMatrixInvalidState />,
+      },
+      {
+        id: "missing-values",
+        title: "Missing values",
+        description:
+          "Model D has a null latency, and Model C has no refusal rate at all. Both read \"No result\", and the summary under the table counts them instead of treating them as zero.",
+        example: <EvalMatrixMissingValuesState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box, and the table scrolls sideways inside it with the model names pinned on the left.",
+        example: <EvalMatrixNarrowState />,
+      },
+    ],
+    accessibility: [
+      <>
+        The matrix is a native <code>&lt;table&gt;</code> with a caption, column
+        headers and row headers. Screen readers announce the row and column
+        for every cell.
+      </>,
+      "A missing result is the words \"No result\". A missed threshold is its label, such as \"Below target\", written in the cell as well as tinted. Neither depends on color.",
+      "A selectable cell is a button whose name reads the row, the column and the value, with the threshold label when it was missed. The chosen cell is marked with aria-current and a heavier border.",
+      "Sorted headers set aria-sort, and the arrow beside the label is decoration. The sort buttons and the cells have visible focus rings and at least 44px of height.",
+      "A summary under the table gives each column's lowest and highest value and how many rows have no result.",
+      "If the cell you were on becomes unselectable, such as when its value turns null, focus moves to the selected cell, or to the first selectable cell if none is selected, instead of falling back to the page.",
+      "The layout follows the width of the component's container, not the viewport. A wide table scrolls inside its own region, and the row labels stay in view.",
+      "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Say where the scores come from and what they mean. The matrix shows numbers and knows nothing about the runs behind them.",
+      "Don't present synthetic or partial runs as benchmark results. Label the source on the page, and say when a run did not finish.",
+      "Give each matrix its own label when several share a page, so each caption and region has a distinct name.",
+      "Compute the scores, the aggregates and any significance claim yourself. The matrix only formats and shows what you pass.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "No virtualization. Every cell renders, so a very large matrix is slow. Page or window it yourself.",
+      "It doesn't compute scores, aggregate runs or test for significance. The numbers are yours, and so is what they mean.",
+      "Sorting reorders the rows for viewing only. Your rows and cells are not changed.",
+      "Cells hold plain text from your format function. Treat model-generated text as untrusted, and don't build markup from it.",
+      "One sort column at a time, and rows can't be filtered, grouped or resized.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty ids, a cell that points nowhere, a repeated cell, a value that isn't a finite number, a bad threshold and an unknown sort column each show an alert that says why.",
+    ],
+  },
+  "model-leaderboard": {
+    title: "Model Leaderboard",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Models listed by the ranks you give them, with each metric, its confidence interval and the number of samples behind it. Ties, rank changes and missing values are written out. It shows your numbers and never ranks anything itself.",
+    example: <ModelLeaderboardDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/model-leaderboard.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/model-leaderboard.tsx</code> and{" "}
+          <code>components/evalcn/model-leaderboard-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: modelLeaderboardUsage,
+      notes: [
+        <>
+          Your application owns the entries, the metrics and the sort. The
+          leaderboard never stores them; it reports a sort through{" "}
+          <code>onSortChange</code> and you update your state.
+        </>,
+        <>
+          The component never computes a rank, never picks a ranking method
+          and never makes a significance claim. Every rank, value, interval
+          and sample count comes from you, and what the intervals mean is
+          yours to say. It does check that the ranks are in competition
+          order (1, 2, 2, 4), and shows an alert if they are not. It can&apos;t
+          check that they match your scores.
+        </>,
+        <>
+          A missing value is <code>null</code>, never zero. A metric you leave
+          out of an entry reads the same way. Missing things are written as
+          text: &quot;No result&quot; for a value, &quot;No interval&quot; for
+          an interval and &quot;No count&quot; for a sample count. An absent
+          interval is never drawn as a zero-width one.
+        </>,
+        <>
+          Tied entries share a rank, and the row says &quot;tied&quot; in
+          words. A &quot;Change&quot; column appears when any entry has a{" "}
+          <code>previousRank</code>, and reads &quot;Up 1&quot;, &quot;Down
+          1&quot;, &quot;No change&quot;, &quot;New&quot; (previous rank{" "}
+          <code>null</code>) or &quot;Not known&quot; (left out).
+        </>,
+        <>
+          Sample counts show on every row. When they differ, or some are
+          missing, a note above the table says so.
+        </>,
+        <>
+          Each metric declares its <code>direction</code> and its{" "}
+          <code>format</code>. Sorting reorders the rows for viewing and
+          nothing else: the rank numbers do not change. A first press on a
+          metric header sorts best first, a second reverses it and a third
+          clears it. Entries with no value for that metric go last in both
+          orders. The Rank header button puts the rows back in the order you
+          passed.
+        </>,
+        <>
+          Set <code>plotMetricId</code> to add a column that draws one
+          metric&apos;s value and interval on an axis shared by every row. It
+          is decoration for sighted readers; the numbers are in the table.
+        </>,
+        <>
+          A documented deviation from the shared API conventions: there is no{" "}
+          <code>mode</code>, <code>value</code> or <code>onSubmit</code>, and
+          no <code>getModelLeaderboardCompletion</code> or{" "}
+          <code>getModelLeaderboardDecision</code>. The leaderboard shows
+          standings and collects no judgment, so there is no form, no embedded
+          mode and no payload.
+        </>,
+        <>
+          <code>sort</code> and <code>onSortChange</code> come as a pair.
+          Passing one without the other fails to compile. Without them the
+          headers are plain text.
+        </>,
+        <>
+          <code>validateLeaderboard({"{"} entries, metrics, plotMetricId, sort {"}"})</code>{" "}
+          returns the configuration errors the leaderboard would show in its
+          alert, as typed objects, and an empty array when the configuration
+          is valid. <code>describeLeaderboardError</code> turns one into a
+          sentence. Both live in <code>model-leaderboard-state.ts</code>, which
+          has no React and no <code>&quot;use client&quot;</code>. In a Server
+          Component, import them from <code>model-leaderboard-state</code>,
+          not from <code>model-leaderboard</code>.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: true,
+        description:
+          "The table's caption. It also names the scrolling region.",
+      },
+      {
+        name: "entries",
+        type: "readonly LeaderboardEntry[]",
+        required: true,
+        description: (
+          <>
+            The models, in rank order. To view them in another order, use{" "}
+            <code>sort</code> and <code>onSortChange</code>. Each has a stable,
+            unique, non-empty <code>id</code>, a <code>label</code>, a{" "}
+            <code>rank</code>, a <code>sampleCount</code>, its{" "}
+            <code>metrics</code> and an optional <code>previousRank</code>.
+            Duplicate or empty ids, ranks out of competition order, a metric
+            that isn&apos;t listed, a value that isn&apos;t finite and an
+            interval that is reversed or has no value are rejected with an
+            alert that says why.
+          </>
+        ),
+      },
+      {
+        name: "metrics",
+        type: "readonly LeaderboardMetric[]",
+        required: true,
+        description: (
+          <>
+            The metrics, each with a stable, unique, non-empty{" "}
+            <code>id</code>, a <code>label</code>, a <code>direction</code> and
+            a <code>format</code> function. They become the columns.
+          </>
+        ),
+      },
+      {
+        name: "plotMetricId",
+        type: "string",
+        required: false,
+        description:
+          "The id of the metric to draw as an interval plot. Without it there is no plot column. An id that isn't in metrics is rejected.",
+      },
+      {
+        name: "sort",
+        type: "LeaderboardSort | null",
+        required: false,
+        description: (
+          <>
+            The current sort, or <code>null</code> for the order you passed.
+            Requires <code>onSortChange</code>.
+          </>
+        ),
+      },
+      {
+        name: "onSortChange",
+        type: "(sort: LeaderboardSort | null) => void",
+        required: false,
+        description:
+          "Called when a header button is pressed. Turns the headers into buttons. Requires sort.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: modelLeaderboardTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves to the scrolling table region, then to each header button when sorting is wired: Rank first, then one for each metric.",
+        },
+        {
+          keys: [
+            ["ArrowLeft"],
+            ["ArrowRight"],
+            ["ArrowUp"],
+            ["ArrowDown"],
+          ],
+          action:
+            "With the table region focused, scrolls it. The browser does this, not the component.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On a metric header button, sorts by that metric: best first, then the other way, then none.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On the Rank header button, clears the sort and puts the rows back in rank order.",
+        },
+      ],
+      note: "The rows are not selectable, so there is no arrow-key navigation between cells. The header buttons are ordinary buttons and follow the Tab order.",
+    },
+    states: [
+      {
+        id: "empty",
+        title: "Empty leaderboard",
+        description:
+          "There are no entries. The leaderboard says \"No models to show yet.\" in words and draws no table.",
+        example: <LeaderboardEmptyState />,
+      },
+      {
+        id: "invalid-ranks",
+        title: "Invalid ranks",
+        description:
+          "Model B has rank 3 straight after a 1. Competition ranking allows 1 or 2 there, so the leaderboard shows an alert that says so and draws no table. It does not fix the rank for you.",
+        example: <LeaderboardInvalidRanksState />,
+      },
+      {
+        id: "missing-data",
+        title: "Missing data",
+        description:
+          "Model E has no latency and no sample count, and three values have no interval. Each gap is written as text (\"No result\", \"No interval\", \"No count\"), and a note above the table says the sample counts differ and one is unknown.",
+        example: <LeaderboardMissingDataState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box, and the table scrolls sideways inside its own region.",
+        example: <LeaderboardNarrowState />,
+      },
+    ],
+    accessibility: [
+      <>
+        The leaderboard is a native <code>&lt;table&gt;</code> with a caption,
+        column headers and a row header for each model. The scrolling region
+        is named by the caption and can be reached with Tab, so keyboard users
+        can scroll a wide table.
+      </>,
+      "A tie is the word \"tied\" next to the rank. A rank change is written, such as \"Up 1\" or \"New\", and its arrow is decoration. A missing value, interval or sample count is text. None of it depends on color.",
+      "When sorting is wired, each header is a button and the header sets aria-sort. The arrow beside a sorted label is decoration. The buttons have visible focus rings and at least 44px of height.",
+      "The interval plot is hidden from assistive technology. The value and the interval are already in the table as text, so nothing is lost.",
+      "A note above the table says when sample counts differ or are unknown, and each row shows its own count.",
+      "The layout follows the width of the component's container, not the viewport. A wide table scrolls inside its own region.",
+      "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes, used with the keyboard alone and tried in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Compute the ranks, the intervals and any significance testing yourself, and say how you did it. The leaderboard shows what you pass and knows nothing about the runs behind it.",
+      "Use competition ranking: tied models share a rank and the next one skips ahead, as in 1, 2, 2, 4.",
+      "Show where the numbers came from and when. Put the source and the date on the page.",
+      "Don't present synthetic data as benchmark results. Label it, as the demo above does.",
+      "Give each leaderboard its own label when several share a page, so each caption and region has a distinct name.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "It doesn't compute ranks, intervals or significance. The numbers are yours, and so is what they mean. It checks that the ranks are in competition order, not that they match your scores.",
+      "Sorting by a metric reorders the rows for viewing only. The rank numbers don't change, and your entries are not touched.",
+      "The plot shows one metric at a time.",
+      "No virtualization. Every row renders, so a very long list is slow. Page or window it yourself.",
+      "Labels and formatted values are plain text. Treat model-generated text as untrusted, and don't build markup from it.",
+      "One sort at a time, and rows can't be filtered, grouped or selected.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty ids, ranks out of order, a value that isn't a finite number, a reversed interval and an unknown metric each show an alert that says why.",
+    ],
+  },
+  "span-annotator": {
+    title: "Span Annotator",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Tag ranges of text inside a plain-text response. Select with the mouse or the keyboard, choose a tag from your own list, and get back spans stored as UTF-16 offsets, each with the exact quote and the revision of the text it was made on.",
+    example: <SpanAnnotatorDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/span-annotator.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/span-annotator.tsx</code> and{" "}
+          <code>components/evalcn/span-annotator-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: spanAnnotatorUsage,
+      notes: [
+        <>
+          Your application owns the text, the tags and the spans. The
+          annotator keeps none of them: it calls <code>onValueChange</code>{" "}
+          with the new list and you store it. In form mode it also owns the
+          submit button and calls <code>onSubmit</code> with a decision. Set{" "}
+          <code>mode=&quot;embedded&quot;</code> to drop the form and the
+          button when a larger form owns the submit.
+        </>,
+        <>
+          Offsets are UTF-16 code units, the same ones{" "}
+          <code>String.prototype.slice</code> uses. <code>start</code> is
+          zero-based and included, and <code>end</code> is excluded, so{" "}
+          <code>text.slice(start, end)</code> is always the span&apos;s{" "}
+          <code>quote</code>. Where the browser has{" "}
+          <code>Intl.Segmenter</code>, a selection snaps outward to whole
+          characters as people see them, so an emoji, a flag or a letter with
+          a combining accent is never cut in half, and a span you pass in that
+          starts or ends inside one is rejected. Without{" "}
+          <code>Intl.Segmenter</code>, only surrogate pairs are kept together:
+          combining marks, ZWJ sequences such as a family emoji, flags and{" "}
+          <code>\r\n</code> can be split by a selection, and spans that split
+          them are accepted. <code>getGraphemeSegmentation()</code> returns{" "}
+          <code>&quot;code-point&quot;</code> in that case and{" "}
+          <code>&quot;grapheme&quot;</code> otherwise, so you can detect it.
+        </>,
+        <>
+          Each span carries the <code>id</code> and the revision of the source
+          it was made on, as <code>sourceId</code> and <code>revision</code>.
+          When the text changes, change <code>revision</code> too. A span
+          made on another source or another revision is reported in an alert
+          and is never moved to the new text.
+        </>,
+        <>
+          Overlapping spans are rejected in this release. Spans that only
+          touch, where one ends at the offset where the next begins, are fine.
+          Selecting text that runs into a tagged span leaves the tag buttons
+          off and says why in the status line, so remove that span first.
+        </>,
+        <>
+          Span ids are positional. A new span gets the id{" "}
+          <code>&quot;start-end&quot;</code>, such as{" "}
+          <code>&quot;42-60&quot;</code>. If another span already has that
+          id, the component adds <code>&quot;-2&quot;</code>,{" "}
+          <code>&quot;-3&quot;</code> and so on, such as{" "}
+          <code>&quot;42-60-2&quot;</code>, and uses the first one that&apos;s
+          free. Ids you pass in can be anything, as long as they are unique
+          and not blank (empty or only whitespace). They are never trimmed, so{" "}
+          <code>&quot; a &quot;</code> and <code>&quot;a&quot;</code> are two
+          different ids.
+        </>,
+        <>
+          The text is never trimmed or normalized, so leading spaces, tabs,
+          line breaks and Unicode forms stay as you stored them. Windows line
+          endings (<code>\r\n</code>) count as two code units in the offsets.
+        </>,
+        <>
+          Keyboard selection happens in a read-only textarea that holds a copy
+          of the text. In a textarea, browsers let people move through the
+          text with the arrow keys and extend a selection with Shift, with
+          nothing to turn on. On ordinary page text that only works with caret
+          browsing turned on, or when the page makes the text editable. The
+          textarea is read-only in code, not with the{" "}
+          <code>readonly</code> attribute, because Safari won&apos;t move the
+          caret with the arrow keys in a <code>readonly</code> field. It has{" "}
+          <code>aria-readonly=&quot;true&quot;</code>, asks for no on-screen
+          keyboard, and refuses or undoes every edit.
+          Turning keyboard mode on swaps the highlighted text for the
+          textarea, and the list of tagged spans below stays on the page.
+          After you leave keyboard mode, the selection you made there stays
+          chosen. The status line still shows it and the tag buttons still
+          work, even though the text isn&apos;t highlighted.
+        </>,
+        <>
+          <code>getSpanAnnotatorCompletion</code> and{" "}
+          <code>getSpanAnnotatorDecision</code> use the same checks as the
+          submit button, so a host form can call them without rendering the
+          component. <code>validateSpanConfig</code>,{" "}
+          <code>validateSpans</code>, <code>describeSpanConfigIssue</code> and{" "}
+          <code>describeSpanIssue</code> return and explain the problems as
+          typed objects and sentences. <code>isGraphemeBoundary</code> tells
+          whether an offset falls between two characters, and{" "}
+          <code>getGraphemeSegmentation</code> tells how it decides. They live
+          in{" "}
+          <code>span-annotator-state.ts</code>, which has no React and no{" "}
+          <code>&quot;use client&quot;</code>. In a Server Component, import
+          them from <code>span-annotator-state</code>, not from{" "}
+          <code>span-annotator</code>.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "source",
+        type: "SpanSource",
+        required: true,
+        description: (
+          <>
+            The response to annotate: a stable, non-blank <code>id</code>, the{" "}
+            <code>text</code>, a non-blank <code>revision</code> and an
+            optional <code>label</code> for the heading. An empty{" "}
+            <code>text</code> is allowed and shows &quot;Empty response&quot;.
+            An id or revision that is empty or only whitespace is rejected
+            with an alert that says why. A new <code>id</code> or{" "}
+            <code>revision</code> starts afresh, even when the text is the
+            same: the selection is dropped, keyboard mode ends and the last
+            announcement is cleared. If focus was in the keyboard textarea, it
+            moves to the keyboard toggle.
+          </>
+        ),
+      },
+      {
+        name: "tags",
+        type: "readonly SpanTag[]",
+        required: true,
+        description: (
+          <>
+            The tags a person can choose. Each has a unique, non-blank{" "}
+            <code>id</code>, a <code>label</code>, a unique short{" "}
+            <code>code</code> and a <code>marker</code> (the underline style:{" "}
+            <code>solid</code>, <code>double</code>, <code>dotted</code>,{" "}
+            <code>dashed</code> or <code>wavy</code>). A tag may carry a{" "}
+            <code>description</code>. It is kept with the tag and is not
+            displayed in this release. An empty list, duplicate ids or codes,
+            an empty label and an unknown marker are rejected with an alert
+            that says why.
+          </>
+        ),
+      },
+      {
+        name: "value",
+        type: "readonly Span[]",
+        required: true,
+        description: (
+          <>
+            The tagged spans. Each has an <code>id</code>, a{" "}
+            <code>sourceId</code> (the <code>id</code> of the source it was
+            made on), <code>start</code>, <code>end</code>,{" "}
+            <code>quote</code>, <code>revision</code> and <code>tagId</code>.
+            A span that is invalid for this text is reported and never
+            repaired or skipped: a duplicate id or one that is empty or only
+            whitespace, another source or
+            another revision (checked before the offsets, which only make
+            sense against the text they were made on), offsets that
+            aren&apos;t whole numbers, a range outside the text or with
+            nothing in it, a quote that doesn&apos;t
+            match the text, a start or end in the middle of a character, an
+            unknown tag, or an overlap with another span.
+            While any span is invalid, tagging, removing and submitting are
+            off.
+          </>
+        ),
+      },
+      {
+        name: "onValueChange",
+        type: "(value: SpanAnnotatorValue) => void",
+        required: true,
+        description:
+          "Called with the new list when a span is tagged or removed. A tagged span is placed in text order. The array is new each time; your array is never changed.",
+      },
+      {
+        name: "required",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Ask for at least one span. By default, tagging nothing is a valid answer, because \"no problems found\" is a result too.",
+      },
+      {
+        name: "disabled",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Turns off the keyboard toggle, the tag buttons, Clear selection, each Remove button and submit. Keyboard mode ends, and it doesn't come back on by itself when disabled is set back to false. Selecting text with the mouse still updates the status line, but nothing can be tagged.",
+      },
+      {
+        name: "mode",
+        type: "\"form\" | \"embedded\"",
+        required: false,
+        defaultValue: "\"form\"",
+        description:
+          "Form mode renders a form with a submit button. Embedded mode renders neither, so a host form can own the submit.",
+      },
+      {
+        name: "onSubmit",
+        type: "(decision: SpanAnnotatorDecision) => void | Promise<void>",
+        required: false,
+        description: (
+          <>
+            Form mode only; required there, and not allowed in embedded mode.
+            Called with <code>{"{ sourceId, revision, spans }"}</code>, with the
+            spans in text order. A second submit is ignored while the first is
+            running. If it throws or rejects, the tagged spans stay and an
+            alert offers another try.
+          </>
+        ),
+      },
+      {
+        name: "onError",
+        type: "(error: unknown) => void",
+        required: false,
+        description:
+          "Form mode only. Called with the rejection from onSubmit, after the form is ready to submit again. If onError throws, the exception is reported with reportError, or console.error where that isn't available.",
+      },
+      {
+        name: "submitting",
+        type: "boolean",
+        required: false,
+        description:
+          "Form mode only. Set it while your own code is saving. As during the component's own pending state, the tag buttons, Clear selection, each Remove button and submit turn off, submit reads \"Submitting...\" and \"Submitting annotations.\" is announced. The keyboard toggle, the textarea and \"Select the whole sentence\" stay on, so people can keep reading and selecting.",
+      },
+      {
+        name: "showValidation",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description: (
+          <>
+            Embedded mode only. Shows &quot;Tag at least one span.&quot; when{" "}
+            <code>required</code> is set and nothing is tagged. In form mode
+            the message appears after a submit attempt.
+          </>
+        ),
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: spanAnnotatorTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves through the controls in page order: the textarea (in keyboard mode), the keyboard toggle, \"Select the whole sentence\" (in keyboard mode), the tag buttons, Clear selection, each Remove button and Submit. Buttons that can't be used yet are skipped.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On \"Select with the keyboard\", turns keyboard mode on and moves focus into the textarea. On \"Done selecting\", turns it off.",
+        },
+        {
+          keys: [
+            ["ArrowLeft"],
+            ["ArrowRight"],
+            ["ArrowUp"],
+            ["ArrowDown"],
+          ],
+          action:
+            "In the textarea, moves the caret. The browser does this, not the component.",
+        },
+        {
+          keys: [
+            ["Shift", "ArrowLeft"],
+            ["Shift", "ArrowRight"],
+            ["Shift", "ArrowUp"],
+            ["Shift", "ArrowDown"],
+          ],
+          action:
+            "In the textarea, extends the selection. The browser does this too. The status line shows the selected quote as you go.",
+        },
+        {
+          keys: [
+            ["Ctrl", "Shift", "ArrowLeft"],
+            ["Ctrl", "Shift", "ArrowRight"],
+            ["Option", "Shift", "ArrowLeft"],
+            ["Option", "Shift", "ArrowRight"],
+          ],
+          action:
+            "In the textarea, extends the selection a word at a time: Ctrl on Windows and Linux, Option on macOS. These come from the browser, not the component.",
+        },
+        {
+          keys: [["Enter"]],
+          action:
+            "In the textarea, moves focus to the first tag button when the selection can be tagged. With nothing selected, or a selection that overlaps a span, it does nothing.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On a tag button, tags the selection. A held Enter is ignored, so key repeat can't tag by accident. In keyboard mode focus goes back to the textarea, with the caret at the end of the new span. Otherwise, if focus was on the button, it goes to the keyboard toggle.",
+        },
+        {
+          keys: [["Escape"]],
+          action:
+            "In the textarea, turns keyboard mode off and returns focus to the toggle.",
+        },
+        {
+          keys: [["Escape"]],
+          action:
+            "On a tag button, while keyboard mode is on, returns focus to the textarea.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On \"Select the whole sentence\", selects the sentence around the caret. The button appears in keyboard mode, and only where the browser has Intl.Segmenter.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "On a Remove button, removes that span. Focus moves to the next Remove button, or the previous one if it was last, or the \"Tagged spans\" heading if none is left.",
+        },
+      ],
+      note: "The component ignores keys while an IME is composing text and any key pressed with a modifier held, so the browser's own selection shortcuts work untouched. Tag buttons are named by code and label, such as \"UNC Unclear\".",
+    },
+    states: [
+      {
+        id: "empty",
+        title: "Empty response",
+        description:
+          "The text is an empty string. The annotator says \"Empty response\", offers nothing to select, and keeps the keyboard toggle off.",
+        example: <SpanAnnotatorEmptyState />,
+      },
+      {
+        id: "stale",
+        title: "Stale revision",
+        description: (
+          <>
+            The span was made on revision <code>&quot;r0&quot;</code>, and the
+            text is now <code>&quot;r1&quot;</code>. The annotator shows an
+            alert that says so and turns tagging, removing and submitting off.
+            It does not move the span to the new text. That is for your
+            application to resolve.
+          </>
+        ),
+        example: <SpanAnnotatorStaleState />,
+      },
+      {
+        id: "overlap",
+        title: "Overlapping spans",
+        description:
+          "Two spans share the words \"four lanes\". Overlapping spans are rejected in this release, so the annotator shows an alert naming both and turns tagging, removing and submitting off.",
+        example: <SpanAnnotatorOverlapState />,
+      },
+      {
+        id: "unicode",
+        title: "Emoji and flags",
+        description:
+          "One span covers a family emoji (eight UTF-16 code units joined into one character) and another covers a flag (two letters shown as one symbol). Each highlight holds exactly its quote. Where the browser has Intl.Segmenter, a selection never ends in the middle of either.",
+        example: <SpanAnnotatorUnicodeState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box, and the controls wrap and the text breaks inside it.",
+        example: <SpanAnnotatorNarrowState />,
+      },
+    ],
+    accessibility: [
+      "Each tag button is named by its code and its label, such as \"UNC Unclear\", so the name holds the text people see on it.",
+      "Each highlight is a native mark element with visually hidden text before it (\"Unclear: \") and after it (\" (end of Unclear)\"), because a mark alone isn't announced. The short code beside a highlight is decoration and is hidden from screen readers, and so is the code in the span list. The label is read instead.",
+      "A tag is never shown by color alone. Each tag has a code and an underline style, and the code is written next to the highlight.",
+      "Mouse selection works on the real text, so the browser's own selection, copy and find work as usual. Keyboard selection uses a labelled read-only textarea with a hint, so the usual caret and selection keys work.",
+      "Text direction follows the response. The text and the keyboard textarea take their direction from their own content, so a right-to-left response shows right to left. The hidden tag labels and the codes beside highlights don't count toward it. Each quote in the status line and the span list sits in a bdi element, so it keeps its own direction inside the sentence around it.",
+      "The keyboard toggle reads \"Select with the keyboard\", and \"Done selecting\" while keyboard mode is on. It has no pressed state, because the label already says which mode it is in.",
+      "A status line shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. Tagging and removing are announced in a separate status region, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
+      "Each Remove button is named \"Remove span 1, Unclear\", with the position and label hidden visually. After a removal, focus moves to a nearby Remove button or the \"Tagged spans\" heading, so it is never lost.",
+      "In form mode, \"Submitting annotations.\" and \"Annotations submitted.\" are announced from a status region outside the form, because a busy form can silence live regions inside it. A failed submit shows \"Could not submit. Try again.\" in an alert, and focus returns to the submit button if the submit took it away.",
+      "Invalid configuration and invalid spans each show an alert that lists every problem.",
+      "The layout follows the width of the component's container, not the viewport. Colors come from the shadcn tokens, so the component follows light and dark themes.",
+      "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes, used with the keyboard alone and tried in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Pass the revision your backend stores with the text, and make a new one whenever the text changes. Spans made on another revision are rejected, not carried over.",
+      "Keep the source text exactly as stored. Don't trim it or change its Unicode form or line endings before passing it in, or the offsets won't match the text you saved.",
+      "Resolve spans that have gone stale yourself, for example by re-annotating or by mapping them to the new text. The component only rejects them.",
+      "Set the page language with <html lang>, so screen readers pronounce the text correctly.",
+      <>
+        Decide whether tagging nothing counts as an answer. By default it
+        does. Set <code>required</code> when it should not.
+      </>,
+      "Store the decision, and keep the quote with each span. It is what lets you check later that the offsets still point at the same words.",
+      "Treat the text as untrusted model output. It is shown as plain text, and you shouldn't build markup from it.",
+      "Don't present synthetic text as real model output. Label it, as the demo above does.",
+    ],
+    limitations: [
+      "Overlapping spans are rejected in this release. Touching spans are fine.",
+      "Plain text only. There is no rich text and no markup inside the response.",
+      "Tag and remove announcements, and the selected quote in the status line, shorten a quote to its first 60 characters, followed by \"…\". The full quote stays on the page and in the span list.",
+      "The keyboard textarea relies on the page's base styles to use the same font as the rendered text: Tailwind's preflight sets font: inherit on form controls. Without preflight it may fall back to the browser's default textarea font.",
+      "Where the browser has Intl.Segmenter, sentence and character boundaries come from it and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
+      "Touch selection isn't specially handled and hasn't been tested on touch devices.",
+      "Full character boundaries need Intl.Segmenter. Where it is missing, only surrogate pairs are kept together. A selection still keeps an emoji that is a single code point whole, but it can split a combining mark from its letter, a ZWJ sequence such as a family emoji, a flag or a \\r\\n line ending, and a span passed in that splits one of them is accepted rather than rejected. getGraphemeSegmentation() returns \"code-point\" in that mode, so your application can detect it. \"Select the whole sentence\" isn't shown there either, and the keyboard and mouse selection still work.",
+      "A tag's description is kept with the tag and is not displayed in this release.",
+      "No virtualization. A very long text renders in full.",
+      "Invalid configuration and invalid spans are rejected, not repaired: each shows an alert that says why.",
     ],
   },
 } satisfies Record<string, ComponentDoc>;

@@ -36,6 +36,7 @@ export async function generateMetadata({
 
 const sections = [
   { id: "example", title: "Example" },
+  { id: "states", title: "States" },
   { id: "installation", title: "Installation" },
   { id: "usage", title: "Usage" },
   { id: "props", title: "Props" },
@@ -274,21 +275,44 @@ export default async function ComponentPage({ params }: PageProps) {
               On this page
             </p>
             <ul className="flex flex-wrap gap-x-4 @5xl/page:flex-col">
-              {sections.map((section) => (
-                <li key={section.id}>
-                  <a
-                    href={`#${section.id}`}
-                    className="inline-flex min-h-11 items-center text-[0.9375rem] text-muted-foreground underline-offset-[0.2em] hover:text-foreground hover:underline @5xl/page:min-h-9"
-                  >
-                    {section.title}
-                  </a>
-                </li>
-              ))}
+              {sections
+                .filter((section) => section.id !== "states" || doc.states)
+                .map((section) => (
+                  <li key={section.id}>
+                    <a
+                      href={`#${section.id}`}
+                      className="inline-flex min-h-11 items-center text-[0.9375rem] text-muted-foreground underline-offset-[0.2em] hover:text-foreground hover:underline @5xl/page:min-h-9"
+                    >
+                      {section.title}
+                    </a>
+                  </li>
+                ))}
             </ul>
           </nav>
 
           <div className="@container/docs min-w-0 space-y-16">
             <Section id="example">{doc.example}</Section>
+
+            {doc.states && (
+              <Section id="states">
+                <div className="space-y-10">
+                  {doc.states.map((state) => (
+                    <div key={state.id} className="space-y-3">
+                      <h3
+                        id={`state-${state.id}`}
+                        className="scroll-mt-6 text-lg font-bold"
+                      >
+                        {state.title}
+                      </h3>
+                      <div className="max-w-[75ch] leading-relaxed">
+                        {state.description}
+                      </div>
+                      {state.example}
+                    </div>
+                  ))}
+                </div>
+              </Section>
+            )}
 
             <Section id="installation">
               <div className="max-w-[75ch] space-y-4">
@@ -365,6 +389,19 @@ export default async function ComponentPage({ params }: PageProps) {
 
             <Section id="accessibility">
               <ProseList items={doc.accessibility} />
+
+              <h3 id="motion-heading" className="pt-4 text-lg font-bold">
+                Motion
+              </h3>
+              <p className="max-w-[75ch] leading-relaxed">{doc.motion}</p>
+
+              <h3
+                id="app-responsibilities-heading"
+                className="pt-4 text-lg font-bold"
+              >
+                What your app still has to do
+              </h3>
+              <ProseList items={doc.appResponsibilities} />
             </Section>
 
             <Section id="limitations">

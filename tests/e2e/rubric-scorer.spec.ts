@@ -270,6 +270,7 @@ test.describe("Rubric Scorer docs page", () => {
     await page.goto("/docs/rubric-scorer");
 
     const alert = page
+      .getByRole("region", { name: "An invalid rubric" })
       .getByRole("alert")
       .filter({ hasText: "must be greater than min" });
     await expect(alert).toBeVisible();

@@ -47,12 +47,14 @@ const roadmap: ReadonlyArray<{
       {
         name: "Eval Matrix",
         summary: "Scores for every model and test case in one table.",
-        status: "planned",
+        status: "preview",
+        href: "/docs/eval-matrix",
       },
       {
         name: "Model Leaderboard",
-        summary: "Models ranked on the metrics you choose.",
-        status: "planned",
+        summary: "Models listed by the ranks you give them, with intervals and sample counts.",
+        status: "preview",
+        href: "/docs/model-leaderboard",
       },
     ],
   },
@@ -61,8 +63,9 @@ const roadmap: ReadonlyArray<{
     items: [
       {
         name: "Span Annotator",
-        summary: "Label ranges of text inside a response.",
-        status: "planned",
+        summary: "Tag ranges of text inside a response, with the mouse or the keyboard.",
+        status: "preview",
+        href: "/docs/span-annotator",
       },
     ],
   },
