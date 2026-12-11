@@ -200,3 +200,20 @@ test.describe("Human Review Workbench", () => {
     }
   });
 });
+
+test.describe("Human Review Workbench docs page", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`has no axe violations in the ${scheme} theme`, async ({
+      page,
+      browserName,
+    }) => {
+      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/docs/human-review-workbench");
+      await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations).toEqual([]);
+    });
+  }
+});

@@ -4,7 +4,7 @@ Accessible React components for LLM evaluation and human review, distributed as 
 
 ## Status
 
-Early development, pre-release. Pairwise Compare (v0.1), Rubric Scorer (v0.2), Review Queue, the Human Review Workbench block, Eval Matrix, Model Leaderboard and Span Annotator are the components with docs pages so far, and all six are still being hardened. Nothing is deployed yet, so there is no public registry URL.
+Early development, pre-release. Pairwise Compare (v0.1), Rubric Scorer (v0.2), Review Queue, the Human Review Workbench block, Eval Matrix, Model Leaderboard and Span Annotator are the components with docs pages so far, and all of them are still being hardened. Nothing is deployed yet, so there is no public registry URL.
 
 ## What Pairwise Compare does today
 
