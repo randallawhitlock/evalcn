@@ -424,7 +424,7 @@ describe("span annotator state", () => {
 
     it("accepts an edge inside an Indic conjunct", () => {
       // Ka, virama, ssa: one character since Unicode 15.1, two before it.
-      const text = "क्ष";
+      const text = "\u0915\u094D\u0937";
       expect(check(text, 0, 1)).toEqual([]);
       expect(check(text, 0, 2)).toEqual([]);
       expect(check(text, 2, 3)).toEqual([]);
@@ -477,7 +477,7 @@ describe("span annotator state", () => {
         ["\u{1F469}\u200D\u{1F467}", 0, 3],
         ["\u{1F44D}\u{1F3FD}", 0, 2],
         ["\u{1F1FA}\u{1F1F8}", 0, 2],
-        ["क्ष", 0, 2],
+        ["\u0915\u094D\u0937", 0, 2],
         ["a\r\nb", 0, 2],
       ];
       const results = () => cases.map(([text, start, end]) => check(text, start, end));

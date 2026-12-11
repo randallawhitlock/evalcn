@@ -137,7 +137,7 @@ export const edgeCasePairs = [
       content:
         "مرحبا بالعالم! أهلاً وسهلاً. 👋🏽 👩\u200D💻 🇯🇵\n" +
         // "café" and "niño" written with combining marks (U+0301, U+0303).
-        "cafe\u0301 and niño",
+        "cafe\u0301 and nin\u0303o",
     },
     responseB: {
       id: "edge-multilingual-b",
