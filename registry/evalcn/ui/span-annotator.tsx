@@ -673,18 +673,11 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     if (!lost) return;
 
     const toggle = keyboardToggleRef.current;
-    if (toggle !== null && !toggle.disabled) {
-      toggle.focus();
-    } else if (listHeadingRef.current) {
-      listHeadingRef.current.focus();
-    } else if (headingRef.current) {
-      // The heading is a focus target only here, and only until focus leaves
-      // it, so it never becomes a Tab stop and isn't focusable otherwise.
-      const heading = headingRef.current;
-      heading.tabIndex = -1;
-      heading.addEventListener("blur", () => heading.removeAttribute("tabindex"), { once: true });
-      heading.focus();
-    }
+    const target =
+      toggle !== null && !toggle.disabled
+        ? toggle
+        : (listHeadingRef.current ?? headingRef.current);
+    target?.focus();
   }, [generation, text]);
 
   // The failed submission whose focus has been dealt with.
@@ -917,12 +910,13 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     setAnnouncement(`Removed the ${label} span “${shortQuote(span.quote)}”.`);
   }
 
-  // No tabIndex here: the source-change effect makes the heading focusable
-  // only while it moves focus there.
+  // tabIndex -1: the last place a source change can move focus, as in the
+  // invalid-configuration shell, and never a Tab stop.
   const heading = (
     <h2
       ref={headingRef}
       id={headingId}
+      tabIndex={-1}
       className={cn("rounded-sm text-lg font-semibold [overflow-wrap:anywhere]", focusRing)}
     >
       {source.label ?? "Response"}

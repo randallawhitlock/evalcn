@@ -1484,22 +1484,38 @@ describe("SpanAnnotator when the source changes", () => {
   it("moves focus to the annotator's heading when the new source's configuration is invalid", () => {
     const { rerender } = render(<PerSource current={source} />);
     const heading = () => screen.getByRole("heading", { name: "Assistant reply" });
-    // The heading can take focus only while it is the focus target, and never by Tab.
-    expect(heading()).not.toHaveAttribute("tabindex");
+    // Focusable from code, as the Tagged spans heading is, but never a Tab stop.
+    expect(heading()).toHaveAttribute("tabindex", "-1");
     act(() => keyboardToggle().focus());
 
     rerender(<PerSource current={{ ...twin, revision: " " }} />);
     expect(screen.getByRole("alert")).toHaveTextContent("The source text needs a revision.");
     expect(screen.queryByRole("button", { name: "Select with the keyboard" })).not.toBeInTheDocument();
     expect(heading()).toHaveFocus();
-    expect(heading()).toHaveAttribute("tabindex", "-1");
 
-    // A valid source again: focus is on a live element, so it stays. Once it
-    // leaves, the heading is no focus target any more.
+    // A valid source again: focus is on a live element, so it stays.
     rerender(<PerSource current={source} />);
     expect(heading()).toHaveFocus();
+    expect(heading()).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("keeps the heading focusable after a blur, as when the person switches windows and back", () => {
+    const { rerender } = render(<PerSource current={source} />);
     act(() => keyboardToggle().focus());
-    expect(heading()).not.toHaveAttribute("tabindex");
+    rerender(<PerSource current={{ ...twin, revision: " " }} />);
+    const heading = screen.getByRole("heading", { name: "Assistant reply" });
+    expect(heading).toHaveFocus();
+
+    // Switching windows blurs the heading without focusing anything else on
+    // the page. Coming back focuses it again.
+    act(() => {
+      heading.dispatchEvent(new FocusEvent("blur"));
+      heading.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    act(() => screen.getByRole("button", { name: "Outside" }).focus());
+    act(() => heading.focus());
+    expect(heading).toHaveFocus();
   });
 
   it("keeps focus in the annotator when a new text replaces the keyboard textarea", async () => {
