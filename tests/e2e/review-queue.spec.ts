@@ -20,10 +20,19 @@ async function gotoExample(page: Page, params: Record<string, string> = {}) {
   );
 }
 
+const QUEUE_LABEL = "Synthetic review queue";
+
+/** The item region's name is the queue's label, then the position. */
+function itemRegion(page: Page, item?: number) {
+  const position = item === undefined ? "\\d+" : String(item);
+  return page.getByRole("region", {
+    name: new RegExp(`^${QUEUE_LABEL}: Item ${position} of \\d+$`),
+  });
+}
+
 /** The item's radio choices, which the harness renders with Pairwise Compare. */
 function choice(page: Page, name: RegExp): Locator {
-  return page
-    .getByRole("region", { name: /^Synthetic review queue: Item \d+ of \d+$/ })
+  return itemRegion(page)
     .getByRole("radio", { name });
 }
 
@@ -44,8 +53,7 @@ async function hasFocus(locator: Locator) {
  * group) until the wanted option is checked.
  */
 async function chooseWithKeyboard(page: Page, option: RegExp) {
-  const radios = page
-    .getByRole("region", { name: /^Synthetic review queue: Item \d+ of \d+$/ })
+  const radios = itemRegion(page)
     .getByRole("radio");
   const target = choice(page, option);
 
@@ -83,14 +91,14 @@ test.describe("Review Queue", () => {
 
     for (let item = 1; item <= total; item++) {
       await expect(
-        page.getByRole("region", { name: `Synthetic review queue: Item ${item} of ${total}` })
+        itemRegion(page, item)
       ).toBeVisible();
       await chooseWithKeyboard(page, /^Prefer A/);
       await page.keyboard.press("Control+Enter");
       if (item < total) {
         await expect(live).toContainText(`Saved item ${item}.`);
         await expect(
-          page.getByRole("region", { name: `Synthetic review queue: Item ${item + 1} of ${total}` })
+          itemRegion(page, item + 1)
         ).toBeVisible();
       }
     }
@@ -110,7 +118,7 @@ test.describe("Review Queue", () => {
     await gotoExample(page, { fail: "item-2" });
 
     await page.getByRole("button", { name: "Next item" }).click();
-    await expect(page.getByRole("region", { name: /^Synthetic review queue: Item 2 of/ })).toBeVisible();
+    await expect(itemRegion(page, 2)).toBeVisible();
 
     await choice(page, /^Prefer B/).check();
     await page.getByRole("button", { name: "Save and continue" }).click();
@@ -122,7 +130,7 @@ test.describe("Review Queue", () => {
       "Item 2 was not saved. Your answers are kept, so you can try again."
     );
     await expect(choice(page, /^Prefer B/)).toBeChecked();
-    await expect(page.getByRole("region", { name: /^Synthetic review queue: Item 2 of/ })).toBeVisible();
+    await expect(itemRegion(page, 2)).toBeVisible();
     await expect(page.getByRole("button", { name: "Save and continue" })).toBeEnabled();
   });
 
@@ -130,7 +138,7 @@ test.describe("Review Queue", () => {
     page,
   }) => {
     await gotoExample(page, { dirty: "1" });
-    await expect(page.getByRole("region", { name: /^Synthetic review queue: Item 1 of/ })).toBeVisible();
+    await expect(itemRegion(page, 1)).toBeVisible();
 
     await choice(page, /^Prefer A/).check();
     const next = page.getByRole("button", { name: /^Next item/ });
@@ -146,18 +154,18 @@ test.describe("Review Queue", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(next).toBeFocused();
-    await expect(page.getByRole("region", { name: /^Synthetic review queue: Item 1 of/ })).toBeVisible();
+    await expect(itemRegion(page, 1)).toBeVisible();
     await expect(choice(page, /^Prefer A/)).toBeChecked();
 
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Discard changes" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("region", { name: /^Synthetic review queue: Item 2 of/ })).toBeVisible();
+    await expect(itemRegion(page, 2)).toBeVisible();
 
     // Item 2 has no draft, so going back doesn't ask, and item 1's choice is gone.
     await page.getByRole("button", { name: /^Previous item/ }).click();
-    await expect(page.getByRole("region", { name: /^Synthetic review queue: Item 1 of/ })).toBeVisible();
+    await expect(itemRegion(page, 1)).toBeVisible();
     await expect(choice(page, /^Prefer A/)).not.toBeChecked();
   });
 
@@ -165,8 +173,8 @@ test.describe("Review Queue", () => {
     page,
   }) => {
     await gotoExample(page, { shortcuts: "1" });
-    const item1 = page.getByRole("region", { name: /^Synthetic review queue: Item 1 of/ });
-    const item2 = page.getByRole("region", { name: /^Synthetic review queue: Item 2 of/ });
+    const item1 = itemRegion(page, 1);
+    const item2 = itemRegion(page, 2);
     await expect(item1).toBeVisible();
 
     // Focus on the page body, outside the queue: nothing happens.

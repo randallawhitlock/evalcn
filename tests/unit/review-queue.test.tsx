@@ -191,6 +191,24 @@ function renderHarness(props: HarnessProps = {}) {
   };
 }
 
+const PAIR: readonly ReviewQueueItem[] = [{ id: "x" }, { id: "y" }];
+
+/** A minimal queue with the given label, showing the first or second item. */
+function labelledQueue(label: string, activeId: "x" | "y" = "x") {
+  return (
+    <ReviewQueue
+      label={label}
+      items={PAIR}
+      activeId={activeId}
+      onActiveIdChange={() => {}}
+      statuses={{}}
+      getCompletion={() => ({ complete: true })}
+      onComplete={() => {}}
+      renderItem={() => <p>Body</p>}
+    />
+  );
+}
+
 describe("ReviewQueue rendering and navigation", () => {
   it("renders the active item through renderItem with its context", () => {
     render(<Harness initialActiveId="b" statuses={{ a: "completed" }} />);
@@ -207,62 +225,35 @@ describe("ReviewQueue rendering and navigation", () => {
   });
 
   it("names the item region with the queue's label, so two queues stay distinguishable", () => {
-    const pair: readonly ReviewQueueItem[] = [{ id: "x" }, { id: "y" }];
-    const queue = (label: string) => (
-      <ReviewQueue
-        label={label}
-        items={pair}
-        activeId="y"
-        onActiveIdChange={() => {}}
-        statuses={{}}
-        getCompletion={() => ({ complete: true })}
-        onComplete={() => {}}
-        renderItem={() => <p>Body</p>}
-      />
-    );
     render(
       <>
-        {queue("Support replies")}
-        {queue("Safety checks")}
+        <div data-testid="first">{labelledQueue("Support replies", "y")}</div>
+        <div data-testid="second">{labelledQueue("Safety checks", "y")}</div>
       </>,
     );
 
-    const names = screen
-      .getAllByRole("region", { name: /Item \d+ of \d+$/ })
-      .map((region) => region.getAttribute("aria-label"));
-    expect(names).toEqual([
-      "Support replies: Item 2 of 2",
-      "Safety checks: Item 2 of 2",
-    ]);
     expect(
-      screen.getByRole("region", { name: /^Support replies: Item 2 of 2$/ }),
+      within(screen.getByTestId("first")).getByRole("region", {
+        name: "Support replies: Item 2 of 2",
+      }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: /^Safety checks: Item 2 of 2$/ }),
+      within(screen.getByTestId("second")).getByRole("region", {
+        name: "Safety checks: Item 2 of 2",
+      }),
     ).toBeInTheDocument();
+    // The old position-only name no longer exists.
+    expect(screen.queryByRole("region", { name: "Item 2 of 2" })).toBeNull();
   });
 
   it("has no axe violations, landmark-unique included, for two queues at the same position", async () => {
-    const pair: readonly ReviewQueueItem[] = [{ id: "x" }, { id: "y" }];
-    const queue = (label: string) => (
-      <ReviewQueue
-        label={label}
-        items={pair}
-        activeId="x"
-        onActiveIdChange={() => {}}
-        statuses={{}}
-        getCompletion={() => ({ complete: true })}
-        onComplete={() => {}}
-        renderItem={() => <p>Body</p>}
-      />
-    );
     const { container } = render(
       <main>
-        {queue("Support replies")}
-        {queue("Safety checks")}
+        {labelledQueue("Support replies")}
+        {labelledQueue("Safety checks")}
       </main>,
     );
-    expect(await axe(container, { rules: { "landmark-unique": { enabled: true } } })).toHaveNoViolations();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it("omits the flagged count when flagging is not wired", () => {
