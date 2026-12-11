@@ -1300,6 +1300,7 @@ describe("SpanAnnotator when the source changes", () => {
     const key = JSON.stringify([current.id, current.revision]);
     return (
       <>
+        <p>Notes above the response.</p>
         <SpanAnnotator
           source={current}
           tags={tags}
@@ -1369,6 +1370,26 @@ describe("SpanAnnotator when the source changes", () => {
     expect(selection.toString()).toBe("");
   });
 
+  it("clears a selection that runs out of the text or into it", async () => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    const above = textIn(screen.getByText("Notes above the response."));
+    const below = textIn(screen.getByText("Notes in another panel."));
+
+    // From "museum" out of the text, into the notes below it.
+    await select(pointAt(textBlock(container), "museum"), [below, 5]);
+    expect(anySelected()).toBeInTheDocument();
+    rerender(<PerSource current={twin} />);
+    expect(document.getSelection()?.toString()).toBe("");
+    expectNothingPending();
+
+    // From the notes above into the text, up to the end of "museum".
+    await select([above, 0], pointAt(textBlock(container), "museum", 6));
+    expect(anySelected()).toBeInTheDocument();
+    rerender(<PerSource current={source} />);
+    expect(document.getSelection()?.toString()).toBe("");
+    expectNothingPending();
+  });
+
   it("leaves a selection elsewhere on the page alone", async () => {
     const { rerender } = render(<PerSource current={source} />);
     const notes = textIn(screen.getByText("Notes in another panel."));
@@ -1429,7 +1450,7 @@ describe("SpanAnnotator when the source changes", () => {
     expect(screen.getByRole("heading", { name: "Tagged spans" })).toHaveFocus();
   });
 
-  it("doesn't move focus that wasn't in the textarea", async () => {
+  it("doesn't move focus that was outside the annotator", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PerSource current={source} />);
     await user.click(keyboardToggle());

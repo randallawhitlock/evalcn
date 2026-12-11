@@ -380,6 +380,17 @@ describe("span annotator state", () => {
       ]);
     });
 
+    it("never counts a lone surrogate as half of a pair", () => {
+      // A high surrogate at the end, and a low surrogate at the start.
+      expect(check("a\uD83D", 1, 2)).toEqual([]);
+      expect(check("\uDE00a", 0, 1)).toEqual([]);
+      // A lone high surrogate before a whole pair: only the pair can be split.
+      expect(check("\uD83D\u{1F600}", 0, 1)).toEqual([]);
+      expect(check("\uD83D\u{1F600}", 0, 2)).toEqual([
+        { code: "splits-surrogate-pair", spanId: "0-2", edge: "end" },
+      ]);
+    });
+
     it("accepts an edge between a letter and its combining accent", () => {
       const text = "e\u0301x";
       expect(check(text, 0, 1)).toEqual([]);
