@@ -2642,7 +2642,11 @@ export const componentDocs = {
             optional <code>label</code> for the heading. An empty{" "}
             <code>text</code> is allowed and shows &quot;Empty response&quot;.
             An id or revision that is empty or only whitespace is rejected
-            with an alert that says why.
+            with an alert that says why. A new <code>id</code> or{" "}
+            <code>revision</code> starts afresh, even when the text is the
+            same: the selection is dropped, keyboard mode ends and the last
+            announcement is cleared. If focus was in the keyboard textarea, it
+            moves to the keyboard toggle.
           </>
         ),
       },

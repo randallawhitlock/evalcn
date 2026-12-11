@@ -1036,24 +1036,29 @@ describe("SpanAnnotator", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(keyboardToggle()).toBeEnabled();
 
-    // A new revision makes the existing span stale.
+    // A text that no longer matches the existing span makes it invalid. The
+    // revision stays the same: a new source or revision ends keyboard mode on
+    // its own (see "SpanAnnotator when the source changes").
     enter();
-    rerender(<Harness initial={[year]} source={{ ...source, revision: "r3" }} />);
+    rerender(
+      <Harness initial={[year]} source={{ ...source, text: source.text.replace("1990", "1991") }} />,
+    );
     expect(screen.getByRole("alert")).toHaveTextContent("These spans can't be used:");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(keyboardToggle()).toBeDisabled();
 
-    // A new text replaces the textarea's text, and keyboard mode stays on.
+    // A new text in the same revision replaces the textarea's text, and
+    // keyboard mode stays on.
     unmount();
     const next = render(<Harness />);
     enter();
-    const other: SpanSource = { ...source, revision: "r3", text: "A new reply.\r\nOn two lines." };
+    const other: SpanSource = { ...source, text: "A new reply.\r\nOn two lines." };
     next.rerender(<Harness source={other} />);
     expect(responseTextarea().defaultValue).toBe(other.text);
     expect(responseTextarea().value).toBe("A new reply.\nOn two lines.");
 
     // An empty response has nothing to select.
-    next.rerender(<Harness source={{ ...other, revision: "r4", text: "" }} />);
+    next.rerender(<Harness source={{ ...other, text: "" }} />);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.getByText("Empty response")).toBeInTheDocument();
     expect(keyboardToggle()).toBeDisabled();
@@ -1279,5 +1284,152 @@ describe("SpanAnnotator", () => {
     expect(errors).toEqual([]);
     // The pending range is left alone.
     expect(statusLine("Selected: “museum”")).toBeInTheDocument();
+  });
+});
+
+describe("SpanAnnotator when the source changes", () => {
+  // Another response with exactly the same text, as two models can give.
+  const twin: SpanSource = { ...source, id: "reply-2", label: "Assistant reply" };
+  const other: SpanSource = { ...source, id: "reply-3", text: "A different reply. It has two sentences." };
+
+  /** A consumer that keeps spans per source and revision, as the docs advise. */
+  function PerSource({ current }: { current: SpanSource }) {
+    const [values, setValues] = useState<ReadonlyMap<string, SpanAnnotatorValue>>(new Map());
+    const key = JSON.stringify([current.id, current.revision]);
+    return (
+      <>
+        <SpanAnnotator
+          source={current}
+          tags={tags}
+          value={values.get(key) ?? []}
+          onValueChange={(next) => setValues((map) => new Map(map).set(key, next))}
+          onSubmit={noop}
+        />
+        <button type="button">Outside</button>
+      </>
+    );
+  }
+
+  const anySelected = () =>
+    screen.queryByText(
+      (_, element) => element?.tagName === "P" && (element.textContent ?? "").startsWith("Selected:"),
+    );
+
+  function expectNothingPending() {
+    expect(anySelected()).not.toBeInTheDocument();
+    expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
+    for (const tag of tags) expect(tagButton(`${tag.code} ${tag.label}`)).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear selection" })).toBeDisabled();
+  }
+
+  async function selectMuseum(container: HTMLElement) {
+    const block = textBlock(container);
+    await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+    expect(statusLine("Selected: “museum”")).toBeInTheDocument();
+  }
+
+  it("drops the selection on a response with the same text but another id", async () => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    await selectMuseum(container);
+
+    rerender(<PerSource current={twin} />);
+    expect(withoutDecorations(textBlock(container))).toBe(twin.text);
+    expectNothingPending();
+  });
+
+  it("drops the selection when the revision changes, even with the same id and text", async () => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    await selectMuseum(container);
+
+    rerender(<PerSource current={{ ...source, revision: "r3" }} />);
+    expectNothingPending();
+  });
+
+  it("doesn't bring the selection back on returning to the first response", async () => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    await selectMuseum(container);
+
+    rerender(<PerSource current={other} />);
+    expectNothingPending();
+    rerender(<PerSource current={source} />);
+    expectNothingPending();
+
+    // The same with two responses whose text is the same.
+    await selectMuseum(container);
+    rerender(<PerSource current={twin} />);
+    rerender(<PerSource current={source} />);
+    expectNothingPending();
+  });
+
+  it("leaves keyboard mode and moves focus from the textarea to the toggle", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PerSource current={source} />);
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    expect(textarea).toHaveFocus();
+    selectInTextarea(textarea, 2, 5);
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
+
+    rerender(<PerSource current={twin} />);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Done selecting" })).not.toBeInTheDocument();
+    expect(keyboardToggle()).toHaveAccessibleName("Select with the keyboard");
+    expect(document.activeElement).toBe(keyboardToggle());
+    expectNothingPending();
+
+    // Turning keyboard mode on again starts with a caret at the start, not the old range.
+    await user.click(keyboardToggle());
+    expect(responseTextarea().selectionStart).toBe(0);
+    expect(responseTextarea().selectionEnd).toBe(0);
+  });
+
+  it("moves focus to the Tagged spans heading when the toggle can't take it", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PerSource current={source} />);
+    await user.click(keyboardToggle());
+    expect(responseTextarea()).toHaveFocus();
+
+    rerender(<PerSource current={{ ...twin, text: "" }} />);
+    expect(screen.getByText("Empty response")).toBeInTheDocument();
+    expect(keyboardToggle()).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Tagged spans" })).toHaveFocus();
+  });
+
+  it("doesn't move focus that wasn't in the textarea", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PerSource current={source} />);
+    await user.click(keyboardToggle());
+    const outside = screen.getByRole("button", { name: "Outside" });
+    act(() => outside.focus());
+
+    rerender(<PerSource current={twin} />);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(outside).toHaveFocus();
+
+    act(() => outside.blur());
+    expect(document.activeElement).toBe(document.body);
+    rerender(<PerSource current={source} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("clears the last announcement", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(<PerSource current={source} />);
+    await selectMuseum(container);
+    await user.click(tagButton("UNC Unclear"));
+    expect(screen.getByText("Tagged “museum” as Unclear.")).toBeInTheDocument();
+
+    rerender(<PerSource current={twin} />);
+    expect(screen.queryByText("Tagged “museum” as Unclear.")).not.toBeInTheDocument();
+    expect(screen.getByText("No spans tagged yet.")).toBeInTheDocument();
+  });
+
+  it("keeps the selection when the same source comes back as a new object", async () => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    await selectMuseum(container);
+
+    rerender(<PerSource current={{ ...source }} />);
+    expect(statusLine("Selected: “museum”")).toBeInTheDocument();
+    expect(tagButton("UNC Unclear")).toBeEnabled();
   });
 });

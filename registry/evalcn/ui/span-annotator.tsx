@@ -380,6 +380,11 @@ interface Submission {
 }
 
 interface PendingSelection {
+  /**
+   * The source generation the range was made on. Another source, or another
+   * revision, drops it, even when the text is the same.
+   */
+  generation: number;
   /** The text the range was made against; a different text drops it. */
   text: string;
   start: number;
@@ -389,14 +394,21 @@ interface PendingSelection {
 /** The next pending selection, keeping the current object when nothing changed so React skips the render. */
 function nextPending(
   latest: PendingSelection | null,
+  generation: number,
   text: string,
   next: SpanRange | null,
 ): PendingSelection | null {
   if (next === null) return null;
-  if (latest !== null && latest.text === text && latest.start === next.start && latest.end === next.end) {
+  if (
+    latest !== null &&
+    latest.generation === generation &&
+    latest.text === text &&
+    latest.start === next.start &&
+    latest.end === next.end
+  ) {
     return latest;
   }
-  return { text, start: next.start, end: next.end };
+  return { generation, text, start: next.start, end: next.end };
 }
 
 export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
@@ -425,14 +437,30 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const focusAfterRemoval = useRef<{ removedId: string; targetId: string | null } | null>(null);
   // The textarea selection to set, in textarea offsets, when keyboard mode starts.
   const keyboardEntry = useRef<SpanRange | null>(null);
+  // Whether focus was in the keyboard textarea when the source changed. The
+  // change ends keyboard mode and removes the textarea, so focus moves on.
+  const refocusAfterSourceChange = useRef(false);
 
-  // Each new source id or revision starts a new generation, so pending and
-  // error state from an earlier text never shows on the current one.
+  const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
+  const [pending, setPending] = useState<PendingSelection | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [keyboardMode, setKeyboardMode] = useState(false);
+
+  // Each new source id or revision starts a new generation, so pending,
+  // keyboard, announcement and error state from an earlier source never shows
+  // on the current one, even when both have the same text.
   const itemKey = JSON.stringify([source.id, source.revision]);
   const [item, setItem] = useState({ key: itemKey, generation: 0 });
 
   if (item.key !== itemKey) {
+    const textarea = textareaRef.current;
+    refocusAfterSourceChange.current =
+      textarea !== null && textarea.ownerDocument.activeElement === textarea;
     setItem({ key: itemKey, generation: item.generation + 1 });
+    setPending(null);
+    setKeyboardMode(false);
+    setAnnouncement("");
+    keyboardEntry.current = null;
   }
 
   const generation = item.generation;
@@ -444,11 +472,6 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // re-renders.
   const submissionLock = useRef<number | null>(null);
 
-  const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
-  const [pending, setPending] = useState<PendingSelection | null>(null);
-  const [announcement, setAnnouncement] = useState("");
-  const [keyboardMode, setKeyboardMode] = useState(false);
-
   const isSubmitting = current?.status === "pending" || externalSubmitting;
   const didSubmit = current?.status === "done" && current.value === value;
   const isDisabled = disabled || isSubmitting;
@@ -458,8 +481,11 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const canSubmit =
     !isDisabled && (completion.status === "complete" || completion.status === "incomplete");
 
+  // The text check stays: a consumer can change the text without changing the revision.
   const pendingRange: SpanRange | null =
-    pending !== null && pending.text === text ? { start: pending.start, end: pending.end } : null;
+    pending !== null && pending.generation === generation && pending.text === text
+      ? { start: pending.start, end: pending.end }
+      : null;
   const overlap = pendingRange === null ? null : findOverlap(value, pendingRange);
   const canTag = !isDisabled && !hasSpanIssues && pendingRange !== null && overlap === null;
 
@@ -477,7 +503,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     (isForm ? attemptedFor === generation : showValidation);
 
   function updatePending(next: SpanRange | null) {
-    setPending((latest) => nextPending(latest, text, next));
+    setPending((latest) => nextPending(latest, generation, text, next));
   }
 
   // Mouse and touch selection: follow the document selection while it touches
@@ -498,12 +524,12 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       const mapped = sourceRangeFromSelection(block, text.length, selection);
       if (mapped === "outside") return;
       const next = mapped === null ? null : snapToGraphemes(text, mapped);
-      setPending((latest) => nextPending(latest, text, next));
+      setPending((latest) => nextPending(latest, generation, text, next));
     }
 
     document.addEventListener("selectionchange", handleSelectionChange);
     return () => document.removeEventListener("selectionchange", handleSelectionChange);
-  }, [text]);
+  }, [text, generation]);
 
   // After a removal, move focus to the next Remove button, else the previous
   // one, else the list heading. Wait until the value no longer holds the span.
@@ -527,6 +553,21 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     textarea.setSelectionRange(entry.start, entry.end);
     textarea.focus();
   }, [keyboardOn]);
+
+  // A new source ends keyboard mode. If focus was in the textarea, it would
+  // drop to the page, so move it to the keyboard toggle, or to the list
+  // heading when the toggle is disabled, as it is for an empty text. Focus
+  // anywhere else is left alone.
+  useLayoutEffect(() => {
+    if (!refocusAfterSourceChange.current) return;
+    refocusAfterSourceChange.current = false;
+    const toggle = keyboardToggleRef.current;
+    const target = toggle !== null && !toggle.disabled ? toggle : listHeadingRef.current;
+    if (!target) return;
+    const { activeElement, body } = target.ownerDocument;
+    if (activeElement !== null && activeElement !== body) return;
+    target.focus();
+  }, [generation]);
 
   // The failed submission whose focus has been dealt with.
   const focusHandled = useRef<Submission | null>(null);
