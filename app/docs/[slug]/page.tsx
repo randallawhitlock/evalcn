@@ -367,8 +367,11 @@ export default async function ComponentPage({ params }: PageProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {doc.keyboard.rows.map((row) => (
-                      <tr key={row.keys.flat().join(" ")} className="border-t">
+                    {/* Rows can share keys, such as Enter or Space on a
+                        header and on a cell, so they're keyed by position.
+                        The list is static and never reorders. */}
+                    {doc.keyboard.rows.map((row, index) => (
+                      <tr key={index} className="border-t">
                         <th scope="row" className={`${cellClass} font-normal`}>
                           <Keys keys={row.keys} />
                         </th>
