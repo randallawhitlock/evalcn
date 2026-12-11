@@ -48,15 +48,21 @@ async function hasFocus(locator: Locator) {
 /**
  * Chooses an option of a named radio group with the keyboard alone: Tab until
  * focus enters the group, then arrow keys (which select, as in any native
- * radio group) until the wanted option is checked.
+ * radio group) until the wanted option is checked. With `backward`, it uses
+ * Shift+Tab, for a group above the focused control.
  */
-async function chooseWithKeyboard(page: Page, group: RegExp, option: RegExp) {
+async function chooseWithKeyboard(
+  page: Page,
+  group: RegExp,
+  option: RegExp,
+  { backward = false }: { backward?: boolean } = {}
+) {
   const radios = activeItem(page).getByRole("group", { name: group }).getByRole("radio");
   const target = choice(page, group, option);
 
   for (let presses = 0; presses < 60; presses++) {
     if (await hasFocus(radios)) break;
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(backward ? "Shift+Tab" : "Tab");
   }
   expect(await hasFocus(radios), `focus reached the ${group} group`).toBe(true);
 
@@ -106,7 +112,13 @@ test.describe("Human Review Workbench", () => {
       await expect(
         page.getByRole("region", { name: `Item ${item} of 5` })
       ).toBeVisible();
-      await chooseWithKeyboard(page, /^Clarity/, /Clear/);
+      // Item 4 follows a Ctrl+Enter save, so focus is at the top of the item.
+      // Item 5 follows a save made with the Save button, which keeps focus
+      // there, below the new item. A keyboard user goes back up with
+      // Shift+Tab. Tabbing forward would have to wrap past the end of the
+      // page, and Firefox doesn't wrap: it cycles through the last few
+      // controls.
+      await chooseWithKeyboard(page, /^Clarity/, /Clear/, { backward: item === 5 });
       await chooseWithKeyboard(page, /^Cites a source/, /^Yes/);
       // The button is reached by keyboard, as a user without a shortcut would.
       const save = page.getByRole("button", { name: /^Save/ });
