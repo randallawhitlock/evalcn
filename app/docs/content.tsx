@@ -437,6 +437,20 @@ import {
 } from "@/components/evalcn/human-review-workbench";
 import type { ReviewStatuses } from "@/components/evalcn/review-queue";
 
+// Synthetic. Each item names the version of its content with a revision.
+// Change it whenever the prompt, responses, criteria or rubric change: a
+// draft belongs to one revision, so a new revision starts the item over.
+export const sampleItems: readonly WorkbenchItem[] = [
+  {
+    kind: "pairwise",
+    id: "pair-1",
+    revision: "r1",
+    prompt: "What is 2 + 2?",
+    responseA: { id: "pair-1-a", content: "4." },
+    responseB: { id: "pair-1-b", content: "5." },
+  },
+];
+
 export function ReviewSession({ items }: { items: readonly WorkbenchItem[] }) {
   const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
   const [statuses, setStatuses] = useState<ReviewStatuses>({});
@@ -456,8 +470,16 @@ export function ReviewSession({ items }: { items: readonly WorkbenchItem[] }) {
         )
       }
       onSkip={(id) => setStatuses((current) => ({ ...current, [id]: "skipped" }))}
+      onUndo={({ itemId, action }) => {
+        // Undo moves back, but the status is yours: clear the skip you set.
+        if (action === "skip") {
+          setStatuses((current) => ({ ...current, [itemId]: undefined }));
+        }
+      }}
       onSaveJudgment={async (judgment: WorkbenchJudgment) => {
-        // Your endpoint. A rejection keeps the draft and the active item.
+        // Your endpoint. The judgment carries the item's revision, so it can
+        // refuse one made for content it has since replaced. A rejection
+        // keeps the draft and the active item.
         const response = await fetch("/api/judgments", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -475,6 +497,9 @@ const workbenchTypes = `// Each item says what it is with "kind". Both extend Re
 interface WorkbenchPairItem {
   kind: "pairwise";
   id: string;
+  // This version of the prompt, responses and criteria. Change it whenever
+  // any of them change. A draft belongs to one revision. Not empty.
+  revision: string;
   title?: string;
   prompt?: string;
   responseA: CompareResponse;
@@ -486,6 +511,9 @@ interface WorkbenchPairItem {
 interface WorkbenchRubricItem {
   kind: "rubric";
   id: string;
+  // This version of the prompt, response and rubric. Change it whenever any
+  // of them change. A draft belongs to one revision. Not empty.
+  revision: string;
   prompt?: string;
   response: RubricResponse;
   rubric: Rubric;
@@ -493,7 +521,8 @@ interface WorkbenchRubricItem {
 
 type WorkbenchItem = WorkbenchPairItem | WorkbenchRubricItem;
 
-// What the reviewer has entered so far. The workbench keeps one per item id.
+// What the reviewer has entered so far. The workbench keeps one per item id,
+// for the item's current revision.
 type WorkbenchDraft =
   | {
       kind: "pairwise";
@@ -503,11 +532,12 @@ type WorkbenchDraft =
     }
   | { kind: "rubric"; value: RubricScorerValue };
 
-// What onSaveJudgment receives. The decision is the one Pairwise Compare or
-// Rubric Scorer builds, with the same stable response ids.
+// What onSaveJudgment receives. revision is the saved item's. The decision is
+// the one Pairwise Compare or Rubric Scorer builds, with the same stable
+// response ids.
 type WorkbenchJudgment =
-  | { itemId: string; kind: "pairwise"; decision: PairwiseDecision }
-  | { itemId: string; kind: "rubric"; decision: RubricScorerDecision };
+  | { itemId: string; revision: string; kind: "pairwise"; decision: PairwiseDecision }
+  | { itemId: string; revision: string; kind: "rubric"; decision: RubricScorerDecision };
 
 emptyWorkbenchDraft(item: WorkbenchItem): WorkbenchDraft
 getWorkbenchCompletion(item, draft): ReviewCompletion
@@ -2124,18 +2154,29 @@ export const componentDocs = {
           rubric item carries one response and its rubric.
         </>,
         <>
+          Every item also carries a <code>revision</code>, a non-empty string
+          that names this version of its content. Change it whenever the
+          prompt, the responses, the criteria or the rubric change.
+        </>,
+        <>
           <code>onSaveJudgment</code> receives the judgment for the item that
-          was saved, with the item id and the same decision object Pairwise
-          Compare or Rubric Scorer would give you. Set the item&apos;s status
+          was saved, with the item id, the item&apos;s <code>revision</code>{" "}
+          and the same decision object Pairwise Compare or Rubric Scorer would
+          give you. Your backend can use the revision to refuse a judgment made
+          for content it has since replaced. Set the item&apos;s status
           to <code>completed</code> in your own state when your save resolves.
           A rejection keeps the draft and the active item, and{" "}
           <code>onError</code> hears about it.
         </>,
         <>
           The reviewer&apos;s answers live inside the workbench, one draft per
-          item id. They survive moving between items, and the queue asks
-          before the reviewer leaves an unsaved draft. They are not stored
-          anywhere else, so a page reload loses them.
+          item, and a draft belongs to the item&apos;s id and revision. Drafts
+          survive moving between items, and the queue asks before the reviewer
+          leaves an unsaved draft. Changing an item&apos;s revision, or
+          removing the item from <code>items</code>, discards its draft for
+          good: it doesn&apos;t come back if the old revision or the item
+          does. Drafts are not stored anywhere else, so a page reload loses
+          them.
         </>,
         <>
           There is no <code>mode</code>, <code>value</code> or{" "}
@@ -2171,8 +2212,10 @@ export const componentDocs = {
         description: (
           <>
             The pairs and rubric items, each with a stable, unique, non-empty{" "}
-            <code>id</code>. Duplicate or empty ids are rejected with an alert
-            that says why.
+            <code>id</code> and a non-empty <code>revision</code>. Duplicate
+            or empty ids are rejected with an alert that says why. An item
+            with an empty revision shows an alert that says why, and
+            can&apos;t be saved.
           </>
         ),
       },
@@ -2368,14 +2411,14 @@ export const componentDocs = {
     ],
     limitations: [
       "Drafts live inside the workbench, keyed by item id, and are lost on reload. Nothing is persisted.",
-      "Drafts are kept per item id and the responses and rubric the item shows. When those change under the same id, for example after a refetch that brings new responses, the draft starts over and the old answers are never sent.",
+      "The workbench can't see a change in content by itself: a draft belongs to its item's id and revision. Change the revision whenever the rubric changes, even when a criterion keeps its id and only its range or options change, and whenever the prompt, responses or criteria change, for example after a refetch. A new revision, or removing the item, discards the draft for good, and the old answers are never sent.",
       "It takes pairs and rubrics only. There is no span tagging in the workbench; the Span Annotator is a separate component.",
       "There is no mode prop. The workbench is always the outer component that owns the form, so it can't be embedded inside another form. To put a pair or a rubric inside your own form, use Pairwise Compare or Rubric Scorer in embedded mode directly.",
       "There is no value or onValueChange either. The drafts are internal, so you can't set or read an answer from outside before it is saved.",
       "The install writes the composed files directly, because there is no public registry host yet for the block to point at. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards skips a shared file that matches, and asks before overwriting one you've edited. The workbench needs the versions it ships with. Once a host exists, the block will name those items by URL, and the files will keep the same paths.",
       "Each queue names its item region \"Item N of M\", whatever its label, so two workbenches on one page that show the same item repeat landmark names. Put one workbench on a page.",
       "No virtualization. A very long list of items renders in full.",
-      "Invalid configuration is rejected, not repaired. Duplicate or empty ids, invalid criteria and invalid rubrics each show an alert that says why.",
+      "Invalid configuration is rejected, not repaired. Duplicate or empty ids, empty revisions, invalid criteria and invalid rubrics each show an alert that says why.",
       "Items render as plain text. Treat model-generated text as untrusted and don't build markup from it.",
     ],
   },
