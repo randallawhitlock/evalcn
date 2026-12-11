@@ -350,6 +350,21 @@ describe("HumanReviewWorkbench", () => {
     expect(screen.queryByText("Model Bravo")).not.toBeInTheDocument();
   });
 
+  it("hides a rubric item's response label when blind, without changing the item", () => {
+    const labelled: WorkbenchRubricItem = {
+      ...rubricItem,
+      response: { ...rubricItem.response, label: "Model Alpha" },
+    };
+    const { unmount } = render(<Harness initialItems={[labelled]} blind />);
+    expect(screen.queryByText("Model Alpha")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Response" })).toBeInTheDocument();
+    expect(labelled.response.label).toBe("Model Alpha");
+    unmount();
+
+    render(<Harness initialItems={[labelled]} />);
+    expect(screen.getByRole("heading", { name: "Model Alpha" })).toBeInTheDocument();
+  });
+
   it("shows an unsupported kind as an alert", () => {
     const unknown = { kind: "matrix", id: "m" } as unknown as WorkbenchItem;
     render(<Harness initialItems={[unknown]} />);

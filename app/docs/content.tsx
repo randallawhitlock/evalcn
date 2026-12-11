@@ -2242,7 +2242,7 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         description:
-          "Hides response labels in pairs. This is not a security boundary: the labels are still in the data you pass in.",
+          "Hides response labels in pairs and rubric items. This is not a security boundary: the labels are still in the data you pass in.",
       },
       {
         name: "showDiff",

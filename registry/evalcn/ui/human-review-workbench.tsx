@@ -334,7 +334,8 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
               mode="embedded"
               rubric={item.rubric}
               prompt={item.prompt}
-              response={item.response}
+              // A copy, so the item is never changed. The heading falls back to "Response".
+              response={blind ? { ...item.response, label: undefined } : item.response}
               value={draft.value}
               onValueChange={(value) => setDraft(item.id, { kind: "rubric", value })}
               showValidation={context.showValidation}
