@@ -1690,11 +1690,12 @@ export const componentDocs = {
         <>
           <code>onComplete</code> receives the item it was started for. A save
           that resolves after the active item changed, even if it changed back,
-          or after the reviewer asked to move, even if you have not applied
-          that move yet, never moves the queue, so the move the reviewer asked
-          for is the one that happens. The queue advances only from the saved
-          item to the one after it. Set the item&apos;s status to <code>completed</code> in
-          your own state when the save resolves.
+          never moves the queue. Neither does one that resolves after the
+          reviewer asked to move, even if you have not applied that move yet,
+          so the move they asked for is the one that happens. The queue
+          advances only from the saved item to the one after it. Set the
+          item&apos;s status to <code>completed</code> in your own state when
+          the save resolves.
         </>,
         <>
           Flags are independent of status. A flagged item can be pending,
