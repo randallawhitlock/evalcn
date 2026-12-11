@@ -585,6 +585,12 @@ export function TicketReview({
         )
       }
       onSkip={(id) => setStatuses((current) => ({ ...current, [id]: "skipped" }))}
+      onUndo={({ itemId, action }) => {
+        // Undo moves back, but the status is yours: clear the skip you set.
+        if (action === "skip") {
+          setStatuses((current) => ({ ...current, [itemId]: undefined }));
+        }
+      }}
       renderItem={(ticket) => <p>{ticket.summary}</p>}
       getCompletion={() => ({ complete: true })}
       onComplete={async (ticket) => {
@@ -1810,9 +1816,12 @@ export const componentDocs = {
         <>
           <code>onComplete</code> receives the item it was started for. A save
           that resolves after the active item changed, even if it changed back,
-          never moves the queue, and the queue advances only from the saved
-          item to the one after it. Set the item&apos;s status to <code>completed</code> in
-          your own state when the save resolves.
+          never moves the queue. Neither does one that resolves after the
+          reviewer asked to move, even if you have not applied that move yet,
+          so the move they asked for is the one that happens. The queue
+          advances only from the saved item to the one after it. Set the
+          item&apos;s status to <code>completed</code> in your own state when
+          the save resolves.
         </>,
         <>
           Flags are independent of status. A flagged item can be pending,

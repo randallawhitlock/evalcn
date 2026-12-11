@@ -133,14 +133,23 @@ type FocusZone = "item" | "submit" | "other";
 
 /**
  * A guarded move, kept as what the reviewer asked for rather than where it
- * led when they asked. Its target is worked out when it runs.
+ * led when they asked. Its target is worked out when it runs, except that an
+ * undo picks only from the records that existed when the reviewer asked.
  */
 type NavigationIntent =
   | { type: "next" }
   | { type: "previous" }
   | { type: "select"; id: string }
   | { type: "skip" }
-  | { type: "undo" };
+  | {
+      type: "undo";
+      /**
+       * The undo stack when the reviewer asked. A save that finishes while
+       * they decide about a draft adds a record of its own, and that record
+       * must not take the place of the action they asked to undo.
+       */
+      stackWhenAsked: readonly UndoRecord[];
+    };
 
 /** A guarded move waiting for the reviewer's answer about an unsaved draft. */
 interface PendingNavigation {
@@ -149,13 +158,13 @@ interface PendingNavigation {
   opener: HTMLElement | null;
 }
 
-/** Focus is gone when nothing has it, or what has it was disabled or removed. */
 /** The item an undo would make active, or null when it moves nowhere. */
 function undoTarget(record: UndoRecord | undefined): string | null {
   if (record === undefined || record.action === "flag") return null;
   return record.action === "navigate" ? record.previousActiveId : record.itemId;
 }
 
+/** Focus is gone when nothing has it, or what has it was disabled or removed. */
 function isFocusLost(): boolean {
   const active = document.activeElement;
   if (active === null || active === document.body) return true;
@@ -436,11 +445,19 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     setUndoStack([...undoStackRef.current, record].slice(-MAX_UNDO_RECORDS));
   }
 
-  /** The newest undo record whose item is still in the queue. */
-  function latestUndoRecord(): UndoRecord | undefined {
+  /**
+   * The newest undo record whose item is still in the queue, out of those
+   * that were on the stack when the reviewer asked (by default, now).
+   */
+  function latestUndoRecord(
+    stackWhenAsked: readonly UndoRecord[] = undoStackRef.current,
+  ): UndoRecord | undefined {
     return [...undoStackRef.current]
       .reverse()
-      .find((record) => itemIds.has(record.itemId));
+      .find(
+        (record) =>
+          stackWhenAsked.includes(record) && itemIds.has(record.itemId),
+      );
   }
 
   /**
@@ -469,11 +486,12 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           inFlightRef.current.has(activeItem.id)
           ? null
           : performSkip;
-      case "undo":
-        {
-          const target = undoTarget(latestUndoRecord());
-          return target === null || target === activeId ? null : undoLast;
-        }
+      case "undo": {
+        const target = undoTarget(latestUndoRecord(intent.stackWhenAsked));
+        return target === null || target === activeId
+          ? null
+          : () => undoLast(intent.stackWhenAsked);
+      }
     }
   }
 
@@ -572,20 +590,26 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     const record = latestUndoRecord();
     const target = undoTarget(record);
     if (target !== null && target !== activeIdRef.current) {
-      requestNavigation({ type: "undo" });
+      requestNavigation({ type: "undo", stackWhenAsked: undoStackRef.current });
     } else {
       undoLast();
     }
   }
 
-  function undoLast() {
+  /** Undoes the newest record of those on the stack when the reviewer asked. */
+  function undoLast(
+    stackWhenAsked: readonly UndoRecord[] = undoStackRef.current,
+  ) {
     const stack = [...undoStackRef.current];
+    const later: UndoRecord[] = [];
     let record: UndoRecord | undefined;
-    // A record whose item has left the queue is dropped; try the one before.
     while ((record = stack.pop()) !== undefined) {
-      if (itemIds.has(record.itemId)) break;
+      // Added since the reviewer asked, so kept, on top, for a later undo.
+      if (!stackWhenAsked.includes(record)) later.unshift(record);
+      // A record whose item has left the queue is dropped; try the one before.
+      else if (itemIds.has(record.itemId)) break;
     }
-    setUndoStack(stack);
+    setUndoStack([...stack, ...later]);
     if (record === undefined) return;
 
     if (record.action === "flag") {
@@ -650,7 +674,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     if (position !== -1) announce(`Saved item ${position + 1}.`);
 
     // Move only from the item that was saved, only if it is still active, and
-    // only if the reviewer has not asked to move since the save started.
+    // only if the epoch is unchanged since the save started. So the active
+    // item has not changed since, by the consumer or anyone else, not even
+    // away and back, and the reviewer has not asked to move, even if the
+    // consumer has not committed that move yet.
     if (
       stillActive &&
       position !== -1 &&
