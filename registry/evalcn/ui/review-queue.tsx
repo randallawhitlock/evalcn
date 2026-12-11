@@ -140,7 +140,15 @@ type NavigationIntent =
   | { type: "previous" }
   | { type: "select"; id: string }
   | { type: "skip" }
-  | { type: "undo" };
+  | {
+      type: "undo";
+      /**
+       * The undo stack when the reviewer asked. A save that finishes while
+       * they decide about a draft adds a record of its own, and that record
+       * must not take the place of the action they asked to undo.
+       */
+      asked: readonly UndoRecord[];
+    };
 
 /** A guarded move waiting for the reviewer's answer about an unsaved draft. */
 interface PendingNavigation {
@@ -436,11 +444,16 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     setUndoStack([...undoStackRef.current, record].slice(-MAX_UNDO_RECORDS));
   }
 
-  /** The newest undo record whose item is still in the queue. */
-  function latestUndoRecord(): UndoRecord | undefined {
+  /**
+   * The newest undo record whose item is still in the queue, out of those
+   * that were on the stack when the reviewer asked (by default, now).
+   */
+  function latestUndoRecord(
+    asked: readonly UndoRecord[] = undoStackRef.current,
+  ): UndoRecord | undefined {
     return [...undoStackRef.current]
       .reverse()
-      .find((record) => itemIds.has(record.itemId));
+      .find((record) => asked.includes(record) && itemIds.has(record.itemId));
   }
 
   /**
@@ -471,8 +484,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           : performSkip;
       case "undo":
         {
-          const target = undoTarget(latestUndoRecord());
-          return target === null || target === activeId ? null : undoLast;
+          const target = undoTarget(latestUndoRecord(intent.asked));
+          return target === null || target === activeId
+            ? null
+            : () => undoLast(intent.asked);
         }
     }
   }
@@ -572,20 +587,24 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     const record = latestUndoRecord();
     const target = undoTarget(record);
     if (target !== null && target !== activeIdRef.current) {
-      requestNavigation({ type: "undo" });
+      requestNavigation({ type: "undo", asked: undoStackRef.current });
     } else {
       undoLast();
     }
   }
 
-  function undoLast() {
+  /** Undoes the newest record of those on the stack when the reviewer asked. */
+  function undoLast(asked: readonly UndoRecord[] = undoStackRef.current) {
     const stack = [...undoStackRef.current];
+    const later: UndoRecord[] = [];
     let record: UndoRecord | undefined;
-    // A record whose item has left the queue is dropped; try the one before.
     while ((record = stack.pop()) !== undefined) {
-      if (itemIds.has(record.itemId)) break;
+      // Added since the reviewer asked, so kept, on top, for a later undo.
+      if (!asked.includes(record)) later.unshift(record);
+      // A record whose item has left the queue is dropped; try the one before.
+      else if (itemIds.has(record.itemId)) break;
     }
-    setUndoStack(stack);
+    setUndoStack([...stack, ...later]);
     if (record === undefined) return;
 
     if (record.action === "flag") {
