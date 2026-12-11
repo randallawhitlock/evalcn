@@ -876,7 +876,7 @@ type SpanIssue =
   | { code: "out-of-range"; spanId: string }
   | { code: "empty-span"; spanId: string }
   | { code: "quote-mismatch"; spanId: string }
-  | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
+  | { code: "splits-surrogate-pair"; spanId: string; edge: "start" | "end" }
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };`;
 
@@ -2559,16 +2559,23 @@ export const componentDocs = {
           zero-based and included, and <code>end</code> is excluded, so{" "}
           <code>text.slice(start, end)</code> is always the span&apos;s{" "}
           <code>quote</code>. Where the browser has{" "}
-          <code>Intl.Segmenter</code>, a selection snaps outward to whole
-          characters as people see them, so an emoji, a flag or a letter with
-          a combining accent is never cut in half, and a span you pass in that
-          starts or ends inside one is rejected. Without{" "}
+          <code>Intl.Segmenter</code>, a selection made in the annotator snaps
+          outward to whole characters as people see them, so an emoji, a flag
+          or a letter with a combining accent is never cut in half. Without{" "}
           <code>Intl.Segmenter</code>, only surrogate pairs are kept together:
           combining marks, ZWJ sequences such as a family emoji, flags and{" "}
-          <code>\r\n</code> can be split by a selection, and spans that split
-          them are accepted. <code>getGraphemeSegmentation()</code> returns{" "}
+          <code>\r\n</code> can be split by a selection.{" "}
+          <code>getGraphemeSegmentation()</code> returns{" "}
           <code>&quot;code-point&quot;</code> in that case and{" "}
           <code>&quot;grapheme&quot;</code> otherwise, so you can detect it.
+        </>,
+        <>
+          Stored spans, the ones you pass in, are rejected only when an edge
+          splits a surrogate pair: half of an emoji or another character
+          outside the Basic Multilingual Plane. Browsers agree on that, so a
+          span saved in one browser loads the same way in every other one.
+          Edges inside a longer cluster, such as between a letter and its
+          accent or inside a joined emoji, are accepted.
         </>,
         <>
           Each span carries the <code>id</code> and the revision of the source
@@ -2691,7 +2698,9 @@ export const componentDocs = {
             sense against the text they were made on), offsets that
             aren&apos;t whole numbers, a range outside the text or with
             nothing in it, a quote that doesn&apos;t
-            match the text, a start or end in the middle of a character, an
+            match the text, a start or end that splits a surrogate pair (half
+            of an emoji or another character outside the Basic Multilingual
+            Plane), an
             unknown tag, or an overlap with another span.
             While any span is invalid, tagging, removing and submitting are
             off.
@@ -2933,7 +2942,8 @@ export const componentDocs = {
       "The keyboard textarea relies on the page's base styles to use the same font as the rendered text: Tailwind's preflight sets font: inherit on form controls. Without preflight it may fall back to the browser's default textarea font.",
       "Where the browser has Intl.Segmenter, sentence and character boundaries come from it and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
       "Touch selection isn't specially handled and hasn't been tested on touch devices.",
-      "Full character boundaries need Intl.Segmenter. Where it is missing, only surrogate pairs are kept together. A selection still keeps an emoji that is a single code point whole, but it can split a combining mark from its letter, a ZWJ sequence such as a family emoji, a flag or a \\r\\n line ending, and a span passed in that splits one of them is accepted rather than rejected. getGraphemeSegmentation() returns \"code-point\" in that mode, so your application can detect it. \"Select the whole sentence\" isn't shown there either, and the keyboard and mouse selection still work.",
+      "Full character boundaries need Intl.Segmenter. Where it is missing, only surrogate pairs are kept together. A selection still keeps an emoji that is a single code point whole, but it can split a combining mark from its letter, a ZWJ sequence such as a family emoji, a flag or a \\r\\n line ending. getGraphemeSegmentation() returns \"code-point\" in that mode, so your application can detect it. \"Select the whole sentence\" isn't shown there either, and the keyboard and mouse selection still work.",
+      "A stored span with an edge inside a longer cluster, such as between a letter and its accent, is accepted and drawn exactly as stored, so its highlight can start or end partway through a character as people see it.",
       "A tag's description is kept with the tag and is not displayed in this release.",
       "No virtualization. A very long text renders in full.",
       "Invalid configuration and invalid spans are rejected, not repaired: each shows an alert that says why.",

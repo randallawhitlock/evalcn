@@ -365,59 +365,79 @@ describe("span annotator state", () => {
     }
 
     it("rejects a span that ends inside a surrogate pair", () => {
+      // U+1F600 is one emoji, two UTF-16 code units.
       const text = "A\u{1F600}B";
-      expect(check(text, 1, 2)).toEqual([{ code: "splits-grapheme", spanId: "1-2", edge: "end" }]);
+      expect(check(text, 1, 2)).toEqual([{ code: "splits-surrogate-pair", spanId: "1-2", edge: "end" }]);
       expect(check(text, 1, 3)).toEqual([]);
     });
 
-    it("rejects a span that cuts a letter from its combining accent", () => {
+    it("reports the start edge when the span starts inside a surrogate pair, and the start first when both do", () => {
+      const text = "A\u{1F600}B";
+      expect(check(text, 2, 4)).toEqual([{ code: "splits-surrogate-pair", spanId: "2-4", edge: "start" }]);
+      expect(check(text, 1, 4)).toEqual([]);
+      expect(check("\u{1F600}\u{1F600}", 1, 3)).toEqual([
+        { code: "splits-surrogate-pair", spanId: "1-3", edge: "start" },
+      ]);
+    });
+
+    it("accepts an edge between a letter and its combining accent", () => {
       const text = "éx";
-      expect(check(text, 0, 1)).toEqual([{ code: "splits-grapheme", spanId: "0-1", edge: "end" }]);
+      expect(check(text, 0, 1)).toEqual([]);
+      expect(check(text, 1, 3)).toEqual([]);
       expect(check(text, 0, 2)).toEqual([]);
     });
 
-    it("rejects a span that ends right after the joiner in a ZWJ sequence", () => {
+    it("accepts an edge between emoji joined by a ZWJ, and still rejects one inside either emoji", () => {
       const text = "\u{1F469}‍\u{1F467}";
       expect(text.length).toBe(5);
-      expect(check(text, 0, 3)).toEqual([{ code: "splits-grapheme", spanId: "0-3", edge: "end" }]);
-      expect(check(text, 0, 5)).toEqual([]);
-    });
-
-    it("rejects a span that splits a flag between its two regional indicators", () => {
-      const text = "\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}";
-      expect(check(text, 0, 2)).toEqual([{ code: "splits-grapheme", spanId: "0-2", edge: "end" }]);
-      expect(check(text, 0, 4)).toEqual([]);
-      expect(check(text, 4, 8)).toEqual([]);
-    });
-
-    it("rejects a span that splits CR from LF, which form one character", () => {
-      const text = "a\r\nb";
-      expect(check(text, 0, 2)).toEqual([{ code: "splits-grapheme", spanId: "0-2", edge: "end" }]);
+      expect(check(text, 0, 2)).toEqual([]);
       expect(check(text, 0, 3)).toEqual([]);
+      expect(check(text, 3, 5)).toEqual([]);
+      expect(check(text, 0, 1)).toEqual([{ code: "splits-surrogate-pair", spanId: "0-1", edge: "end" }]);
+      expect(check(text, 4, 5)).toEqual([{ code: "splits-surrogate-pair", spanId: "4-5", edge: "start" }]);
     });
 
-    it("reports the start edge when the span starts inside a character, and the start first when both do", () => {
-      const text = "A\u{1F600}B";
-      expect(check(text, 2, 4)).toEqual([{ code: "splits-grapheme", spanId: "2-4", edge: "start" }]);
-      expect(check(text, 1, 4)).toEqual([]);
-      expect(check("\u{1F600}\u{1F600}", 1, 3)).toEqual([
-        { code: "splits-grapheme", spanId: "1-3", edge: "start" },
-      ]);
+    it("accepts an edge between an emoji and its skin-tone modifier", () => {
+      const text = "\u{1F44D}\u{1F3FD}";
+      expect(check(text, 0, 2)).toEqual([]);
+      expect(check(text, 2, 4)).toEqual([]);
+      expect(check(text, 0, 3)).toEqual([{ code: "splits-surrogate-pair", spanId: "0-3", edge: "end" }]);
+    });
+
+    it("accepts an edge between the two regional indicators of a flag", () => {
+      const text = "\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}";
+      expect(check(text, 0, 2)).toEqual([]);
+      expect(check(text, 2, 6)).toEqual([]);
+      expect(check(text, 0, 1)).toEqual([{ code: "splits-surrogate-pair", spanId: "0-1", edge: "end" }]);
+    });
+
+    it("accepts an edge inside an Indic conjunct", () => {
+      // Ka, virama, ssa: one character since Unicode 15.1, two before it.
+      const text = "क्ष";
+      expect(check(text, 0, 1)).toEqual([]);
+      expect(check(text, 0, 2)).toEqual([]);
+      expect(check(text, 2, 3)).toEqual([]);
+    });
+
+    it("accepts an edge between CR and LF", () => {
+      const text = "a\r\nb";
+      expect(check(text, 0, 2)).toEqual([]);
+      expect(check(text, 2, 4)).toEqual([]);
     });
 
     it("checks the quote before the character edges, and the edges before the tag", () => {
       const text = "A\u{1F600}B";
       expect(check(text, 1, 2, { quote: "A" })).toEqual([{ code: "quote-mismatch", spanId: "1-2" }]);
       expect(check(text, 1, 2, { tagId: "nope" })).toEqual([
-        { code: "splits-grapheme", spanId: "1-2", edge: "end" },
+        { code: "splits-surrogate-pair", spanId: "1-2", edge: "end" },
       ]);
     });
 
     it("describes each edge", () => {
-      expect(describeSpanIssue({ code: "splits-grapheme", spanId: "s", edge: "start" })).toBe(
+      expect(describeSpanIssue({ code: "splits-surrogate-pair", spanId: "s", edge: "start" })).toBe(
         'Span "s" starts in the middle of a character.',
       );
-      expect(describeSpanIssue({ code: "splits-grapheme", spanId: "s", edge: "end" })).toBe(
+      expect(describeSpanIssue({ code: "splits-surrogate-pair", spanId: "s", edge: "end" })).toBe(
         'Span "s" ends in the middle of a character.',
       );
     });
@@ -431,10 +451,37 @@ describe("span annotator state", () => {
       const at: SpanSource = { id: "g1", text, revision: "v1" };
       expect(getSpanAnnotatorCompletion(at, tags, spans)).toEqual({
         status: "invalid-spans",
-        issues: [{ code: "splits-grapheme", spanId: "x", edge: "end" }],
+        issues: [{ code: "splits-surrogate-pair", spanId: "x", edge: "end" }],
       });
       expect(getSpanAnnotatorDecision(at, tags, spans)).toBeNull();
       expect(spans).toEqual(copy);
+    });
+
+    it("gives the same result without Intl.Segmenter", () => {
+      const cases: readonly [string, number, number][] = [
+        ["A\u{1F600}B", 1, 2],
+        ["A\u{1F600}B", 2, 4],
+        ["A\u{1F600}B", 1, 3],
+        ["éx", 0, 1],
+        ["\u{1F469}‍\u{1F467}", 0, 3],
+        ["\u{1F44D}\u{1F3FD}", 0, 2],
+        ["\u{1F1FA}\u{1F1F8}", 0, 2],
+        ["क्ष", 0, 2],
+        ["a\r\nb", 0, 2],
+      ];
+      const results = () => cases.map(([text, start, end]) => check(text, start, end));
+      const withSegmenter = results();
+      expect(withSegmenter.filter((issues) => issues.length > 0)).toHaveLength(2);
+
+      // Only Segmenter matters to this module; the rest of Intl isn't used.
+      vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+      try {
+        expect(getGraphemeSegmentation()).toBe("code-point");
+        expect(results()).toEqual(withSegmenter);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(typeof Intl.Segmenter).toBe("function");
     });
   });
 
@@ -452,29 +499,15 @@ describe("span annotator state", () => {
       vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
       expect(getGraphemeSegmentation()).toBe("code-point");
 
-      const at = (text: string): SpanSource => ({ id: "g1", text, revision: "v1" });
-      const over = (text: string, start: number, end: number): Span => ({
-        id: `${start}-${end}`,
-        sourceId: "g1",
-        start,
-        end,
-        quote: text.slice(start, end),
-        revision: "v1",
-        tagId: "err",
-      });
-
       // A surrogate pair is still never split.
       const emoji = "A\u{1F600}B";
-      expect(validateSpans(at(emoji), tags, [over(emoji, 1, 2)])).toEqual([
-        { code: "splits-grapheme", spanId: "1-2", edge: "end" },
-      ]);
       expect(isGraphemeBoundary(emoji, 2)).toBe(false);
       expect(snapToGraphemes(emoji, { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
 
-      // The degraded mode: a letter and its combining accent can be split.
+      // The degraded mode: a letter and its combining accent count as two characters.
       const accent = "éx";
-      expect(validateSpans(at(accent), tags, [over(accent, 0, 1)])).toEqual([]);
       expect(isGraphemeBoundary(accent, 1)).toBe(true);
+      expect(snapToGraphemes(accent, { start: 0, end: 1 })).toEqual({ start: 0, end: 1 });
     });
 
     it("restores Intl.Segmenter after the stub", () => {
