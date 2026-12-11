@@ -498,7 +498,8 @@ interface WorkbenchPairItem {
   kind: "pairwise";
   id: string;
   // This version of the prompt, responses and criteria. Change it whenever
-  // any of them change. A draft belongs to one revision. Not empty.
+  // any of them change. A draft belongs to one revision. Not blank: empty or
+  // only whitespace is rejected.
   revision: string;
   title?: string;
   prompt?: string;
@@ -512,7 +513,8 @@ interface WorkbenchRubricItem {
   kind: "rubric";
   id: string;
   // This version of the prompt, response and rubric. Change it whenever any
-  // of them change. A draft belongs to one revision. Not empty.
+  // of them change. A draft belongs to one revision. Not blank: empty or
+  // only whitespace is rejected.
   revision: string;
   prompt?: string;
   response: RubricResponse;
@@ -2154,7 +2156,7 @@ export const componentDocs = {
           rubric item carries one response and its rubric.
         </>,
         <>
-          Every item also carries a <code>revision</code>, a non-empty string
+          Every item also carries a <code>revision</code>, a non-blank string
           that names this version of its content. Change it whenever the
           prompt, the responses, the criteria or the rubric change.
         </>,
@@ -2175,8 +2177,9 @@ export const componentDocs = {
           leaves an unsaved draft. Changing an item&apos;s revision, or
           removing the item from <code>items</code>, discards its draft for
           good: it doesn&apos;t come back if the old revision or the item
-          does. Drafts are not stored anywhere else, so a page reload loses
-          them.
+          does. Keep items in place while you refetch: an empty list in
+          between discards every draft. Drafts are not stored anywhere else,
+          so a page reload loses them.
         </>,
         <>
           There is no <code>mode</code>, <code>value</code> or{" "}
@@ -2211,11 +2214,11 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The pairs and rubric items, each with a stable, unique, non-empty{" "}
-            <code>id</code> and a non-empty <code>revision</code>. Duplicate
-            or empty ids are rejected with an alert that says why. An item
-            with an empty revision shows an alert that says why, and
-            can&apos;t be saved.
+            The pairs and rubric items, each with a stable, unique, non-blank{" "}
+            <code>id</code> and a non-blank <code>revision</code>. Duplicate
+            ids, and ids that are empty or only whitespace, are rejected with
+            an alert that says why. An item whose revision is empty or only
+            whitespace shows an alert that says why, and can&apos;t be saved.
           </>
         ),
       },
@@ -2418,7 +2421,7 @@ export const componentDocs = {
       "The install writes the composed files directly, because there is no public registry host yet for the block to point at. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards skips a shared file that matches, and asks before overwriting one you've edited. The workbench needs the versions it ships with. Once a host exists, the block will name those items by URL, and the files will keep the same paths.",
       "Each queue names its item region \"Item N of M\", whatever its label, so two workbenches on one page that show the same item repeat landmark names. Put one workbench on a page.",
       "No virtualization. A very long list of items renders in full.",
-      "Invalid configuration is rejected, not repaired. Duplicate or empty ids, empty revisions, invalid criteria and invalid rubrics each show an alert that says why.",
+      "Invalid configuration is rejected, not repaired. Duplicate ids, ids or revisions that are empty or only whitespace, invalid criteria and invalid rubrics each show an alert that says why.",
       "Items render as plain text. Treat model-generated text as untrusted and don't build markup from it.",
     ],
   },

@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -560,6 +560,38 @@ describe("HumanReviewWorkbench drafts and revisions", () => {
     await user.click(screen.getByRole("button", { name: "Next item" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByText("Rubric response")).toBeInTheDocument();
+  });
+
+  it("keeps the draft, its unsaved mark and its saved answers while ids and revisions stay the same", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    render(
+      <StrictMode>
+        <Harness recorder={recorder} />
+      </StrictMode>,
+    );
+    await answerPair(user);
+    await user.click(saveButton());
+    await screen.findByText("Rubric response");
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    await user.click(overallRadio(/Prefer A/));
+
+    // A new array with the same ids and revisions, as a refetch might give.
+    act(() => recorder.setItems([{ ...pair }, { ...rubricItem }]));
+    expect(overallRadio(/Prefer A/)).toBeChecked();
+    expect(accuracyRadio(/Prefer A/)).toBeChecked();
+    // Another item's new revision leaves this one alone.
+    act(() => recorder.setItems([{ ...pair }, { ...rubricItem, revision: "r2" }]));
+    expect(overallRadio(/Prefer A/)).toBeChecked();
+    expect(accuracyRadio(/Prefer A/)).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    await screen.findByText("Rubric response");
+    await user.click(screen.getByRole("button", { name: "Previous item" }));
+    expect(overallRadio(/Prefer B/)).toBeChecked();
+    expect(accuracyRadio(/Prefer A/)).toBeChecked();
   });
 
   it("doesn't bring a draft back when the revision returns to the one it was made for", async () => {
