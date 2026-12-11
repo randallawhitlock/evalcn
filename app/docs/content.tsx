@@ -2100,7 +2100,11 @@ export const componentDocs = {
           <code>rubric-scorer-scoring.ts</code>. It adds the{" "}
           <code>diff</code> package, which Pairwise Compare uses, and the shadcn{" "}
           <code>utils</code> helper. If you installed one of those components
-          already, the shared files are written again with the same content.
+          already, shadcn skips each file that matches what the block
+          installs. It asks before overwriting a file that differs, such as
+          one you&apos;ve edited, and <code>--overwrite</code> replaces it
+          without asking. The workbench needs the versions it ships with: if
+          you keep your own copy, the workbench imports that copy instead.
         </>
       ),
     },
@@ -2241,6 +2245,7 @@ export const componentDocs = {
         name: "blind",
         type: "boolean",
         required: false,
+        defaultValue: "false",
         description:
           "Hides response labels in pairs and rubric items. This is not a security boundary: the labels are still in the data you pass in.",
       },
@@ -2248,6 +2253,7 @@ export const componentDocs = {
         name: "showDiff",
         type: "boolean",
         required: false,
+        defaultValue: "false",
         description: "Passed to Pairwise Compare for every pair.",
       },
       {
@@ -2344,7 +2350,7 @@ export const componentDocs = {
       "An item that can't be saved yet says which answers are missing, by name, in an alert. A configuration error, such as a repeated id or an invalid rubric, is also an alert and says why.",
       "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item appears in an alert.",
       "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from. After a save or a move, focus goes back to the item or the save button instead of being dropped to the page.",
-      "Differences between two responses are highlighted neutrally, with visually hidden text, so the highlight is not the only signal. Neither added nor removed text is treated as better.",
+      "Diff highlighting is off unless showDiff is set. When it is on, differences between a pair's two responses are highlighted neutrally, with visually hidden text, so the highlight is not the only signal. Neither added nor removed text is treated as better.",
       "The layout follows the width of the component's container, not the viewport. Colors come from the shadcn tokens, so it follows light and dark themes.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
@@ -2353,7 +2359,6 @@ export const componentDocs = {
       "Save each judgment yourself, and set the item's status when the save resolves. The workbench keeps no record of its own.",
       "Decide the order of the items and of each pair's responses. The workbench never shuffles anything while rendering.",
       "Keep model identities out of the browser when a review has to be truly blind. Hiding a label doesn't hide it from the page data.",
-      "Keep drafts if you want them kept. The workbench holds them in memory only, and warns before a reviewer leaves one.",
       "Decide what undoing a saved judgment means. The queue tells you with onUndo and never assumes your backend reverted anything.",
       "Don't present synthetic items as real model output. Label them, as the demo above does.",
       <>
@@ -2367,7 +2372,8 @@ export const componentDocs = {
       "It takes pairs and rubrics only. There is no span tagging in the workbench; the Span Annotator is a separate component.",
       "There is no mode prop. The workbench is always the outer component that owns the form, so it can't be embedded inside another form. To put a pair or a rubric inside your own form, use Pairwise Compare or Rubric Scorer in embedded mode directly.",
       "There is no value or onValueChange either. The drafts are internal, so you can't set or read an answer from outside before it is saved.",
-      "The install writes the composed files directly, because there is no public registry host yet for the block to point at. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards overwrites a shared file with identical content. Once a host exists, the block will name those items by URL, and the files will keep the same paths.",
+      "The install writes the composed files directly, because there is no public registry host yet for the block to point at. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards skips a shared file that matches, and asks before overwriting one you've edited. The workbench needs the versions it ships with. Once a host exists, the block will name those items by URL, and the files will keep the same paths.",
+      "Each queue names its item region \"Item N of M\", whatever its label, so two workbenches on one page that show the same item repeat landmark names. Put one workbench on a page.",
       "No virtualization. A very long list of items renders in full.",
       "Invalid configuration is rejected, not repaired. Duplicate or empty ids, invalid criteria and invalid rubrics each show an alert that says why.",
       "Items render as plain text. Treat model-generated text as untrusted and don't build markup from it.",
