@@ -1,0 +1,105 @@
+import { readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+interface RegistryFile {
+  path: string;
+  type: string;
+  target: string;
+}
+
+interface RegistryItem {
+  name: string;
+  type: string;
+  dependencies?: string[];
+  registryDependencies?: string[];
+  meta?: { since?: string };
+  files: RegistryFile[];
+}
+
+const root = resolve(__dirname, "../..");
+const registry = JSON.parse(readFileSync(resolve(root, "registry.json"), "utf8")) as {
+  items: RegistryItem[];
+};
+
+const SINCE: Record<string, string> = {
+  "pairwise-compare": "0.1.0",
+  "rubric-scorer": "0.2.0",
+  "review-queue": "0.3.0",
+  "human-review-workbench": "0.3.0",
+  "eval-matrix": "0.4.0",
+  "model-leaderboard": "0.4.0",
+  "span-annotator": "0.5.0",
+};
+
+describe("registry.json items", () => {
+  it("lists exactly the expected items, the block right after review-queue", () => {
+    expect(registry.items.map((item) => item.name)).toEqual([
+      "pairwise-compare",
+      "rubric-scorer",
+      "review-queue",
+      "human-review-workbench",
+      "eval-matrix",
+      "model-leaderboard",
+      "span-annotator",
+    ]);
+  });
+
+  it("resolves every relative import of an item's files inside that item", () => {
+    for (const item of registry.items) {
+      const own = new Set(item.files.map((file) => file.path));
+      for (const file of item.files) {
+        const source = readFileSync(resolve(root, file.path), "utf8");
+        const specifiers = [...source.matchAll(/\bfrom\s*["'](\.\/[^"']+)["']/g)].map(
+          (match) => match[1],
+        );
+        for (const specifier of specifiers) {
+          const base = `registry/evalcn/ui/${specifier.slice(2)}`;
+          const found = [`${base}.ts`, `${base}.tsx`].filter((candidate) =>
+            own.has(candidate),
+          );
+          expect(
+            found.length,
+            `${item.name}: ${file.path} imports ${specifier}, which is not in the item's files`,
+          ).toBe(1);
+        }
+      }
+    }
+  });
+
+  it("gives every item a meta.since version", () => {
+    for (const item of registry.items) {
+      expect(item.meta?.since, item.name).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(item.meta?.since, item.name).toBe(SINCE[item.name]);
+    }
+  });
+
+  it("installs every file under @components/evalcn/ with the file's own name", () => {
+    for (const item of registry.items) {
+      for (const file of item.files) {
+        expect(file.target, `${item.name}: ${file.path}`).toBe(
+          `@components/evalcn/${basename(file.path)}`,
+        );
+      }
+    }
+  });
+
+  it("lists the block as a registry:block with the diff dependency", () => {
+    const block = registry.items.find((item) => item.name === "human-review-workbench");
+    expect(block?.type).toBe("registry:block");
+    expect(block?.dependencies).toEqual(["diff@^9.0.0"]);
+    expect(block?.registryDependencies).toEqual(["utils"]);
+    expect(block?.files.map((file) => basename(file.path))).toEqual([
+      "human-review-workbench.tsx",
+      "review-queue.tsx",
+      "review-queue-state.ts",
+      "pairwise-compare.tsx",
+      "rubric-scorer.tsx",
+      "rubric-scorer-scoring.ts",
+    ]);
+    for (const file of block?.files ?? []) {
+      expect(file.type).toBe("registry:component");
+    }
+  });
+});
