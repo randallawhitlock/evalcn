@@ -827,7 +827,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           ref={itemRegionRef}
           role="region"
           tabIndex={-1}
-          aria-label={`Item ${activeIndex + 1} of ${items.length}`}
+          aria-label={`${label}: Item ${activeIndex + 1} of ${items.length}`}
           data-slot="review-queue-item"
           className={focusRing}
         >

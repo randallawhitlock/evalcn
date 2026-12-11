@@ -202,8 +202,67 @@ describe("ReviewQueue rendering and navigation", () => {
       screen.getByText("1 of 3 completed, 0 skipped, 0 flagged"),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "Item 2 of 3" }),
+      screen.getByRole("region", { name: "Review queue: Item 2 of 3" }),
     ).toBeInTheDocument();
+  });
+
+  it("names the item region with the queue's label, so two queues stay distinguishable", () => {
+    const pair: readonly ReviewQueueItem[] = [{ id: "x" }, { id: "y" }];
+    const queue = (label: string) => (
+      <ReviewQueue
+        label={label}
+        items={pair}
+        activeId="y"
+        onActiveIdChange={() => {}}
+        statuses={{}}
+        getCompletion={() => ({ complete: true })}
+        onComplete={() => {}}
+        renderItem={() => <p>Body</p>}
+      />
+    );
+    render(
+      <>
+        {queue("Support replies")}
+        {queue("Safety checks")}
+      </>,
+    );
+
+    const names = screen
+      .getAllByRole("region", { name: /Item \d+ of \d+$/ })
+      .map((region) => region.getAttribute("aria-label"));
+    expect(names).toEqual([
+      "Support replies: Item 2 of 2",
+      "Safety checks: Item 2 of 2",
+    ]);
+    expect(
+      screen.getByRole("region", { name: /^Support replies: Item 2 of 2$/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: /^Safety checks: Item 2 of 2$/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("has no axe violations, landmark-unique included, for two queues at the same position", async () => {
+    const pair: readonly ReviewQueueItem[] = [{ id: "x" }, { id: "y" }];
+    const queue = (label: string) => (
+      <ReviewQueue
+        label={label}
+        items={pair}
+        activeId="x"
+        onActiveIdChange={() => {}}
+        statuses={{}}
+        getCompletion={() => ({ complete: true })}
+        onComplete={() => {}}
+        renderItem={() => <p>Body</p>}
+      />
+    );
+    const { container } = render(
+      <main>
+        {queue("Support replies")}
+        {queue("Safety checks")}
+      </main>,
+    );
+    expect(await axe(container, { rules: { "landmark-unique": { enabled: true } } })).toHaveNoViolations();
   });
 
   it("omits the flagged count when flagging is not wired", () => {
@@ -372,7 +431,7 @@ describe("ReviewQueue saving", () => {
     act(() => setActiveId("a"));
     await act(async () => pending.resolve());
     expect(calls).toEqual([]);
-    expect(screen.getByRole("region", { name: "Item 1 of 3" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 1 of 3" })).toBeInTheDocument();
   });
 
   it("announces the same message again when it repeats", async () => {
@@ -468,11 +527,11 @@ describe("ReviewQueue saving", () => {
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
     await user.click(screen.getByRole("button", { name: "Next item" }));
     // The consumer has not committed "b" yet, so "a" is still active.
-    expect(screen.getByRole("region", { name: "Item 1 of 3" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 1 of 3" })).toBeInTheDocument();
     await act(async () => pending.resolve());
     expect(calls).toEqual([["b", "next"]]);
     act(() => setActiveId("b"));
-    expect(screen.getByRole("region", { name: "Item 2 of 3" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 2 of 3" })).toBeInTheDocument();
   });
 
   it("does not advance when the reviewer left and came back before the save resolved", async () => {
@@ -489,7 +548,7 @@ describe("ReviewQueue saving", () => {
       ["b", "next"],
       ["a", "previous"],
     ]);
-    expect(screen.getByRole("region", { name: "Item 1 of 3" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 1 of 3" })).toBeInTheDocument();
   });
 
   it("allows a second item to save while the first is still pending", async () => {
@@ -634,7 +693,7 @@ describe("ReviewQueue saving", () => {
     screen.getByRole("textbox", { name: "Note for a" }).focus();
     await user.keyboard("{Control>}{Enter}{/Control}");
     await waitFor(() =>
-      expect(screen.getByRole("region", { name: "Item 2 of 3" })).toHaveFocus(),
+      expect(screen.getByRole("region", { name: "Review queue: Item 2 of 3" })).toHaveFocus(),
     );
   });
 
@@ -671,7 +730,7 @@ describe("ReviewQueue focus recovery", () => {
     loseFocus();
     await act(async () => pending.resolve());
     await waitFor(() =>
-      expect(screen.getByRole("region", { name: "Item 2 of 3" })).toHaveFocus(),
+      expect(screen.getByRole("region", { name: "Review queue: Item 2 of 3" })).toHaveFocus(),
     );
   });
 
@@ -716,7 +775,7 @@ describe("ReviewQueue focus recovery", () => {
     });
     screen.getByRole("textbox", { name: "Note for a" }).focus();
     act(() => setActiveId("c"));
-    expect(screen.getByRole("region", { name: "Item 3 of 3" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "Review queue: Item 3 of 3" })).toHaveFocus();
   });
 
   it("does not take focus from the toolbar when activeId changes", async () => {
@@ -1202,7 +1261,7 @@ describe("ReviewQueue draft protection", () => {
     expect(onDraftDiscard).toHaveBeenCalledWith("a");
     expect(calls).toEqual([["c", "next"]]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Item 2 of 2" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 2 of 2" })).toBeInTheDocument();
   });
 
   it("keeps the draft when the chosen item left the list while asking", async () => {
@@ -1219,7 +1278,7 @@ describe("ReviewQueue draft protection", () => {
     expect(onDraftDiscard).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Item 1 of 2" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 1 of 2" })).toBeInTheDocument();
     expectDraftKeptMessage();
   });
 
@@ -1239,7 +1298,7 @@ describe("ReviewQueue draft protection", () => {
     expect(calls).toEqual([]);
     expect(recorder.skips).toEqual([]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Item 2 of 2" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review queue: Item 2 of 2" })).toBeInTheDocument();
     expectDraftKeptMessage();
   });
 

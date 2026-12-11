@@ -1735,7 +1735,8 @@ export const componentDocs = {
         name: "label",
         type: "string",
         required: true,
-        description: "Names the queue's form and region.",
+        description:
+          "Names the queue's form and the item region. The region's name is this label followed by the position, such as \"Support replies: Item 2 of 5\".",
       },
       {
         name: "items",
@@ -1943,6 +1944,7 @@ export const componentDocs = {
         status and flags are written as text, never shown by color alone.
       </>,
       "The item list is a disclosure with native buttons, and each item reads its status, its flag and a failed save in words.",
+      "The active item is a labelled region named with the queue's label and its position, such as \"Support replies: Item 2 of 5\". Give each queue its own label when several share a page, so each region has a distinct name.",
       "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item, an incomplete item and a configuration error appear in an alert. A save that fails after the reviewer has moved to another item is announced in the live region instead (\"Item 2 was not saved.\"), and that item reads \"not saved\" in the item list until a save for it succeeds.",
       "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from. If the move can no longer happen when the reviewer chooses Discard changes, for example because its target left the list, the draft is kept and the live region says \"That move is no longer available, so your draft was kept.\"",
       "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page.",
