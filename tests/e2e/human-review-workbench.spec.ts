@@ -1,0 +1,202 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+// Precaution carried over from tests/e2e/review-queue.spec.ts: axe crashes
+// Firefox's content process (signal 11) on some pages. It has not been
+// verified for this page: Firefox was not available when this spec was
+// written. Chromium and WebKit run every axe test; Firefox runs every other
+// test, and skips the axe test unless EVALCN_E2E_FIREFOX_AXE=1 is set.
+// Setting it in a CI run checks whether the crash still happens on this page.
+// If that run passes in Firefox, remove the skip.
+const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
+
+async function gotoExample(page: Page, params: Record<string, string> = {}) {
+  const query = new URLSearchParams(params).toString();
+  await page.goto(
+    `/examples/human-review-workbench${query ? `?${query}` : ""}`
+  );
+  // Interact only after React has hydrated the controlled inputs.
+  await expect(page.getByTestId("example-container")).toHaveAttribute(
+    "data-hydrated",
+    "true"
+  );
+}
+
+function activeItem(page: Page): Locator {
+  return page.getByRole("region", { name: /^Item \d+ of \d+$/ });
+}
+
+/** One radio of a named group inside the active item. */
+function choice(page: Page, group: RegExp, name: RegExp): Locator {
+  return activeItem(page)
+    .getByRole("group", { name: group })
+    .getByRole("radio", { name });
+}
+
+/**
+ * Whether focus is on one of the locator's elements. It counts matches of the
+ * locator that also match :focus, instead of evaluating a function over the
+ * elements: in Firefox, Playwright's evaluate and evaluateAll on a locator
+ * chained from a regex-named region crash the page's content process, and
+ * count does not.
+ */
+async function hasFocus(locator: Locator) {
+  return (await locator.and(locator.page().locator(":focus")).count()) > 0;
+}
+
+/**
+ * Chooses an option of a named radio group with the keyboard alone: Tab until
+ * focus enters the group, then arrow keys (which select, as in any native
+ * radio group) until the wanted option is checked.
+ */
+async function chooseWithKeyboard(page: Page, group: RegExp, option: RegExp) {
+  const radios = activeItem(page).getByRole("group", { name: group }).getByRole("radio");
+  const target = choice(page, group, option);
+
+  for (let presses = 0; presses < 60; presses++) {
+    if (await hasFocus(radios)) break;
+    await page.keyboard.press("Tab");
+  }
+  expect(await hasFocus(radios), `focus reached the ${group} group`).toBe(true);
+
+  for (let presses = 0; presses < 12 && !(await target.isChecked()); presses++) {
+    if (await hasFocus(target)) {
+      await page.keyboard.press("Space");
+    } else {
+      await page.keyboard.press("ArrowDown");
+    }
+  }
+  await expect(target).toBeChecked();
+}
+
+async function savedJudgments(page: Page) {
+  const text = await page.getByTestId("saved-judgments").innerText();
+  return JSON.parse(text) as { itemId: string; kind: string }[];
+}
+
+test.describe("Human Review Workbench", () => {
+  test("completes three pairs and two rubric items from the keyboard", async ({
+    page,
+  }) => {
+    await gotoExample(page, { width: "320" });
+
+    const live = page.locator("[aria-live]").filter({ hasText: /item/i });
+    const overall = /^(Overall|Your preference)/;
+
+    // Pairs 1 and 3 have one overall preference. Pair 2 also has a required
+    // accuracy question. Each save is Ctrl+Enter from inside the item.
+    await expect(page.getByRole("region", { name: "Item 1 of 5" })).toBeVisible();
+    await chooseWithKeyboard(page, overall, /^Prefer A/);
+    await page.keyboard.press("Control+Enter");
+    await expect(live).toContainText("Saved item 1.");
+
+    await expect(page.getByRole("region", { name: "Item 2 of 5" })).toBeVisible();
+    await chooseWithKeyboard(page, /^Accuracy/, /^Prefer A/);
+    await chooseWithKeyboard(page, overall, /^Prefer B/);
+    await page.keyboard.press("Control+Enter");
+    await expect(live).toContainText("Saved item 2.");
+
+    await expect(page.getByRole("region", { name: "Item 3 of 5" })).toBeVisible();
+    await chooseWithKeyboard(page, overall, /^Tie/);
+    await page.keyboard.press("Control+Enter");
+    await expect(live).toContainText("Saved item 3.");
+
+    for (const item of [4, 5]) {
+      await expect(
+        page.getByRole("region", { name: `Item ${item} of 5` })
+      ).toBeVisible();
+      await chooseWithKeyboard(page, /^Clarity/, /Clear/);
+      await chooseWithKeyboard(page, /^Cites a source/, /^Yes/);
+      // The button is reached by keyboard, as a user without a shortcut would.
+      const save = page.getByRole("button", { name: /^Save/ });
+      for (let presses = 0; presses < 40 && !(await hasFocus(save)); presses++) {
+        await page.keyboard.press("Tab");
+      }
+      await expect(save).toBeFocused();
+      await page.keyboard.press("Enter");
+      if (item < 5) await expect(live).toContainText(`Saved item ${item}.`);
+    }
+
+    await expect(live).toContainText("All items reviewed.");
+    await expect(page.getByText("5 of 5 completed")).toBeVisible();
+
+    const judgments = await savedJudgments(page);
+    expect(judgments.map((judgment) => judgment.itemId)).toEqual([
+      "wb-pair-1",
+      "wb-pair-2",
+      "wb-pair-3",
+      "wb-rubric-1",
+      "wb-rubric-2",
+    ]);
+    expect(judgments.map((judgment) => judgment.kind)).toEqual([
+      "pairwise",
+      "pairwise",
+      "pairwise",
+      "rubric",
+      "rubric",
+    ]);
+  });
+
+  test("keeps the draft and the item after a rejected save, then saves on retry", async ({
+    page,
+  }) => {
+    await gotoExample(page, { fail: "wb-rubric-1" });
+
+    // Reach item 4 with Next, then answer it.
+    const next = page.getByRole("button", { name: /^Next item/ });
+    for (let item = 2; item <= 4; item++) {
+      await next.focus();
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("region", { name: `Item ${item} of 5` })
+      ).toBeVisible();
+    }
+
+    await chooseWithKeyboard(page, /^Clarity/, /Clear/);
+    await chooseWithKeyboard(page, /^Cites a source/, /^Yes/);
+    await page.keyboard.press("Control+Enter");
+
+    // Next.js adds its own empty route-announcer alert, so match by text.
+    await expect(
+      page.getByRole("alert").filter({ hasText: /\S/ })
+    ).toHaveText(
+      "Item 4 was not saved. Your answers are kept, so you can try again."
+    );
+    await expect(page.getByRole("region", { name: "Item 4 of 5" })).toBeVisible();
+    await expect(choice(page, /^Clarity/, /Clear/)).toBeChecked();
+    await expect(choice(page, /^Cites a source/, /^Yes/)).toBeChecked();
+    expect(
+      (await savedJudgments(page)).some(
+        (judgment) => judgment.itemId === "wb-rubric-1"
+      )
+    ).toBe(false);
+    await expect(page.getByRole("button", { name: /^Save/ })).toBeEnabled();
+  });
+
+  // All axe rules, including color-contrast, scoped to the harness so that
+  // site chrome around it is not part of this component's spec.
+  const scan = (page: Page) =>
+    new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
+
+  test("has no axe violations in light and dark themes", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1",
+      FIREFOX_AXE_CRASH
+    );
+
+    const cases: Record<string, string>[] = [
+      { state: "fresh", theme: "light" },
+      { state: "fresh", theme: "dark" },
+      { state: "finished", theme: "light" },
+      { state: "finished", theme: "dark" },
+    ];
+    for (const params of cases) {
+      await gotoExample(page, params);
+      const { violations } = await scan(page);
+      expect(violations, JSON.stringify(params)).toEqual([]);
+    }
+  });
+});
