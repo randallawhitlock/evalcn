@@ -65,8 +65,8 @@ export function RubricRejectedSubmitState() {
   return (
     <div className="space-y-3">
       <p className="max-w-[75ch] text-sm text-muted-foreground">
-        Submitting this one will fail on purpose. Every answer is filled in, so
-        you can submit right away.
+        Submitting this one will fail on purpose. Every required answer is
+        filled in, so you can submit right away.
       </p>
       <RubricScorer
         rubric={titled("Support reply quality, rejected submit (synthetic)")}
