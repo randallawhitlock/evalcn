@@ -211,10 +211,10 @@ describe("span annotator state", () => {
   });
 
   it("snaps to grapheme boundaries", () => {
-    const family = "👨‍👩‍👧";
+    const family = "👨\u200D👩\u200D👧";
     const emoji = `a${family}b`;
     expect(snapToGraphemes(emoji, { start: 3, end: 4 })).toEqual({ start: 1, end: 1 + family.length });
-    expect(snapToGraphemes("éx", { start: 1, end: 3 })).toEqual({ start: 0, end: 3 });
+    expect(snapToGraphemes("e\u0301x", { start: 1, end: 3 })).toEqual({ start: 0, end: 3 });
     expect(snapToGraphemes("🇫🇷", { start: 1, end: 3 })).toEqual({ start: 0, end: 4 });
     const lone = snapToGraphemes("😀😀", { start: 1, end: 3 });
     expect(lone).toEqual({ start: 0, end: 4 });
@@ -381,14 +381,14 @@ describe("span annotator state", () => {
     });
 
     it("accepts an edge between a letter and its combining accent", () => {
-      const text = "éx";
+      const text = "e\u0301x";
       expect(check(text, 0, 1)).toEqual([]);
       expect(check(text, 1, 3)).toEqual([]);
       expect(check(text, 0, 2)).toEqual([]);
     });
 
     it("accepts an edge between emoji joined by a ZWJ, and still rejects one inside either emoji", () => {
-      const text = "\u{1F469}‍\u{1F467}";
+      const text = "\u{1F469}\u200D\u{1F467}";
       expect(text.length).toBe(5);
       expect(check(text, 0, 2)).toEqual([]);
       expect(check(text, 0, 3)).toEqual([]);
@@ -462,8 +462,8 @@ describe("span annotator state", () => {
         ["A\u{1F600}B", 1, 2],
         ["A\u{1F600}B", 2, 4],
         ["A\u{1F600}B", 1, 3],
-        ["éx", 0, 1],
-        ["\u{1F469}‍\u{1F467}", 0, 3],
+        ["e\u0301x", 0, 1],
+        ["\u{1F469}\u200D\u{1F467}", 0, 3],
         ["\u{1F44D}\u{1F3FD}", 0, 2],
         ["\u{1F1FA}\u{1F1F8}", 0, 2],
         ["क्ष", 0, 2],
@@ -505,7 +505,7 @@ describe("span annotator state", () => {
       expect(snapToGraphemes(emoji, { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
 
       // The degraded mode: a letter and its combining accent count as two characters.
-      const accent = "éx";
+      const accent = "e\u0301x";
       expect(isGraphemeBoundary(accent, 1)).toBe(true);
       expect(snapToGraphemes(accent, { start: 0, end: 1 })).toEqual({ start: 0, end: 1 });
     });
@@ -520,8 +520,8 @@ describe("span annotator state", () => {
     const boundaries = (text: string) =>
       Array.from({ length: text.length + 1 }, (_, offset) => isGraphemeBoundary(text, offset));
     expect(boundaries("A\u{1F600}B")).toEqual([true, true, false, true, true]);
-    expect(boundaries("éx")).toEqual([true, false, true, true]);
-    expect(boundaries("\u{1F469}‍\u{1F467}")).toEqual([true, false, false, false, false, true]);
+    expect(boundaries("e\u0301x")).toEqual([true, false, true, true]);
+    expect(boundaries("\u{1F469}\u200D\u{1F467}")).toEqual([true, false, false, false, false, true]);
     expect(boundaries("\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}")).toEqual([
       true, false, false, false, true, false, false, false, true,
     ]);

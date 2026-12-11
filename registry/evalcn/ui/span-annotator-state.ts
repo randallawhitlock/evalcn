@@ -366,7 +366,14 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
   };
 }
 
-/** The sentence holding the offset. An offset outside the text gets the last sentence. */
+/**
+ * The sentence holding the offset. An offset outside the text gets the last
+ * sentence.
+ *
+ * Needs Intl.Segmenter. Where it is missing, any text but an empty one throws
+ * a TypeError. Check getGraphemeSegmentation() === "grapheme" first, as the
+ * component does before it shows "Select the whole sentence".
+ */
 export function sentenceRangeAt(text: string, offset: number): SpanRange | null {
   if (text.length === 0) return null;
   const segments = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);

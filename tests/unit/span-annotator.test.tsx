@@ -798,8 +798,8 @@ describe("SpanAnnotator", () => {
 
     // From between "e" and its combining accent to inside the family emoji:
     // both ends grow outward to whole graphemes.
-    selectInTextarea(textarea, value.indexOf("é") + 1, value.indexOf(family) + 3);
-    const snapped = `é serves ${family}`;
+    selectInTextarea(textarea, value.indexOf("e\u0301") + 1, value.indexOf(family) + 3);
+    const snapped = `e\u0301 serves ${family}`;
     expect(statusLine(`Selected: “${snapped}”`)).toBeInTheDocument();
 
     // A collapsed selection clears the pending range.
@@ -863,7 +863,7 @@ describe("SpanAnnotator", () => {
     const start = source.text.indexOf("Its");
     const end = source.text.indexOf("\tTickets");
     const quote = source.text.slice(start, end);
-    expect(quote).toBe(`Its café serves ${family} meals.\r\n`);
+    expect(quote).toBe(`Its cafe\u0301 serves ${family} meals.\r\n`);
     expect(statusLine(`Selected: “${quote}”`)).toBeInTheDocument();
 
     fireEvent.keyDown(textarea, { key: "Enter" });

@@ -135,17 +135,17 @@ export const edgeCasePairs = [
       id: "edge-multilingual-a",
       label: "Synthetic model A",
       content:
-        "مرحبا بالعالم! أهلاً وسهلاً. 👋🏽 👩‍💻 🇯🇵\n" +
+        "مرحبا بالعالم! أهلاً وسهلاً. 👋🏽 👩\u200D💻 🇯🇵\n" +
         // "café" and "niño" written with combining marks (U+0301, U+0303).
-        "café and niño",
+        "cafe\u0301 and niño",
     },
     responseB: {
       id: "edge-multilingual-b",
       label: "Synthetic model B",
       content:
-        "مرحبا يا صديقي! 👍🏽 🧑‍🤝‍🧑 🇪🇬\n" +
+        "مرحبا يا صديقي! 👍🏽 🧑\u200D🤝\u200D🧑 🇪🇬\n" +
         // Stacked combining marks on "Z" (U+0324, U+0354, U+0367).
-        "Z̤͔ͧalgo and café",
+        "Z̤͔ͧalgo and cafe\u0301",
     },
   },
   {
