@@ -1349,6 +1349,19 @@ describe("SpanAnnotator when the source changes", () => {
     expectNothingPending();
   });
 
+  it("drops the selection when the text changes, and doesn't bring it back when the text returns", async () => {
+    const corrected = { ...source, text: source.text.replace("1990", "1991") };
+    const { container, rerender } = render(<PerSource current={source} />);
+    await selectMuseum(container);
+
+    // The same id and revision throughout; only the text changes.
+    rerender(<PerSource current={corrected} />);
+    expectNothingPending();
+    rerender(<PerSource current={source} />);
+    expect(withoutDecorations(textBlock(container))).toBe(source.text);
+    expectNothingPending();
+  });
+
   it("clears the page selection in the text, so a later selectionchange can't bring it back", async () => {
     const { container, rerender } = render(<PerSource current={source} />);
     await selectMuseum(container);

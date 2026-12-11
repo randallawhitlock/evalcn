@@ -470,8 +470,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // Each new source id or revision starts a new generation, so pending,
   // keyboard, announcement and error state from an earlier source never shows
   // on the current one, even when both have the same text.
-  // A new text alone keeps the generation, but it can still take away the
-  // focused control, so it is tracked too.
+  // A new text alone keeps the generation, and keyboard mode and the
+  // announcement, but it clears the pending selection, which belonged to the
+  // old text, and it can take away the focused control, so it is tracked too.
   const itemKey = JSON.stringify([source.id, source.revision]);
   const [item, setItem] = useState({ key: itemKey, text, generation: 0 });
 
@@ -483,8 +484,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       focusWasInside: root !== null && root.contains(root.ownerDocument.activeElement),
     };
     setItem({ key: itemKey, text, generation: newSource ? item.generation + 1 : item.generation });
+    // Cleared on any change of text, so the old selection can't come back if
+    // the old text does.
+    setPending(null);
     if (newSource) {
-      setPending(null);
       setKeyboardMode(false);
       setAnnouncement("");
       keyboardEntry.current = null;
@@ -509,7 +512,8 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const canSubmit =
     !isDisabled && (completion.status === "complete" || completion.status === "incomplete");
 
-  // The text check stays: a consumer can change the text without changing the revision.
+  // The text check stays as a second guard: a consumer can change the text
+  // without changing the revision, and a text change already clears pending.
   const pendingRange: SpanRange | null =
     pending !== null && pending.generation === generation && pending.text === text
       ? { start: pending.start, end: pending.end }
