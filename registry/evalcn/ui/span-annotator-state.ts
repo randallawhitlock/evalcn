@@ -298,25 +298,6 @@ export function getGraphemeSegmentation(): "grapheme" | "code-point" {
 }
 
 /**
- * A boundary test for one text. With Intl.Segmenter it segments the text
- * once, however many offsets are checked.
- */
-function graphemeBoundaryTest(text: string): (offset: number) => boolean {
-  const segments =
-    getGraphemeSegmentation() === "grapheme"
-      ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)
-      : null;
-  return (offset) => {
-    if (!Number.isInteger(offset) || offset < 0 || offset > text.length) return false;
-    if (offset === 0 || offset === text.length) return true;
-    if (segments === null) {
-      return !(isHighSurrogate(text.charCodeAt(offset - 1)) && isLowSurrogate(text.charCodeAt(offset)));
-    }
-    return segments.containing(offset)?.index === offset;
-  };
-}
-
-/**
  * Whether `offset` falls between two graphemes of `text`. 0 and `text.length`
  * always do. An offset outside the text, or not a whole number, doesn't.
  *
@@ -326,7 +307,11 @@ function graphemeBoundaryTest(text: string): (offset: number) => boolean {
  * says which mode is in use.
  */
 export function isGraphemeBoundary(text: string, offset: number): boolean {
-  return graphemeBoundaryTest(text)(offset);
+  if (!Number.isInteger(offset) || offset < 0 || offset > text.length) return false;
+  if (offset === 0 || offset === text.length) return true;
+  if (getGraphemeSegmentation() === "code-point") return !splitsSurrogatePair(text, offset);
+  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+  return segments.containing(offset)?.index === offset;
 }
 
 /**
@@ -346,12 +331,8 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
   let end = Math.max(a, b);
 
   if (getGraphemeSegmentation() === "code-point") {
-    if (start > 0 && isLowSurrogate(text.charCodeAt(start)) && isHighSurrogate(text.charCodeAt(start - 1))) {
-      start -= 1;
-    }
-    if (end > 0 && end < text.length && isLowSurrogate(text.charCodeAt(end)) && isHighSurrogate(text.charCodeAt(end - 1))) {
-      end += 1;
-    }
+    if (splitsSurrogatePair(text, start)) start -= 1;
+    if (splitsSurrogatePair(text, end)) end += 1;
     return { start, end };
   }
 
