@@ -1446,6 +1446,99 @@ describe("SpanAnnotator when the source changes", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  /** Focus on a control, then change the revision and keep the same id and text. */
+  it.each([
+    [
+      "a tag button, which turns off with the dropped selection",
+      async (container: HTMLElement) => {
+        await selectMuseum(container);
+        return tagButton("UNC Unclear");
+      },
+    ],
+    [
+      "Clear selection, which turns off with the dropped selection",
+      async (container: HTMLElement) => {
+        await selectMuseum(container);
+        return screen.getByRole("button", { name: "Clear selection" });
+      },
+    ],
+    [
+      "Select the whole sentence, which goes away with keyboard mode",
+      async () => {
+        fireEvent.click(keyboardToggle());
+        return screen.getByRole("button", { name: "Select the whole sentence" });
+      },
+    ],
+  ])("moves focus to the toggle from %s", async (_, focusOn) => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    const control = await focusOn(container);
+    expect(control).toBeEnabled();
+    act(() => control.focus());
+    expect(control).toHaveFocus();
+
+    rerender(<PerSource current={{ ...source, revision: "r3" }} />);
+    expect(keyboardToggle()).toHaveFocus();
+    expectNothingPending();
+  });
+
+  it("moves focus to the annotator's heading when the new source's configuration is invalid", () => {
+    const { rerender } = render(<PerSource current={source} />);
+    const heading = () => screen.getByRole("heading", { name: "Assistant reply" });
+    // The heading can take focus only while it is the focus target, and never by Tab.
+    expect(heading()).not.toHaveAttribute("tabindex");
+    act(() => keyboardToggle().focus());
+
+    rerender(<PerSource current={{ ...twin, revision: " " }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("The source text needs a revision.");
+    expect(screen.queryByRole("button", { name: "Select with the keyboard" })).not.toBeInTheDocument();
+    expect(heading()).toHaveFocus();
+    expect(heading()).toHaveAttribute("tabindex", "-1");
+
+    // A valid source again: focus is on a live element, so it stays. Once it
+    // leaves, the heading is no focus target any more.
+    rerender(<PerSource current={source} />);
+    expect(heading()).toHaveFocus();
+    act(() => keyboardToggle().focus());
+    expect(heading()).not.toHaveAttribute("tabindex");
+  });
+
+  it("keeps focus in the annotator when a new text replaces the keyboard textarea", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PerSource current={source} />);
+    await user.click(keyboardToggle());
+    expect(responseTextarea()).toHaveFocus();
+
+    // The same id and revision, with another text: keyboard mode stays on, and
+    // the textarea is a new element.
+    rerender(<PerSource current={{ ...source, text: "A corrected reply. It has two sentences." }} />);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole("button", { name: "Done selecting" })).toHaveFocus();
+  });
+
+  it("leaves focus that was outside the annotator, even when it drops to the page", () => {
+    function WithNext({ current, showNext }: { current: SpanSource; showNext: boolean }) {
+      return (
+        <>
+          <PerSource current={current} />
+          {showNext && <button type="button">Next response</button>}
+        </>
+      );
+    }
+
+    const { rerender } = render(<WithNext current={source} showNext />);
+    const outside = screen.getByRole("button", { name: "Outside" });
+    act(() => outside.focus());
+    rerender(<WithNext current={{ ...twin, revision: " " }} showNext />);
+    expect(outside).toHaveFocus();
+
+    // The host's own Next button goes away in the same render as the change.
+    // Focus drops to the page, and the annotator leaves it there.
+    rerender(<WithNext current={source} showNext />);
+    act(() => screen.getByRole("button", { name: "Next response" }).focus());
+    rerender(<WithNext current={twin} showNext={false} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("clears the last announcement", async () => {
     const user = userEvent.setup();
     const { container, rerender } = render(<PerSource current={source} />);

@@ -441,6 +441,8 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const textareaId = `${id}-textarea`;
   const textareaHintId = `${id}-textarea-hint`;
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const keyboardToggleRef = useRef<HTMLButtonElement>(null);
@@ -454,10 +456,11 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // The textarea's last selection on its unchanged value, to put back after an
   // edit that couldn't be cancelled.
   const textareaSelection = useRef<TextareaSelection | null>(null);
-  // Set when the source changes, for the layout effect that finishes the
-  // change once it is on the page. focusInTextarea: whether focus was in the
-  // keyboard textarea, which the change removes along with keyboard mode.
-  const sourceChange = useRef<{ focusInTextarea: boolean } | null>(null);
+  // Set when the source or its text changes, for the layout effect that
+  // finishes the change once it is on the page. newSource: another id or
+  // revision, not only another text. focusWasInside: whether focus was in the
+  // annotator just before the change.
+  const sourceChange = useRef<{ newSource: boolean; focusWasInside: boolean } | null>(null);
 
   const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingSelection | null>(null);
@@ -467,19 +470,25 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // Each new source id or revision starts a new generation, so pending,
   // keyboard, announcement and error state from an earlier source never shows
   // on the current one, even when both have the same text.
+  // A new text alone keeps the generation, but it can still take away the
+  // focused control, so it is tracked too.
   const itemKey = JSON.stringify([source.id, source.revision]);
-  const [item, setItem] = useState({ key: itemKey, generation: 0 });
+  const [item, setItem] = useState({ key: itemKey, text, generation: 0 });
 
-  if (item.key !== itemKey) {
-    const textarea = textareaRef.current;
+  if (item.key !== itemKey || item.text !== text) {
+    const newSource = item.key !== itemKey;
+    const root = rootRef.current;
     sourceChange.current = {
-      focusInTextarea: textarea !== null && textarea.ownerDocument.activeElement === textarea,
+      newSource,
+      focusWasInside: root !== null && root.contains(root.ownerDocument.activeElement),
     };
-    setItem({ key: itemKey, generation: item.generation + 1 });
-    setPending(null);
-    setKeyboardMode(false);
-    setAnnouncement("");
-    keyboardEntry.current = null;
+    setItem({ key: itemKey, text, generation: newSource ? item.generation + 1 : item.generation });
+    if (newSource) {
+      setPending(null);
+      setKeyboardMode(false);
+      setAnnouncement("");
+      keyboardEntry.current = null;
+    }
   }
 
   const generation = item.generation;
@@ -623,19 +632,20 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     };
   }, [keyboardOn, text]);
 
-  // Finish a source change once it is on the page.
+  // Finish a source change, or a change of text, once it is on the page.
   useLayoutEffect(() => {
     const change = sourceChange.current;
     if (change === null) return;
     sourceChange.current = null;
 
-    // The change dropped the pending range, but when the text is the same
+    // A new source dropped the pending range, but when the text is the same
     // React keeps the text block's nodes, and the browser's selection stays
     // on them. Clear it, or the next selectionchange would make it the
     // pending range on the new source. A selection elsewhere is left alone.
     const block = textRef.current;
     const selection = block?.ownerDocument.getSelection();
     if (
+      change.newSource &&
       block &&
       selection &&
       sourceRangeFromSelection(block, text.length, selection) !== "outside"
@@ -643,17 +653,38 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       selection.removeAllRanges();
     }
 
-    // The change ends keyboard mode. If focus was in the textarea, it would
-    // drop to the page, so move it to the keyboard toggle, or to the list
-    // heading when the toggle is disabled, as it is for an empty text. Focus
-    // anywhere else is left alone.
-    if (!change.focusInTextarea) return;
+    // The change can take away the focused control: keyboard mode ends with
+    // a new source, a new text replaces the textarea, the tag buttons and
+    // Clear selection turn off with the pending range, and an invalid
+    // configuration shows only the heading and an alert. If focus was in the
+    // annotator and now has nowhere to be (the page, an element that's gone,
+    // or a disabled one, which some browsers leave focused), move it to the
+    // keyboard toggle, else the Tagged spans heading, else the annotator's
+    // heading. Focus on a live, enabled element, or focus that was outside
+    // the annotator, is left alone.
+    const root = rootRef.current;
+    if (!change.focusWasInside || !root) return;
+    const { activeElement, body } = root.ownerDocument;
+    const lost =
+      activeElement === null ||
+      activeElement === body ||
+      !activeElement.isConnected ||
+      activeElement.matches(":disabled");
+    if (!lost) return;
+
     const toggle = keyboardToggleRef.current;
-    const target = toggle !== null && !toggle.disabled ? toggle : listHeadingRef.current;
-    if (!target) return;
-    const { activeElement, body } = target.ownerDocument;
-    if (activeElement !== null && activeElement !== body) return;
-    target.focus();
+    if (toggle !== null && !toggle.disabled) {
+      toggle.focus();
+    } else if (listHeadingRef.current) {
+      listHeadingRef.current.focus();
+    } else if (headingRef.current) {
+      // The heading is a focus target only here, and only until focus leaves
+      // it, so it never becomes a Tab stop and isn't focusable otherwise.
+      const heading = headingRef.current;
+      heading.tabIndex = -1;
+      heading.addEventListener("blur", () => heading.removeAttribute("tabindex"), { once: true });
+      heading.focus();
+    }
   }, [generation, text]);
 
   // The failed submission whose focus has been dealt with.
@@ -886,8 +917,14 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     setAnnouncement(`Removed the ${label} span “${shortQuote(span.quote)}”.`);
   }
 
+  // No tabIndex here: the source-change effect makes the heading focusable
+  // only while it moves focus there.
   const heading = (
-    <h2 id={headingId} className="text-lg font-semibold [overflow-wrap:anywhere]">
+    <h2
+      ref={headingRef}
+      id={headingId}
+      className={cn("rounded-sm text-lg font-semibold [overflow-wrap:anywhere]", focusRing)}
+    >
       {source.label ?? "Response"}
     </h2>
   );
@@ -898,6 +935,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const shell = (children: ReactNode, outcome: ReactNode = null) =>
     isForm ? (
       <div
+        ref={rootRef}
         data-slot="span-annotator"
         data-state={isSubmitting ? "pending" : undefined}
         className={rootClass}
@@ -913,7 +951,13 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         {outcome}
       </div>
     ) : (
-      <div role="group" data-slot="span-annotator" aria-labelledby={headingId} className={rootClass}>
+      <div
+        ref={rootRef}
+        role="group"
+        data-slot="span-annotator"
+        aria-labelledby={headingId}
+        className={rootClass}
+      >
         <div className={bodyClass}>{children}</div>
       </div>
     );

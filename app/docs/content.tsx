@@ -2650,8 +2650,9 @@ export const componentDocs = {
             with an alert that says why. A new <code>id</code> or{" "}
             <code>revision</code> starts afresh, even when the text is the
             same: the selection is dropped, keyboard mode ends and the last
-            announcement is cleared. If focus was in the keyboard textarea, it
-            moves to the keyboard toggle.
+            announcement is cleared. If that removes or disables the control
+            that had focus, focus moves into the annotator, as the
+            accessibility notes describe.
           </>
         ),
       },
@@ -2905,6 +2906,7 @@ export const componentDocs = {
       "The keyboard toggle reads \"Select with the keyboard\", and \"Done selecting\" while keyboard mode is on. It has no pressed state, because the label already says which mode it is in.",
       "A status line shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. Tagging and removing are announced in a separate status region, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
       "Each Remove button is named \"Remove span 1, Unclear\", with the position and label hidden visually. After a removal, focus moves to a nearby Remove button or the \"Tagged spans\" heading, so it is never lost.",
+      "When a new response, revision or text removes or disables the control that has focus, such as a tag button, Clear selection or the keyboard textarea, focus moves to the keyboard toggle. If the toggle is off, it moves to the \"Tagged spans\" heading, and if that isn't shown either, because the new configuration is invalid, to the annotator's heading. Focus that is still on a control that works, or that is outside the annotator, stays where it is.",
       "In form mode, \"Submitting annotations.\" and \"Annotations submitted.\" are announced from a status region outside the form, because a busy form can silence live regions inside it. A failed submit shows \"Could not submit. Try again.\" in an alert, and focus returns to the submit button if the submit took it away.",
       "Invalid configuration and invalid spans each show an alert that lists every problem.",
       "The layout follows the width of the component's container, not the viewport. Colors come from the shadcn tokens, so the component follows light and dark themes.",
