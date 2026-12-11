@@ -809,6 +809,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     };
     itemArea = (
       <form
+        noValidate
         aria-labelledby={headingId}
         onSubmit={handleSubmit}
         onKeyDown={handleFormKeyDown}

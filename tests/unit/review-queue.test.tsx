@@ -389,6 +389,26 @@ describe("ReviewQueue saving", () => {
     expect(lastContext("a").showValidation).toBe(true);
   });
 
+  it("runs its own completion check when an item holds an empty native required control", async () => {
+    const onComplete = vi.fn();
+    const getCompletion = vi.fn(
+      (): ReviewCompletion => ({ complete: false, message: "Fill in the answer." }),
+    );
+    const { user, container } = renderHarness({
+      initialActiveId: "a",
+      getCompletion,
+      onComplete,
+      renderItem: () => <input aria-label="Answer" required defaultValue="" />,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(getCompletion).toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Item 1 is not complete: Fill in the answer.",
+    );
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(container.querySelector("form")).toHaveAttribute("novalidate");
+  });
+
   it("saves once however many times submit fires while pending", async () => {
     const pending = deferred();
     const onComplete = vi.fn(() => pending.promise);
