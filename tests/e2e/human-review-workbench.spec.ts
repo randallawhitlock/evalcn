@@ -24,7 +24,9 @@ async function gotoExample(page: Page, params: Record<string, string> = {}) {
 }
 
 function activeItem(page: Page): Locator {
-  return page.getByRole("region", { name: /^Item \d+ of \d+$/ });
+  // Not anchored at the start, so the match holds whether or not Review
+  // Queue puts the queue's label before "Item N of M".
+  return page.getByRole("region", { name: /Item \d+ of \d+$/ });
 }
 
 /** One radio of a named group inside the active item. */
