@@ -832,6 +832,7 @@ interface SpanSource {
 
 interface Span {
   id: string;
+  sourceId: string; // The id of the source the span was made on.
   start: number; // UTF-16 code unit offset, zero-based, inclusive.
   end: number; // UTF-16 code unit offset, exclusive.
   quote: string; // Always text.slice(start, end).
@@ -869,11 +870,13 @@ type SpanConfigIssue =
 type SpanIssue =
   | { code: "empty-span-id"; index: number }
   | { code: "duplicate-span-id"; spanId: string }
+  | { code: "wrong-source"; spanId: string; spanSourceId: string; sourceId: string }
+  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "non-integer-offset"; spanId: string }
   | { code: "out-of-range"; spanId: string }
   | { code: "empty-span"; spanId: string }
-  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "quote-mismatch"; spanId: string }
+  | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };`;
 
@@ -1941,7 +1944,7 @@ export const componentDocs = {
       </>,
       "The item list is a disclosure with native buttons, and each item reads its status, its flag and a failed save in words.",
       "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item, an incomplete item and a configuration error appear in an alert. A save that fails after the reviewer has moved to another item is announced in the live region instead (\"Item 2 was not saved.\"), and that item reads \"not saved\" in the item list until a save for it succeeds.",
-      "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from.",
+      "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from. If the move can no longer happen when the reviewer chooses Discard changes, for example because its target left the list, the draft is kept and the live region says \"That move is no longer available, so your draft was kept.\"",
       "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
@@ -2555,15 +2558,24 @@ export const componentDocs = {
           <code>String.prototype.slice</code> uses. <code>start</code> is
           zero-based and included, and <code>end</code> is excluded, so{" "}
           <code>text.slice(start, end)</code> is always the span&apos;s{" "}
-          <code>quote</code>. A selection snaps outward to whole characters as
-          people see them, so an emoji, a flag or a letter with a combining
-          accent is never cut in half.
+          <code>quote</code>. Where the browser has{" "}
+          <code>Intl.Segmenter</code>, a selection snaps outward to whole
+          characters as people see them, so an emoji, a flag or a letter with
+          a combining accent is never cut in half, and a span you pass in that
+          starts or ends inside one is rejected. Without{" "}
+          <code>Intl.Segmenter</code>, only surrogate pairs are kept together:
+          combining marks, ZWJ sequences such as a family emoji, flags and{" "}
+          <code>\r\n</code> can be split by a selection, and spans that split
+          them are accepted. <code>getGraphemeSegmentation()</code> returns{" "}
+          <code>&quot;code-point&quot;</code> in that case and{" "}
+          <code>&quot;grapheme&quot;</code> otherwise, so you can detect it.
         </>,
         <>
-          Each span carries the revision of the text it was made on. When the
-          text changes, change <code>revision</code> too. A span made on
-          another revision is reported in an alert and is never moved to the
-          new text.
+          Each span carries the <code>id</code> and the revision of the source
+          it was made on, as <code>sourceId</code> and <code>revision</code>.
+          When the text changes, change <code>revision</code> too. A span
+          made on another source or another revision is reported in an alert
+          and is never moved to the new text.
         </>,
         <>
           Overlapping spans are rejected in this release. Spans that only
@@ -2579,7 +2591,9 @@ export const componentDocs = {
           <code>&quot;-3&quot;</code> and so on, such as{" "}
           <code>&quot;42-60-2&quot;</code>, and uses the first one that&apos;s
           free. Ids you pass in can be anything, as long as they are unique
-          and not empty.
+          and not blank (empty or only whitespace). They are never trimmed, so{" "}
+          <code>&quot; a &quot;</code> and <code>&quot;a&quot;</code> are two
+          different ids.
         </>,
         <>
           The text is never trimmed or normalized, so leading spaces, tabs,
@@ -2591,7 +2605,12 @@ export const componentDocs = {
           of the text. In a textarea, browsers let people move through the
           text with the arrow keys and extend a selection with Shift, with
           nothing to turn on. On ordinary page text that only works with caret
-          browsing turned on, or when the page makes the text editable.
+          browsing turned on, or when the page makes the text editable. The
+          textarea is read-only in code, not with the{" "}
+          <code>readonly</code> attribute, because Safari won&apos;t move the
+          caret with the arrow keys in a <code>readonly</code> field. It has{" "}
+          <code>aria-readonly=&quot;true&quot;</code>, asks for no on-screen
+          keyboard, and refuses or undoes every edit.
           Turning keyboard mode on swaps the highlighted text for the
           textarea, and the list of tagged spans below stays on the page.
           After you leave keyboard mode, the selection you made there stays
@@ -2605,7 +2624,10 @@ export const componentDocs = {
           component. <code>validateSpanConfig</code>,{" "}
           <code>validateSpans</code>, <code>describeSpanConfigIssue</code> and{" "}
           <code>describeSpanIssue</code> return and explain the problems as
-          typed objects and sentences. They live in{" "}
+          typed objects and sentences. <code>isGraphemeBoundary</code> tells
+          whether an offset falls between two characters, and{" "}
+          <code>getGraphemeSegmentation</code> tells how it decides. They live
+          in{" "}
           <code>span-annotator-state.ts</code>, which has no React and no{" "}
           <code>&quot;use client&quot;</code>. In a Server Component, import
           them from <code>span-annotator-state</code>, not from{" "}
@@ -2620,11 +2642,16 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The response to annotate: a stable, non-empty <code>id</code>, the{" "}
-            <code>text</code>, a non-empty <code>revision</code> and an
+            The response to annotate: a stable, non-blank <code>id</code>, the{" "}
+            <code>text</code>, a non-blank <code>revision</code> and an
             optional <code>label</code> for the heading. An empty{" "}
             <code>text</code> is allowed and shows &quot;Empty response&quot;.
-            An empty id or revision is rejected with an alert that says why.
+            An id or revision that is empty or only whitespace is rejected
+            with an alert that says why. A new <code>id</code> or{" "}
+            <code>revision</code> starts afresh, even when the text is the
+            same: the selection is dropped, keyboard mode ends and the last
+            announcement is cleared. If focus was in the keyboard textarea, it
+            moves to the keyboard toggle.
           </>
         ),
       },
@@ -2634,7 +2661,7 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The tags a person can choose. Each has a unique, non-empty{" "}
+            The tags a person can choose. Each has a unique, non-blank{" "}
             <code>id</code>, a <code>label</code>, a unique short{" "}
             <code>code</code> and a <code>marker</code> (the underline style:{" "}
             <code>solid</code>, <code>double</code>, <code>dotted</code>,{" "}
@@ -2652,13 +2679,19 @@ export const componentDocs = {
         required: true,
         description: (
           <>
-            The tagged spans. Each has an <code>id</code>, <code>start</code>,{" "}
-            <code>end</code>, <code>quote</code>, <code>revision</code> and{" "}
-            <code>tagId</code>. A span that is invalid for this text is
-            reported and never repaired or skipped: a duplicate or empty id,
-            offsets that aren&apos;t whole numbers, a range outside the text
-            or with nothing in it, another revision, a quote that doesn&apos;t
-            match the text, an unknown tag, or an overlap with another span.
+            The tagged spans. Each has an <code>id</code>, a{" "}
+            <code>sourceId</code> (the <code>id</code> of the source it was
+            made on), <code>start</code>, <code>end</code>,{" "}
+            <code>quote</code>, <code>revision</code> and <code>tagId</code>.
+            A span that is invalid for this text is reported and never
+            repaired or skipped: a duplicate id or one that is empty or only
+            whitespace, another source or
+            another revision (checked before the offsets, which only make
+            sense against the text they were made on), offsets that
+            aren&apos;t whole numbers, a range outside the text or with
+            nothing in it, a quote that doesn&apos;t
+            match the text, a start or end in the middle of a character, an
+            unknown tag, or an overlap with another span.
             While any span is invalid, tagging, removing and submitting are
             off.
           </>
@@ -2852,7 +2885,7 @@ export const componentDocs = {
         id: "unicode",
         title: "Emoji and flags",
         description:
-          "One span covers a family emoji (eight UTF-16 code units joined into one character) and another covers a flag (two letters shown as one symbol). Each highlight holds exactly its quote, and a selection never ends in the middle of either.",
+          "One span covers a family emoji (eight UTF-16 code units joined into one character) and another covers a flag (two letters shown as one symbol). Each highlight holds exactly its quote. Where the browser has Intl.Segmenter, a selection never ends in the middle of either.",
         example: <SpanAnnotatorUnicodeState />,
       },
       {
@@ -2896,9 +2929,9 @@ export const componentDocs = {
       "Plain text only. There is no rich text and no markup inside the response.",
       "Tag and remove announcements, and the selected quote in the status line, shorten a quote to its first 60 characters, followed by \"…\". The full quote stays on the page and in the span list.",
       "The keyboard textarea relies on the page's base styles to use the same font as the rendered text: Tailwind's preflight sets font: inherit on form controls. Without preflight it may fall back to the browser's default textarea font.",
-      "In current browsers, sentence and character boundaries come from the browser's own text segmenter and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
+      "Where the browser has Intl.Segmenter, sentence and character boundaries come from it and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
       "Touch selection isn't specially handled and hasn't been tested on touch devices.",
-      "\"Select the whole sentence\" needs Intl.Segmenter. Where it is missing, the button isn't shown, and the keyboard and mouse selection still work. Without Intl.Segmenter a selection still avoids splitting a surrogate pair, so an emoji stays whole, but it can split a longer sequence such as a family emoji or a letter with a combining accent.",
+      "Full character boundaries need Intl.Segmenter. Where it is missing, only surrogate pairs are kept together. A selection still keeps an emoji that is a single code point whole, but it can split a combining mark from its letter, a ZWJ sequence such as a family emoji, a flag or a \\r\\n line ending, and a span passed in that splits one of them is accepted rather than rejected. getGraphemeSegmentation() returns \"code-point\" in that mode, so your application can detect it. \"Select the whole sentence\" isn't shown there either, and the keyboard and mouse selection still work.",
       "A tag's description is kept with the tag and is not displayed in this release.",
       "No virtualization. A very long text renders in full.",
       "Invalid configuration and invalid spans are rejected, not repaired: each shows an alert that says why.",

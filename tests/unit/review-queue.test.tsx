@@ -1001,6 +1001,15 @@ describe("ReviewQueue skip, flag and undo", () => {
 });
 
 describe("ReviewQueue draft protection", () => {
+  /** The message for a move that resolved to nowhere, in the visible polite live region. */
+  function expectDraftKeptMessage() {
+    const message = screen.getByText(
+      "That move is no longer available, so your draft was kept.",
+    );
+    expect(message).toBeVisible();
+    expect(message.closest('[aria-live="polite"]')).not.toBeNull();
+  }
+
   it("keeps the draft when a list change leaves undo nowhere to go by the time the reviewer discards", async () => {
     // Undo would return to b. While the confirmation is open the consumer
     // removes b, so the newest record left is the move from a, whose target
@@ -1030,6 +1039,7 @@ describe("ReviewQueue draft protection", () => {
       ["a", "previous"],
     ]);
     expect(recorder.undos).toEqual([]);
+    expectDraftKeptMessage();
   });
 
   it("undo on the item it would return to makes no move call", async () => {
@@ -1210,6 +1220,67 @@ describe("ReviewQueue draft protection", () => {
     expect(calls).toEqual([]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Item 1 of 2" })).toBeInTheDocument();
+    expectDraftKeptMessage();
+  });
+
+  it("says the draft was kept when the next item left the list while asking", async () => {
+    const onDraftDiscard = vi.fn();
+    const { user, calls, recorder, setItems } = renderHarness({
+      initialActiveId: "b",
+      isDirty: () => true,
+      onDraftDiscard,
+    });
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    // c was the target. Without it, b is last and there is no next item.
+    act(() => setItems([{ id: "a", text: "First" }, { id: "b", text: "Second" }]));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onDraftDiscard).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(recorder.skips).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Item 2 of 2" })).toBeInTheDocument();
+    expectDraftKeptMessage();
+  });
+
+  it("can't start a save while the confirmation for a skip is open, so Discard still skips", async () => {
+    // The reported sequence: a dirty draft, Skip, the confirmation opens, a
+    // save starts for the active item, then Discard. The confirmation turns
+    // the queue's saving off, so every way the form offers to start a save
+    // does nothing, and Discard skips as usual.
+    const onComplete = vi.fn();
+    const onDraftDiscard = vi.fn();
+    const { user, calls, recorder, lastContext } = renderHarness({
+      initialActiveId: "a",
+      isDirty: () => true,
+      onDraftDiscard,
+      onComplete,
+      renderItem: (item) => (
+        <label>
+          {item.text} notes
+          <input type="text" />
+        </label>
+      ),
+    });
+    await user.click(screen.getByRole("button", { name: "Skip item" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "Save and continue" })).toBeDisabled();
+    fireEvent.submit(screen.getByRole("form", { name: "Review queue" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "First notes" }), {
+      key: "Enter",
+      ctrlKey: true,
+    });
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(lastContext("a").saving).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onDraftDiscard).toHaveBeenCalledWith("a");
+    expect(recorder.skips).toEqual(["a"]);
+    expect(calls).toEqual([["b", "skip"]]);
+    expect(
+      screen.queryByText("That move is no longer available, so your draft was kept."),
+    ).not.toBeInTheDocument();
   });
 
   it("selecting the active item does nothing: no callback, no undo, no prompt", async () => {

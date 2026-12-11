@@ -300,7 +300,13 @@ export function EvalMatrix({
     <section data-slot="eval-matrix" className={rootClass}>
       <div
         className="scroll-pl-32 overflow-x-auto"
-        {...(scrollable ? { role: "region", "aria-labelledby": captionId, tabIndex: 0 } : {})}
+        // With no cell buttons, the wrapper is the tab stop, so keyboard users
+        // can scroll it. With them, the cells are the tab stop and scroll
+        // themselves into view, and tabIndex -1 keeps the wrapper out of the
+        // Tab order: Firefox puts a scrollable container in it otherwise.
+        {...(scrollable
+          ? { role: "region", "aria-labelledby": captionId, tabIndex: 0 }
+          : { tabIndex: -1 })}
       >
         <table className="w-full border-collapse text-sm">
           <caption

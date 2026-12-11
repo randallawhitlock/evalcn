@@ -75,7 +75,7 @@ function spanFor(
 ): Span {
   const start = source.text.indexOf(quote);
   if (start < 0) throw new Error(`Quote not found in ${source.id}: ${quote}`);
-  return { id, start, end: start + quote.length, quote, revision, tagId };
+  return { id, sourceId: source.id, start, end: start + quote.length, quote, revision, tagId };
 }
 
 /**

@@ -39,7 +39,7 @@ async function readDecision(page: Page) {
   return JSON.parse(text) as {
     sourceId: string;
     revision: string;
-    spans: { start: number; end: number; quote: string; tagId: string }[];
+    spans: { sourceId: string; start: number; end: number; quote: string; tagId: string }[];
   };
 }
 
@@ -119,6 +119,7 @@ test.describe("Span Annotator", () => {
     expect(decision.sourceId).toBe(plain.id);
     expect(decision.spans).toHaveLength(2);
     for (const span of decision.spans) {
+      expect(span.sourceId).toBe(plain.id);
       expect(span.quote).toBe(plain.text.slice(span.start, span.end));
     }
     expect(decision.spans[0]).toMatchObject({ start: 0, end: 5, quote: "The H" });

@@ -184,6 +184,18 @@ describe("EvalMatrix", () => {
     expect(screen.queryByRole("region")).not.toBeInTheDocument();
   });
 
+  it("keeps the scroll wrapper out of the Tab order when the cells are the tab stop", async () => {
+    const user = userEvent.setup();
+    render(<EvalMatrix {...base} onCellSelect={() => {}} />);
+    const wrapper = screen.getByRole("table", { name: label }).parentElement;
+    expect(wrapper).toHaveClass("overflow-x-auto");
+    // Firefox puts a scrollable container in the Tab order unless it says otherwise.
+    expect(wrapper).toHaveAttribute("tabindex", "-1");
+    expect(wrapper).not.toHaveAttribute("role");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Model A, Accuracy: 0.90" })).toHaveFocus();
+  });
+
   it("selects a cell with a button whose name includes the row, column and value", async () => {
     const user = userEvent.setup();
     const onCellSelect = vi.fn();

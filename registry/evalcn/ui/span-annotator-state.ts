@@ -49,6 +49,8 @@ export interface SpanSource {
 
 export interface Span {
   id: string;
+  /** The id of the source the span was made on. */
+  sourceId: string;
   start: number;
   end: number;
   quote: string;
@@ -77,27 +79,34 @@ export type SpanConfigIssue =
 export type SpanIssue =
   | { code: "empty-span-id"; index: number }
   | { code: "duplicate-span-id"; spanId: string }
+  | { code: "wrong-source"; spanId: string; spanSourceId: string; sourceId: string }
+  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "non-integer-offset"; spanId: string }
   | { code: "out-of-range"; spanId: string }
   | { code: "empty-span"; spanId: string }
-  | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "quote-mismatch"; spanId: string }
+  | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };
+
+function isBlank(value: string): boolean {
+  return value.trim() === "";
+}
 
 export function validateSpanConfig(
   source: SpanSource,
   tags: readonly SpanTag[],
 ): readonly SpanConfigIssue[] {
   const issues: SpanConfigIssue[] = [];
-  if (source.id === "") issues.push({ code: "empty-source-id" });
-  if (source.revision === "") issues.push({ code: "empty-revision" });
+  // Blank means empty or whitespace only. A valid id is never trimmed.
+  if (isBlank(source.id)) issues.push({ code: "empty-source-id" });
+  if (isBlank(source.revision)) issues.push({ code: "empty-revision" });
   if (tags.length === 0) issues.push({ code: "no-tags" });
 
   const ids = new Set<string>();
   const codes = new Set<string>();
   tags.forEach((tag, index) => {
-    if (tag.id === "") {
+    if (isBlank(tag.id)) {
       issues.push({ code: "empty-tag-id", index });
       return;
     }
@@ -118,6 +127,16 @@ export function validateSpanConfig(
   return issues;
 }
 
+/**
+ * Every problem with the spans, for this source and these tags. Each span
+ * reports its first failing check; overlaps are checked among the rest.
+ *
+ * A span edge in the middle of a character is rejected. Full grapheme-cluster
+ * boundaries need Intl.Segmenter. Without it, only surrogate pairs are kept
+ * together, so a span that splits a combining mark from its letter, a ZWJ
+ * sequence, a flag or a CRLF is accepted. getGraphemeSegmentation() says which
+ * mode is in use.
+ */
 export function validateSpans(
   source: SpanSource,
   tags: readonly SpanTag[],
@@ -127,9 +146,10 @@ export function validateSpans(
   const tagIds = new Set(tags.map((tag) => tag.id));
   const seen = new Set<string>();
   const clean: Span[] = [];
+  const isBoundary = graphemeBoundaryTest(source.text);
 
   spans.forEach((span, index) => {
-    if (span.id === "") {
+    if (isBlank(span.id)) {
       issues.push({ code: "empty-span-id", index });
       return;
     }
@@ -138,12 +158,15 @@ export function validateSpans(
       return;
     }
     seen.add(span.id);
-    if (!Number.isInteger(span.start) || !Number.isInteger(span.end)) {
-      issues.push({ code: "non-integer-offset", spanId: span.id });
-    } else if (span.start < 0 || span.end > source.text.length) {
-      issues.push({ code: "out-of-range", spanId: span.id });
-    } else if (span.start >= span.end) {
-      issues.push({ code: "empty-span", spanId: span.id });
+    // A span from other content or an older revision has offsets into some
+    // other text, so the source checks come before any check of the offsets.
+    if (span.sourceId !== source.id) {
+      issues.push({
+        code: "wrong-source",
+        spanId: span.id,
+        spanSourceId: span.sourceId,
+        sourceId: source.id,
+      });
     } else if (span.revision !== source.revision) {
       issues.push({
         code: "stale-revision",
@@ -151,8 +174,18 @@ export function validateSpans(
         spanRevision: span.revision,
         revision: source.revision,
       });
+    } else if (!Number.isInteger(span.start) || !Number.isInteger(span.end)) {
+      issues.push({ code: "non-integer-offset", spanId: span.id });
+    } else if (span.start < 0 || span.end > source.text.length) {
+      issues.push({ code: "out-of-range", spanId: span.id });
+    } else if (span.start >= span.end) {
+      issues.push({ code: "empty-span", spanId: span.id });
     } else if (source.text.slice(span.start, span.end) !== span.quote) {
       issues.push({ code: "quote-mismatch", spanId: span.id });
+    } else if (!isBoundary(span.start)) {
+      issues.push({ code: "splits-grapheme", spanId: span.id, edge: "start" });
+    } else if (!isBoundary(span.end)) {
+      issues.push({ code: "splits-grapheme", spanId: span.id, edge: "end" });
     } else if (!tagIds.has(span.tagId)) {
       issues.push({ code: "unknown-tag", spanId: span.id, tagId: span.tagId });
     } else {
@@ -200,16 +233,22 @@ export function describeSpanIssue(issue: SpanIssue): string {
       return `Span ${issue.index + 1} needs an id.`;
     case "duplicate-span-id":
       return `Two spans share the id "${issue.spanId}".`;
+    case "wrong-source":
+      return `Span "${issue.spanId}" was made on source "${issue.spanSourceId}", but this is source "${issue.sourceId}".`;
+    case "stale-revision":
+      return `Span "${issue.spanId}" was made on revision "${issue.spanRevision}", but the text is now revision "${issue.revision}".`;
     case "non-integer-offset":
       return `Span "${issue.spanId}" has offsets that aren't whole numbers.`;
     case "out-of-range":
       return `Span "${issue.spanId}" runs past the edge of the text.`;
     case "empty-span":
       return `Span "${issue.spanId}" is empty.`;
-    case "stale-revision":
-      return `Span "${issue.spanId}" was made on revision "${issue.spanRevision}", but the text is now revision "${issue.revision}".`;
     case "quote-mismatch":
       return `Span "${issue.spanId}" doesn't match the text at its offsets.`;
+    case "splits-grapheme":
+      return issue.edge === "start"
+        ? `Span "${issue.spanId}" starts in the middle of a character.`
+        : `Span "${issue.spanId}" ends in the middle of a character.`;
     case "unknown-tag":
       return `Span "${issue.spanId}" uses the tag "${issue.tagId}", which isn't in the tag list.`;
     case "overlap":
@@ -225,6 +264,61 @@ function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
+/**
+ * How this module finds character boundaries here: "grapheme" when the
+ * runtime has Intl.Segmenter, so whole grapheme clusters are kept together,
+ * and "code-point" when it doesn't, so only surrogate pairs are. In
+ * "code-point" mode, combining marks, ZWJ sequences, flags and CRLF can be
+ * split by a selection, and spans that split them are accepted.
+ */
+export function getGraphemeSegmentation(): "grapheme" | "code-point" {
+  return typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? "grapheme"
+    : "code-point";
+}
+
+/**
+ * A boundary test for one text. With Intl.Segmenter it segments the text
+ * once, so a caller that checks many offsets, such as validateSpans, doesn't
+ * segment it again for each.
+ */
+function graphemeBoundaryTest(text: string): (offset: number) => boolean {
+  const segments =
+    getGraphemeSegmentation() === "grapheme"
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)
+      : null;
+  return (offset) => {
+    if (!Number.isInteger(offset) || offset < 0 || offset > text.length) return false;
+    if (offset === 0 || offset === text.length) return true;
+    if (segments === null) {
+      return !(isHighSurrogate(text.charCodeAt(offset - 1)) && isLowSurrogate(text.charCodeAt(offset)));
+    }
+    return segments.containing(offset)?.index === offset;
+  };
+}
+
+/**
+ * Whether `offset` falls between two graphemes of `text`. 0 and `text.length`
+ * always do. An offset outside the text, or not a whole number, doesn't.
+ *
+ * Full grapheme-cluster boundaries need Intl.Segmenter. Without it, only
+ * surrogate pairs are kept together: an offset inside a combining sequence, a
+ * ZWJ sequence, a flag or a CRLF counts as a boundary. getGraphemeSegmentation()
+ * says which mode is in use.
+ */
+export function isGraphemeBoundary(text: string, offset: number): boolean {
+  return graphemeBoundaryTest(text)(offset);
+}
+
+/**
+ * The range clamped to the text, ordered, and grown outward to whole
+ * graphemes.
+ *
+ * Full grapheme-cluster boundaries need Intl.Segmenter. Without it, only
+ * surrogate pairs are kept together, so the range can still split a combining
+ * mark from its letter, a ZWJ sequence, a flag or a CRLF.
+ * getGraphemeSegmentation() says which mode is in use.
+ */
 export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
   const clamp = (n: number) => Math.min(Math.max(n, 0), text.length);
   const a = clamp(range.start);
@@ -232,7 +326,7 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
   let start = Math.min(a, b);
   let end = Math.max(a, b);
 
-  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") {
+  if (getGraphemeSegmentation() === "code-point") {
     if (start > 0 && isLowSurrogate(text.charCodeAt(start)) && isHighSurrogate(text.charCodeAt(start - 1))) {
       start -= 1;
     }
@@ -285,6 +379,7 @@ export function createSpan(
   for (let suffix = 2; taken.has(id); suffix += 1) id = `${base}-${suffix}`;
   return {
     id,
+    sourceId: source.id,
     start,
     end,
     quote: source.text.slice(start, end),

@@ -445,7 +445,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   /**
    * What a move does with the items as they are now, or null when it can no
-   * longer happen (its target left the list, say).
+   * longer happen (its target left the list, say, or the item it would skip
+   * is saving). This is the one place that decides whether a move can happen
+   * now; the perform functions keep their own guards only as a backstop.
    */
   function resolveIntent(intent: NavigationIntent): (() => void) | null {
     switch (intent.type) {
@@ -462,7 +464,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           : () => performNavigate(id, "select");
       }
       case "skip":
-        return activeItem === null || props.onSkip === undefined
+        return activeItem === null ||
+          props.onSkip === undefined ||
+          inFlightRef.current.has(activeItem.id)
           ? null
           : performSkip;
       case "undo":
@@ -506,9 +510,13 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     restoreFocusRef.current = opener;
     setPending(null);
     // Worked out now, not when the confirmation opened: the list may have
-    // changed since. With nowhere left to go, the draft is kept.
+    // changed since. With nowhere left to go, the draft is kept, and the
+    // reviewer is told why nothing moved.
     const move = resolveIntent(intent);
-    if (move === null) return;
+    if (move === null) {
+      announce("That move is no longer available, so your draft was kept.");
+      return;
+    }
     // A saving item's draft is the one being saved, so it is never discarded.
     if (!inFlightRef.current.has(itemId)) props.onDraftDiscard?.(itemId);
     move();

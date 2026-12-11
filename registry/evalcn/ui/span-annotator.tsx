@@ -50,6 +50,7 @@ import {
   describeSpanConfigIssue,
   describeSpanIssue,
   findOverlap,
+  getGraphemeSegmentation,
   getSpanAnnotatorCompletion,
   getSpanAnnotatorDecision,
   sentenceRangeAt,
@@ -160,7 +161,7 @@ function leaveKeyAlone(event: KeyboardEvent<HTMLElement>): boolean {
 
 /** Graphemes, lazily, or code points where Intl.Segmenter is missing. */
 function* graphemesOf(text: string): Generator<string> {
-  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+  if (getGraphemeSegmentation() === "grapheme") {
     for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
       yield segment;
     }
@@ -179,6 +180,20 @@ function shortQuote(quote: string): string {
     count += 1;
   }
   return quote;
+}
+
+/**
+ * The value a textarea reports for the text: every "\r\n" and lone "\r" is
+ * "\n", which is what textareaToSourceOffset and sourceToTextareaOffset map.
+ */
+function textareaValueOf(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+interface TextareaSelection {
+  start: number;
+  end: number;
+  direction: "forward" | "backward" | "none";
 }
 
 function describeCount(count: number): string {
@@ -379,6 +394,11 @@ interface Submission {
 }
 
 interface PendingSelection {
+  /**
+   * The source generation the range was made on. Another source, or another
+   * revision, drops it, even when the text is the same.
+   */
+  generation: number;
   /** The text the range was made against; a different text drops it. */
   text: string;
   start: number;
@@ -388,14 +408,21 @@ interface PendingSelection {
 /** The next pending selection, keeping the current object when nothing changed so React skips the render. */
 function nextPending(
   latest: PendingSelection | null,
+  generation: number,
   text: string,
   next: SpanRange | null,
 ): PendingSelection | null {
   if (next === null) return null;
-  if (latest !== null && latest.text === text && latest.start === next.start && latest.end === next.end) {
+  if (
+    latest !== null &&
+    latest.generation === generation &&
+    latest.text === text &&
+    latest.start === next.start &&
+    latest.end === next.end
+  ) {
     return latest;
   }
-  return { text, start: next.start, end: next.end };
+  return { generation, text, start: next.start, end: next.end };
 }
 
 export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
@@ -424,14 +451,33 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const focusAfterRemoval = useRef<{ removedId: string; targetId: string | null } | null>(null);
   // The textarea selection to set, in textarea offsets, when keyboard mode starts.
   const keyboardEntry = useRef<SpanRange | null>(null);
+  // The textarea's last selection on its unchanged value, to put back after an
+  // edit that couldn't be cancelled.
+  const textareaSelection = useRef<TextareaSelection | null>(null);
+  // Whether focus was in the keyboard textarea when the source changed. The
+  // change ends keyboard mode and removes the textarea, so focus moves on.
+  const refocusAfterSourceChange = useRef(false);
 
-  // Each new source id or revision starts a new generation, so pending and
-  // error state from an earlier text never shows on the current one.
+  const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
+  const [pending, setPending] = useState<PendingSelection | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [keyboardMode, setKeyboardMode] = useState(false);
+
+  // Each new source id or revision starts a new generation, so pending,
+  // keyboard, announcement and error state from an earlier source never shows
+  // on the current one, even when both have the same text.
   const itemKey = JSON.stringify([source.id, source.revision]);
   const [item, setItem] = useState({ key: itemKey, generation: 0 });
 
   if (item.key !== itemKey) {
+    const textarea = textareaRef.current;
+    refocusAfterSourceChange.current =
+      textarea !== null && textarea.ownerDocument.activeElement === textarea;
     setItem({ key: itemKey, generation: item.generation + 1 });
+    setPending(null);
+    setKeyboardMode(false);
+    setAnnouncement("");
+    keyboardEntry.current = null;
   }
 
   const generation = item.generation;
@@ -443,11 +489,6 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // re-renders.
   const submissionLock = useRef<number | null>(null);
 
-  const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
-  const [pending, setPending] = useState<PendingSelection | null>(null);
-  const [announcement, setAnnouncement] = useState("");
-  const [keyboardMode, setKeyboardMode] = useState(false);
-
   const isSubmitting = current?.status === "pending" || externalSubmitting;
   const didSubmit = current?.status === "done" && current.value === value;
   const isDisabled = disabled || isSubmitting;
@@ -457,8 +498,11 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const canSubmit =
     !isDisabled && (completion.status === "complete" || completion.status === "incomplete");
 
+  // The text check stays: a consumer can change the text without changing the revision.
   const pendingRange: SpanRange | null =
-    pending !== null && pending.text === text ? { start: pending.start, end: pending.end } : null;
+    pending !== null && pending.generation === generation && pending.text === text
+      ? { start: pending.start, end: pending.end }
+      : null;
   const overlap = pendingRange === null ? null : findOverlap(value, pendingRange);
   const canTag = !isDisabled && !hasSpanIssues && pendingRange !== null && overlap === null;
 
@@ -476,7 +520,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     (isForm ? attemptedFor === generation : showValidation);
 
   function updatePending(next: SpanRange | null) {
-    setPending((latest) => nextPending(latest, text, next));
+    setPending((latest) => nextPending(latest, generation, text, next));
   }
 
   // Mouse and touch selection: follow the document selection while it touches
@@ -497,12 +541,12 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       const mapped = sourceRangeFromSelection(block, text.length, selection);
       if (mapped === "outside") return;
       const next = mapped === null ? null : snapToGraphemes(text, mapped);
-      setPending((latest) => nextPending(latest, text, next));
+      setPending((latest) => nextPending(latest, generation, text, next));
     }
 
     document.addEventListener("selectionchange", handleSelectionChange);
     return () => document.removeEventListener("selectionchange", handleSelectionChange);
-  }, [text]);
+  }, [text, generation]);
 
   // After a removal, move focus to the next Remove button, else the previous
   // one, else the list heading. Wait until the value no longer holds the span.
@@ -526,6 +570,71 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     textarea.setSelectionRange(entry.start, entry.end);
     textarea.focus();
   }, [keyboardOn]);
+
+  // The keyboard textarea isn't readonly: WebKit won't move or extend the
+  // caret with the arrow keys in a readonly field. It is read-only in code
+  // instead. Every beforeinput is cancelled, which stops typing, deleting,
+  // paste, cut, drop, undo and redo; a native listener, since React's
+  // onBeforeInput is a different event. An edit that can't be cancelled, such
+  // as IME composition, is put back with the last selection on input, or
+  // once composition ends, so the IME isn't fought mid-composition.
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!keyboardOn || !textarea) return;
+    const shown = textareaValueOf(text);
+    textareaSelection.current = {
+      start: textarea.selectionStart,
+      end: textarea.selectionEnd,
+      direction: textarea.selectionDirection,
+    };
+    let composing = false;
+
+    function putBack() {
+      if (!textarea || textarea.value === shown) return;
+      textarea.value = shown;
+      const last = textareaSelection.current;
+      if (last !== null) textarea.setSelectionRange(last.start, last.end, last.direction);
+    }
+    function refuse(event: Event) {
+      event.preventDefault();
+    }
+    function startComposition() {
+      composing = true;
+    }
+    function endComposition() {
+      composing = false;
+      putBack();
+    }
+    function handleInput() {
+      if (!composing) putBack();
+    }
+
+    textarea.addEventListener("beforeinput", refuse);
+    textarea.addEventListener("compositionstart", startComposition);
+    textarea.addEventListener("compositionend", endComposition);
+    textarea.addEventListener("input", handleInput);
+    return () => {
+      textarea.removeEventListener("beforeinput", refuse);
+      textarea.removeEventListener("compositionstart", startComposition);
+      textarea.removeEventListener("compositionend", endComposition);
+      textarea.removeEventListener("input", handleInput);
+    };
+  }, [keyboardOn, text]);
+
+  // A new source ends keyboard mode. If focus was in the textarea, it would
+  // drop to the page, so move it to the keyboard toggle, or to the list
+  // heading when the toggle is disabled, as it is for an empty text. Focus
+  // anywhere else is left alone.
+  useLayoutEffect(() => {
+    if (!refocusAfterSourceChange.current) return;
+    refocusAfterSourceChange.current = false;
+    const toggle = keyboardToggleRef.current;
+    const target = toggle !== null && !toggle.disabled ? toggle : listHeadingRef.current;
+    if (!target) return;
+    const { activeElement, body } = target.ownerDocument;
+    if (activeElement !== null && activeElement !== body) return;
+    target.focus();
+  }, [generation]);
 
   // The failed submission whose focus has been dealt with.
   const focusHandled = useRef<Submission | null>(null);
@@ -681,7 +790,16 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // The textarea's value turns every "\r\n" and lone "\r" into "\n", so its
   // offsets are mapped back to the source text before they're used.
   function handleTextareaSelect(event: SyntheticEvent<HTMLTextAreaElement>) {
-    const { selectionStart, selectionEnd } = event.currentTarget;
+    const textarea = event.currentTarget;
+    // While an IME is composing, the value holds its text until it is put
+    // back, so offsets into it don't belong to this text.
+    if (textarea.value !== textareaValueOf(text)) return;
+    const { selectionStart, selectionEnd, selectionDirection } = textarea;
+    textareaSelection.current = {
+      start: selectionStart,
+      end: selectionEnd,
+      direction: selectionDirection,
+    };
     if (selectionStart === selectionEnd) {
       updatePending(null);
       return;
@@ -831,14 +949,23 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
             line endings. Browsers skip an assignment that changes nothing,
             but jsdom moves the caret to the end, and the selection is the
             point of this textarea.
+
+            Not readonly: WebKit won't move or extend the caret with the arrow
+            keys in a readonly field, so Shift and the arrows would select
+            nothing. aria-readonly tells assistive tech, inputMode="none"
+            keeps the on-screen keyboard away, and the beforeinput and input
+            listeners above refuse or undo every edit.
           */}
           <textarea
             key={text}
             ref={textareaRef}
             id={textareaId}
             dir="auto"
-            readOnly
             defaultValue={text}
+            aria-readonly="true"
+            inputMode="none"
+            autoCapitalize="off"
+            autoCorrect="off"
             spellCheck={false}
             aria-describedby={textareaHintId}
             onSelect={handleTextareaSelect}
@@ -873,7 +1000,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
             {keyboardOn ? "Done selecting" : "Select with the keyboard"}
           </button>
           {/* sentenceRangeAt needs Intl.Segmenter. */}
-          {keyboardOn && typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" && (
+          {keyboardOn && getGraphemeSegmentation() === "grapheme" && (
             <button type="button" onClick={selectSentence} className={buttonClass}>
               Select the whole sentence
             </button>

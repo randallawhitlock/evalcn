@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   SPAN_MARKERS,
@@ -7,7 +7,9 @@ import {
   describeSpanIssue,
   findOverlap,
   getSpanAnnotatorCompletion,
+  getGraphemeSegmentation,
   getSpanAnnotatorDecision,
+  isGraphemeBoundary,
   sentenceRangeAt,
   snapToGraphemes,
   sortSpans,
@@ -27,6 +29,7 @@ const tags: readonly SpanTag[] = [
 ];
 const span = (start: number, end: number, over: Partial<Span> = {}): Span => ({
   id: `${start}-${end}`,
+  sourceId: "r1",
   start,
   end,
   quote: source.text.slice(start, end),
@@ -89,6 +92,41 @@ describe("span annotator state", () => {
     ).toEqual([{ code: "duplicate-tag-code", tagCode: "X" }]);
   });
 
+  it("rejects whitespace-only ids and revisions with the same codes as empty ones", () => {
+    for (const blank of [" ", "\t\n"]) {
+      expect(validateSpanConfig({ ...source, id: blank }, tags)).toEqual([{ code: "empty-source-id" }]);
+      expect(validateSpanConfig({ ...source, revision: blank }, tags)).toEqual([
+        { code: "empty-revision" },
+      ]);
+      expect(
+        validateSpanConfig(source, [tags[0]!, { id: blank, label: "B", code: "B", marker: "solid" }]),
+      ).toEqual([{ code: "empty-tag-id", index: 1 }]);
+      expect(validateSpans(source, tags, [span(0, 3), span(4, 7, { id: blank })])).toEqual([
+        { code: "empty-span-id", index: 1 },
+      ]);
+    }
+  });
+
+  it("keeps a padded id exactly as given, distinct from the trimmed one", () => {
+    const padded: SpanSource = { id: " r1 ", text: source.text, revision: " v1 " };
+    const paddedTags: readonly SpanTag[] = [
+      { id: " err ", label: "Error", code: "E", marker: "solid" },
+      { id: "err", label: "Error again", code: "F", marker: "solid" },
+    ];
+    const spans: Span[] = [
+      { ...createSpan(padded, { start: 0, end: 3 }, " err "), id: " a " },
+      { ...createSpan(padded, { start: 4, end: 7 }, "err"), id: "a" },
+    ];
+    expect(validateSpanConfig(padded, paddedTags)).toEqual([]);
+    expect(validateSpans(padded, paddedTags, spans)).toEqual([]);
+    const decision = getSpanAnnotatorDecision(padded, paddedTags, spans);
+    expect(decision).toEqual({ sourceId: " r1 ", revision: " v1 ", spans });
+    expect(decision?.spans.map((s) => [s.id, s.sourceId, s.revision, s.tagId])).toEqual([
+      [" a ", " r1 ", " v1 ", " err "],
+      ["a", " r1 ", " v1 ", "err"],
+    ]);
+  });
+
   it("reports the first failing check per span, in input order", () => {
     const spans: Span[] = [
       span(0, 3, { id: "" }),
@@ -121,6 +159,40 @@ describe("span annotator state", () => {
       'Span "quote" doesn\'t match the text at its offsets.',
       'Span "tag" uses the tag "nope", which isn\'t in the tag list.',
     ]);
+  });
+
+  it("rejects a span made on another source, even when it would fit this text", () => {
+    const elsewhere = span(4, 7, { sourceId: "r2" });
+    expect(source.text.slice(elsewhere.start, elsewhere.end)).toBe(elsewhere.quote);
+    expect(elsewhere.revision).toBe(source.revision);
+    const issues = validateSpans(source, tags, [elsewhere]);
+    expect(issues).toEqual([
+      { code: "wrong-source", spanId: "4-7", spanSourceId: "r2", sourceId: "r1" },
+    ]);
+    expect(describeSpanIssue(issues[0]!)).toBe(
+      'Span "4-7" was made on source "r2", but this is source "r1".',
+    );
+  });
+
+  it("checks the source, then the revision, before the offsets", () => {
+    const issues = validateSpans(source, tags, [
+      span(0, 99, { id: "elsewhere", sourceId: "other" }),
+      span(0, 99, { id: "old", revision: "v0" }),
+      span(0, 3, { id: "both", sourceId: "other", revision: "v0" }),
+      span(1.5, 3, { id: "fraction", sourceId: "other" }),
+      span(5, 2, { id: "backwards", revision: "v0" }),
+    ]);
+    expect(issues).toEqual([
+      { code: "wrong-source", spanId: "elsewhere", spanSourceId: "other", sourceId: "r1" },
+      { code: "stale-revision", spanId: "old", spanRevision: "v0", revision: "v1" },
+      { code: "wrong-source", spanId: "both", spanSourceId: "other", sourceId: "r1" },
+      { code: "wrong-source", spanId: "fraction", spanSourceId: "other", sourceId: "r1" },
+      { code: "stale-revision", spanId: "backwards", spanRevision: "v0", revision: "v1" },
+    ]);
+    // The id checks still come first.
+    expect(
+      validateSpans(source, tags, [span(0, 3, { id: "", sourceId: "other" })]),
+    ).toEqual([{ code: "empty-span-id", index: 0 }]);
   });
 
   it("reports a duplicate span id once, at the second occurrence", () => {
@@ -209,9 +281,10 @@ describe("span annotator state", () => {
     expect(findOverlap(spans, { start: 6, end: 9 })).toBe(spans[1]);
   });
 
-  it("creates a positional span with the exact quote", () => {
+  it("creates a positional span with the exact quote, bound to its source", () => {
     expect(createSpan(source, { start: 4, end: 9 }, "err")).toEqual({
       id: "4-9",
+      sourceId: "r1",
       start: 4,
       end: 9,
       quote: source.text.slice(4, 9),
@@ -273,6 +346,160 @@ describe("span annotator state", () => {
     });
   });
 
+  describe("spans that split a character", () => {
+    /** Validate one span over text.slice(start, end), with a matching quote and revision. */
+    function check(text: string, start: number, end: number, over: Partial<Span> = {}) {
+      const at: SpanSource = { id: "g1", text, revision: "v1" };
+      return validateSpans(at, tags, [
+        {
+          id: `${start}-${end}`,
+          sourceId: "g1",
+          start,
+          end,
+          quote: text.slice(start, end),
+          revision: "v1",
+          tagId: "err",
+          ...over,
+        },
+      ]);
+    }
+
+    it("rejects a span that ends inside a surrogate pair", () => {
+      const text = "A\u{1F600}B";
+      expect(check(text, 1, 2)).toEqual([{ code: "splits-grapheme", spanId: "1-2", edge: "end" }]);
+      expect(check(text, 1, 3)).toEqual([]);
+    });
+
+    it("rejects a span that cuts a letter from its combining accent", () => {
+      const text = "éx";
+      expect(check(text, 0, 1)).toEqual([{ code: "splits-grapheme", spanId: "0-1", edge: "end" }]);
+      expect(check(text, 0, 2)).toEqual([]);
+    });
+
+    it("rejects a span that ends right after the joiner in a ZWJ sequence", () => {
+      const text = "\u{1F469}‍\u{1F467}";
+      expect(text.length).toBe(5);
+      expect(check(text, 0, 3)).toEqual([{ code: "splits-grapheme", spanId: "0-3", edge: "end" }]);
+      expect(check(text, 0, 5)).toEqual([]);
+    });
+
+    it("rejects a span that splits a flag between its two regional indicators", () => {
+      const text = "\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}";
+      expect(check(text, 0, 2)).toEqual([{ code: "splits-grapheme", spanId: "0-2", edge: "end" }]);
+      expect(check(text, 0, 4)).toEqual([]);
+      expect(check(text, 4, 8)).toEqual([]);
+    });
+
+    it("rejects a span that splits CR from LF, which form one character", () => {
+      const text = "a\r\nb";
+      expect(check(text, 0, 2)).toEqual([{ code: "splits-grapheme", spanId: "0-2", edge: "end" }]);
+      expect(check(text, 0, 3)).toEqual([]);
+    });
+
+    it("reports the start edge when the span starts inside a character, and the start first when both do", () => {
+      const text = "A\u{1F600}B";
+      expect(check(text, 2, 4)).toEqual([{ code: "splits-grapheme", spanId: "2-4", edge: "start" }]);
+      expect(check(text, 1, 4)).toEqual([]);
+      expect(check("\u{1F600}\u{1F600}", 1, 3)).toEqual([
+        { code: "splits-grapheme", spanId: "1-3", edge: "start" },
+      ]);
+    });
+
+    it("checks the quote before the character edges, and the edges before the tag", () => {
+      const text = "A\u{1F600}B";
+      expect(check(text, 1, 2, { quote: "A" })).toEqual([{ code: "quote-mismatch", spanId: "1-2" }]);
+      expect(check(text, 1, 2, { tagId: "nope" })).toEqual([
+        { code: "splits-grapheme", spanId: "1-2", edge: "end" },
+      ]);
+    });
+
+    it("describes each edge", () => {
+      expect(describeSpanIssue({ code: "splits-grapheme", spanId: "s", edge: "start" })).toBe(
+        'Span "s" starts in the middle of a character.',
+      );
+      expect(describeSpanIssue({ code: "splits-grapheme", spanId: "s", edge: "end" })).toBe(
+        'Span "s" ends in the middle of a character.',
+      );
+    });
+
+    it("never adjusts the rejected span", () => {
+      const text = "A\u{1F600}B";
+      const spans: Span[] = [
+        { id: "x", sourceId: "g1", start: 1, end: 2, quote: text.slice(1, 2), revision: "v1", tagId: "err" },
+      ];
+      const copy = structuredClone(spans);
+      const at: SpanSource = { id: "g1", text, revision: "v1" };
+      expect(getSpanAnnotatorCompletion(at, tags, spans)).toEqual({
+        status: "invalid-spans",
+        issues: [{ code: "splits-grapheme", spanId: "x", edge: "end" }],
+      });
+      expect(getSpanAnnotatorDecision(at, tags, spans)).toBeNull();
+      expect(spans).toEqual(copy);
+    });
+  });
+
+  describe("without Intl.Segmenter", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("reports grapheme segmentation while Intl.Segmenter is there", () => {
+      expect(getGraphemeSegmentation()).toBe("grapheme");
+    });
+
+    it("reports code-point segmentation, still keeps surrogate pairs whole, and can split longer clusters", () => {
+      // Only Segmenter matters to this module; the rest of Intl isn't used.
+      vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+      expect(getGraphemeSegmentation()).toBe("code-point");
+
+      const at = (text: string): SpanSource => ({ id: "g1", text, revision: "v1" });
+      const over = (text: string, start: number, end: number): Span => ({
+        id: `${start}-${end}`,
+        sourceId: "g1",
+        start,
+        end,
+        quote: text.slice(start, end),
+        revision: "v1",
+        tagId: "err",
+      });
+
+      // A surrogate pair is still never split.
+      const emoji = "A\u{1F600}B";
+      expect(validateSpans(at(emoji), tags, [over(emoji, 1, 2)])).toEqual([
+        { code: "splits-grapheme", spanId: "1-2", edge: "end" },
+      ]);
+      expect(isGraphemeBoundary(emoji, 2)).toBe(false);
+      expect(snapToGraphemes(emoji, { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
+
+      // The degraded mode: a letter and its combining accent can be split.
+      const accent = "éx";
+      expect(validateSpans(at(accent), tags, [over(accent, 0, 1)])).toEqual([]);
+      expect(isGraphemeBoundary(accent, 1)).toBe(true);
+    });
+
+    it("restores Intl.Segmenter after the stub", () => {
+      expect(typeof Intl.Segmenter).toBe("function");
+      expect(getGraphemeSegmentation()).toBe("grapheme");
+    });
+  });
+
+  it("tells whether an offset is a grapheme boundary", () => {
+    const boundaries = (text: string) =>
+      Array.from({ length: text.length + 1 }, (_, offset) => isGraphemeBoundary(text, offset));
+    expect(boundaries("A\u{1F600}B")).toEqual([true, true, false, true, true]);
+    expect(boundaries("éx")).toEqual([true, false, true, true]);
+    expect(boundaries("\u{1F469}‍\u{1F467}")).toEqual([true, false, false, false, false, true]);
+    expect(boundaries("\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}")).toEqual([
+      true, false, false, false, true, false, false, false, true,
+    ]);
+    expect(boundaries("a\r\nb")).toEqual([true, true, false, true, true]);
+    expect(boundaries("")).toEqual([true]);
+    // An offset outside the text, or not a whole number, is not a boundary in it.
+    expect(isGraphemeBoundary("abc", -1)).toBe(false);
+    expect(isGraphemeBoundary("abc", 4)).toBe(false);
+    expect(isGraphemeBoundary("abc", 1.5)).toBe(false);
+  });
+
   it("returns a sorted decision only when complete", () => {
     expect(getSpanAnnotatorDecision(source, [], [], {})).toBeNull();
     expect(getSpanAnnotatorDecision(source, tags, [span(0, 99)])).toBeNull();
@@ -281,6 +508,17 @@ describe("span annotator state", () => {
       sourceId: "r1",
       revision: "v1",
       spans: [span(0, 3), span(4, 7)],
+    });
+  });
+
+  it("serializes each span with its source id", () => {
+    const decision = getSpanAnnotatorDecision(source, tags, [
+      createSpan(source, { start: 4, end: 7 }, "note"),
+    ]);
+    expect(JSON.parse(JSON.stringify(decision))).toEqual({
+      sourceId: "r1",
+      revision: "v1",
+      spans: [{ id: "4-7", sourceId: "r1", start: 4, end: 7, quote: "cat", revision: "v1", tagId: "note" }],
     });
   });
 });
