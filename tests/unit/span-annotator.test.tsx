@@ -798,8 +798,8 @@ describe("SpanAnnotator", () => {
 
     // From between "e" and its combining accent to inside the family emoji:
     // both ends grow outward to whole graphemes.
-    selectInTextarea(textarea, value.indexOf("é") + 1, value.indexOf(family) + 3);
-    const snapped = `é serves ${family}`;
+    selectInTextarea(textarea, value.indexOf("e\u0301") + 1, value.indexOf(family) + 3);
+    const snapped = `e\u0301 serves ${family}`;
     expect(statusLine(`Selected: “${snapped}”`)).toBeInTheDocument();
 
     // A collapsed selection clears the pending range.
@@ -863,7 +863,7 @@ describe("SpanAnnotator", () => {
     const start = source.text.indexOf("Its");
     const end = source.text.indexOf("\tTickets");
     const quote = source.text.slice(start, end);
-    expect(quote).toBe(`Its café serves ${family} meals.\r\n`);
+    expect(quote).toBe(`Its cafe\u0301 serves ${family} meals.\r\n`);
     expect(statusLine(`Selected: “${quote}”`)).toBeInTheDocument();
 
     fireEvent.keyDown(textarea, { key: "Enter" });
@@ -1300,6 +1300,7 @@ describe("SpanAnnotator when the source changes", () => {
     const key = JSON.stringify([current.id, current.revision]);
     return (
       <>
+        <p>Notes above the response.</p>
         <SpanAnnotator
           source={current}
           tags={tags}
@@ -1308,6 +1309,7 @@ describe("SpanAnnotator when the source changes", () => {
           onSubmit={noop}
         />
         <button type="button">Outside</button>
+        <p>Notes in another panel.</p>
       </>
     );
   }
@@ -1344,6 +1346,57 @@ describe("SpanAnnotator when the source changes", () => {
     await selectMuseum(container);
 
     rerender(<PerSource current={{ ...source, revision: "r3" }} />);
+    expectNothingPending();
+  });
+
+  it("clears the page selection in the text, so a later selectionchange can't bring it back", async () => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    await selectMuseum(container);
+
+    // The text is the same, so React keeps the text node the selection is in.
+    rerender(<PerSource current={twin} />);
+    await act(async () => {
+      document.dispatchEvent(new Event("selectionchange"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expectNothingPending();
+
+    const selection = document.getSelection();
+    if (!selection) throw new Error("no selection");
+    const block = textBlock(container);
+    for (let index = 0; index < selection.rangeCount; index += 1) {
+      expect(selection.getRangeAt(index).intersectsNode(block)).toBe(false);
+    }
+    expect(selection.toString()).toBe("");
+  });
+
+  it("clears a selection that runs out of the text or into it", async () => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    const above = textIn(screen.getByText("Notes above the response."));
+    const below = textIn(screen.getByText("Notes in another panel."));
+
+    // From "museum" out of the text, into the notes below it.
+    await select(pointAt(textBlock(container), "museum"), [below, 5]);
+    expect(anySelected()).toBeInTheDocument();
+    rerender(<PerSource current={twin} />);
+    expect(document.getSelection()?.toString()).toBe("");
+    expectNothingPending();
+
+    // From the notes above into the text, up to the end of "museum".
+    await select([above, 0], pointAt(textBlock(container), "museum", 6));
+    expect(anySelected()).toBeInTheDocument();
+    rerender(<PerSource current={source} />);
+    expect(document.getSelection()?.toString()).toBe("");
+    expectNothingPending();
+  });
+
+  it("leaves a selection elsewhere on the page alone", async () => {
+    const { rerender } = render(<PerSource current={source} />);
+    const notes = textIn(screen.getByText("Notes in another panel."));
+    await select([notes, 0], [notes, 5]);
+
+    rerender(<PerSource current={twin} />);
+    expect(document.getSelection()?.toString()).toBe("Notes");
     expectNothingPending();
   });
 
@@ -1397,7 +1450,7 @@ describe("SpanAnnotator when the source changes", () => {
     expect(screen.getByRole("heading", { name: "Tagged spans" })).toHaveFocus();
   });
 
-  it("doesn't move focus that wasn't in the textarea", async () => {
+  it("doesn't move focus that was outside the annotator", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PerSource current={source} />);
     await user.click(keyboardToggle());
@@ -1411,6 +1464,115 @@ describe("SpanAnnotator when the source changes", () => {
     act(() => outside.blur());
     expect(document.activeElement).toBe(document.body);
     rerender(<PerSource current={source} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  /** Focus on a control, then change the revision and keep the same id and text. */
+  it.each([
+    [
+      "a tag button, which turns off with the dropped selection",
+      async (container: HTMLElement) => {
+        await selectMuseum(container);
+        return tagButton("UNC Unclear");
+      },
+    ],
+    [
+      "Clear selection, which turns off with the dropped selection",
+      async (container: HTMLElement) => {
+        await selectMuseum(container);
+        return screen.getByRole("button", { name: "Clear selection" });
+      },
+    ],
+    [
+      "Select the whole sentence, which goes away with keyboard mode",
+      async () => {
+        fireEvent.click(keyboardToggle());
+        return screen.getByRole("button", { name: "Select the whole sentence" });
+      },
+    ],
+  ])("moves focus to the toggle from %s", async (_, focusOn) => {
+    const { container, rerender } = render(<PerSource current={source} />);
+    const control = await focusOn(container);
+    expect(control).toBeEnabled();
+    act(() => control.focus());
+    expect(control).toHaveFocus();
+
+    rerender(<PerSource current={{ ...source, revision: "r3" }} />);
+    expect(keyboardToggle()).toHaveFocus();
+    expectNothingPending();
+  });
+
+  it("moves focus to the annotator's heading when the new source's configuration is invalid", () => {
+    const { rerender } = render(<PerSource current={source} />);
+    const heading = () => screen.getByRole("heading", { name: "Assistant reply" });
+    // Focusable from code, as the Tagged spans heading is, but never a Tab stop.
+    expect(heading()).toHaveAttribute("tabindex", "-1");
+    act(() => keyboardToggle().focus());
+
+    rerender(<PerSource current={{ ...twin, revision: " " }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("The source text needs a revision.");
+    expect(screen.queryByRole("button", { name: "Select with the keyboard" })).not.toBeInTheDocument();
+    expect(heading()).toHaveFocus();
+
+    // A valid source again: focus is on a live element, so it stays.
+    rerender(<PerSource current={source} />);
+    expect(heading()).toHaveFocus();
+    expect(heading()).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("keeps the heading focusable after a blur, as when the person switches windows and back", () => {
+    const { rerender } = render(<PerSource current={source} />);
+    act(() => keyboardToggle().focus());
+    rerender(<PerSource current={{ ...twin, revision: " " }} />);
+    const heading = screen.getByRole("heading", { name: "Assistant reply" });
+    expect(heading).toHaveFocus();
+
+    // Switching windows blurs the heading without focusing anything else on
+    // the page. Coming back focuses it again.
+    act(() => {
+      heading.dispatchEvent(new FocusEvent("blur"));
+      heading.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    act(() => screen.getByRole("button", { name: "Outside" }).focus());
+    act(() => heading.focus());
+    expect(heading).toHaveFocus();
+  });
+
+  it("keeps focus in the annotator when a new text replaces the keyboard textarea", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PerSource current={source} />);
+    await user.click(keyboardToggle());
+    expect(responseTextarea()).toHaveFocus();
+
+    // The same id and revision, with another text: keyboard mode stays on, and
+    // the textarea is a new element.
+    rerender(<PerSource current={{ ...source, text: "A corrected reply. It has two sentences." }} />);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole("button", { name: "Done selecting" })).toHaveFocus();
+  });
+
+  it("leaves focus that was outside the annotator, even when it drops to the page", () => {
+    function WithNext({ current, showNext }: { current: SpanSource; showNext: boolean }) {
+      return (
+        <>
+          <PerSource current={current} />
+          {showNext && <button type="button">Next response</button>}
+        </>
+      );
+    }
+
+    const { rerender } = render(<WithNext current={source} showNext />);
+    const outside = screen.getByRole("button", { name: "Outside" });
+    act(() => outside.focus());
+    rerender(<WithNext current={{ ...twin, revision: " " }} showNext />);
+    expect(outside).toHaveFocus();
+
+    // The host's own Next button goes away in the same render as the change.
+    // Focus drops to the page, and the annotator leaves it there.
+    rerender(<WithNext current={source} showNext />);
+    act(() => screen.getByRole("button", { name: "Next response" }).focus());
+    rerender(<WithNext current={twin} showNext={false} />);
     expect(document.activeElement).toBe(document.body);
   });
 

@@ -10,6 +10,7 @@ import {
   reviewQueueStatusFixtures,
 } from "../../../fixtures/review-items";
 import { rubricFixtures } from "../../../fixtures/rubrics";
+import { workbenchItems } from "../../../fixtures/workbench-items";
 import {
   spanInitialValues,
   spanSources,
@@ -23,6 +24,7 @@ import {
   PairwiseCompareListExample,
   type ExampleListPair,
 } from "../pairwise-compare-list-example";
+import { HumanReviewWorkbenchExample } from "../human-review-workbench-example";
 import { EvalMatrixExample } from "../eval-matrix-example";
 import { ModelLeaderboardExample } from "../model-leaderboard-example";
 import { ReviewQueueExample } from "../review-queue-example";
@@ -66,6 +68,12 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   dirty=1                             report an item as dirty while its
  *                                       draft differs from what was last saved
  *
+ * human-review-workbench accepts width, theme and:
+ *   state=fresh|finished                starting statuses; finished starts
+ *                                       every item completed; default fresh
+ *   fail=<itemId>                       the fake backend rejects this item's
+ *                                       save; an id from fixtures/workbench-items.ts
+ *
  * eval-matrix accepts width, theme and:
  *   select=1                            wire onCellSelect; the selected cell's
  *                                       ids show in data-testid="selected-cell"
@@ -87,6 +95,11 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   required=1                          require at least one span to submit
  *   fail=1                              the first submit rejects; later ones
  *                                       succeed
+ *   revise=1                            a CustomEvent "evalcn:span-revision"
+ *                                       on window sets the source's revision
+ *                                       to its detail, a string, without
+ *                                       moving focus or the selection. Spans
+ *                                       are kept per revision.
  * The submitted decision shows as JSON in data-testid="last-decision",
  * empty until a submit succeeds.
  */
@@ -96,6 +109,7 @@ const slugs = [
   "pairwise-compare-list",
   "rubric-scorer",
   "review-queue",
+  "human-review-workbench",
   "eval-matrix",
   "model-leaderboard",
   "span-annotator",
@@ -113,6 +127,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "pairwise-compare-list": "Pairwise Compare list example",
   "rubric-scorer": "Rubric Scorer example",
   "review-queue": "Review Queue example",
+  "human-review-workbench": "Human Review Workbench example",
   "eval-matrix": "Eval Matrix example",
   "model-leaderboard": "Model Leaderboard example",
   "span-annotator": "Span Annotator example",
@@ -196,6 +211,7 @@ export default async function ExamplePage({
 
   if (slug === "rubric-scorer") return <RubricScorerPage query={query} />;
   if (slug === "review-queue") return <ReviewQueuePage query={query} />;
+  if (slug === "human-review-workbench") return <WorkbenchPage query={query} />;
   if (slug === "eval-matrix") return <EvalMatrixPage query={query} />;
   if (slug === "model-leaderboard") return <ModelLeaderboardPage query={query} />;
   if (slug === "span-annotator") return <SpanAnnotatorPage query={query} />;
@@ -366,6 +382,58 @@ function ReviewQueuePage({ query }: { query: SearchParams }) {
   );
 }
 
+const workbenchStates = ["fresh", "finished"] as const;
+
+function WorkbenchPage({ query }: { query: SearchParams }) {
+  const stateParam = single(query, "state") ?? "fresh";
+  const state = workbenchStates.find((item) => item === stateParam);
+
+  const failParam = single(query, "fail");
+  const failIds: string[] = [];
+  if (failParam !== undefined) {
+    if (!workbenchItems.some((item) => item.id === failParam)) notFound();
+    failIds.push(failParam);
+  }
+
+  const themeParam = single(query, "theme") ?? "light";
+
+  if (state === undefined || (themeParam !== "light" && themeParam !== "dark")) {
+    notFound();
+  }
+
+  const dark = themeParam === "dark";
+
+  const initialStatuses =
+    state === "finished"
+      ? Object.fromEntries(
+          workbenchItems.map((item) => [item.id, "completed" as const])
+        )
+      : {};
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Human Review Workbench example</h1>
+
+      <p className="mb-4 text-xs text-muted-foreground">
+        Synthetic items from workbench-items. Not real model output.
+      </p>
+
+      <HumanReviewWorkbenchExample
+        // A new state starts a fresh workbench.
+        key={`${state}-${failIds.join()}`}
+        items={workbenchItems}
+        initialStatuses={initialStatuses}
+        width={parseWidth(single(query, "width"))}
+        failIds={failIds}
+      />
+    </main>
+  );
+}
+
 function EvalMatrixPage({ query }: { query: SearchParams }) {
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -455,6 +523,7 @@ function SpanAnnotatorPage({ query }: { query: SearchParams }) {
         initialValue={initialValue}
         required={parseFlag(single(query, "required"))}
         fail={parseFlag(single(query, "fail"))}
+        revise={parseFlag(single(query, "revise"))}
       />
     </main>
   );

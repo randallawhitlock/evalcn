@@ -21,7 +21,16 @@ export interface SpanAnnotatorExampleProps {
   required: boolean;
   /** The first submit rejects; later ones resolve. */
   fail: boolean;
+  /**
+   * Listen on window for a REVISION_EVENT CustomEvent and use its detail, a
+   * string, as the source's revision. Neither focus nor the selection moves,
+   * as when a host swaps the response from a background update.
+   */
+  revise: boolean;
 }
+
+/** The window event that changes the revision when `revise` is set. */
+const REVISION_EVENT = "evalcn:span-revision";
 
 /**
  * Controlled host for Span Annotator in the end-to-end test harness. It owns
@@ -34,10 +43,28 @@ export function SpanAnnotatorExample({
   initialValue,
   required,
   fail,
+  revise,
 }: SpanAnnotatorExampleProps) {
-  const [value, setValue] = useState<SpanAnnotatorValue>(initialValue);
+  const [revision, setRevision] = useState(source.revision);
+  // Spans per revision, as a consumer keeps them: spans made on one revision
+  // are never shown against another.
+  const [values, setValues] = useState<ReadonlyMap<string, SpanAnnotatorValue>>(
+    () => new Map([[source.revision, initialValue]])
+  );
+  const value = values.get(revision) ?? [];
   const [lastDecision, setLastDecision] = useState("");
   const failed = useRef(false);
+
+  useEffect(() => {
+    if (!revise) return;
+    function handleRevision(event: Event) {
+      if (event instanceof CustomEvent && typeof event.detail === "string") {
+        setRevision(event.detail);
+      }
+    }
+    window.addEventListener(REVISION_EVENT, handleRevision);
+    return () => window.removeEventListener(REVISION_EVENT, handleRevision);
+  }, [revise]);
 
   // Lets tests wait for hydration before they interact with the controls.
   const [hydrated, setHydrated] = useState(false);
@@ -62,10 +89,12 @@ export function SpanAnnotatorExample({
         style={width === null ? undefined : { width: `${width}px`, maxWidth: "100%" }}
       >
         <SpanAnnotator
-          source={source}
+          source={revision === source.revision ? source : { ...source, revision }}
           tags={tags}
           value={value}
-          onValueChange={setValue}
+          onValueChange={(next) =>
+            setValues((current) => new Map(current).set(revision, next))
+          }
           required={required}
           onSubmit={handleSubmit}
         />

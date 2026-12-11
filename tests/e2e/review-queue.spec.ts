@@ -38,10 +38,10 @@ function choice(page: Page, name: RegExp): Locator {
 
 /**
  * Whether focus is on one of the locator's elements. It counts matches of the
- * locator that also match :focus, instead of evaluating a function over the
- * elements: in Firefox, Playwright's evaluate and evaluateAll on a locator
- * chained from a regex-named region crash the page's content process, and
- * count does not.
+ * locator that also match :focus, instead of evaluating a function over all
+ * of them: in Firefox, Playwright's evaluateAll on any locator that matches
+ * role "region" crashes the page, whether the region's name is exact or a
+ * regex. A single evaluate and count do not.
  */
 async function hasFocus(locator: Locator) {
   return (await locator.and(locator.page().locator(":focus")).count()) > 0;

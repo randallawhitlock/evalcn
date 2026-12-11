@@ -39,6 +39,12 @@ const roadmap: ReadonlyArray<{
         status: "preview",
         href: "/docs/review-queue",
       },
+      {
+        name: "Human Review Workbench",
+        summary: "Pairs and rubrics in one queue, with one save button.",
+        status: "preview",
+        href: "/docs/human-review-workbench",
+      },
     ],
   },
   {

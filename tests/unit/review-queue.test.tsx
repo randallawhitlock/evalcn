@@ -1092,6 +1092,158 @@ describe("ReviewQueue draft protection", () => {
     expectDraftKeptMessage();
   });
 
+  it("Discard undoes the move the reviewer asked to undo, not a save that finished while the confirmation was open", async () => {
+    // A's save is in flight, and the reviewer moves to b, which never asks
+    // because a's draft is the one being saved. On b they make a draft and
+    // press Undo, which would return to a, so the confirmation opens. While it
+    // is open, a's save finishes and adds a completion record. Discard must
+    // undo the move the reviewer saw, and leave the completion alone.
+    const pending = deferred();
+    const onDraftDiscard = vi.fn();
+    const { user, calls, recorder } = renderHarness({
+      initialActiveId: "a",
+      isDirty: (item) => item.id === "b",
+      onDraftDiscard,
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(async () => pending.resolve());
+    expect(screen.getByText("Saved item 1.")).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onDraftDiscard).toHaveBeenCalledWith("b");
+    expect(calls).toEqual([
+      ["b", "next"],
+      ["a", "undo"],
+    ]);
+    expect(recorder.undos).toEqual([{ itemId: "a", action: "navigate" }]);
+
+    // The completion is still the consumer's to undo, as the next record.
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(recorder.undos).toEqual([
+      { itemId: "a", action: "navigate" },
+      { itemId: "a", action: "complete" },
+    ]);
+    expect(calls).toEqual([
+      ["b", "next"],
+      ["a", "undo"],
+    ]);
+  });
+
+  it("Discard returns to the item the reviewer asked to undo back to, even when a save for another item finished meanwhile", async () => {
+    // Undo would return to b. While the confirmation is open, a's save
+    // finishes. Discard must still go to b, not to a.
+    const pending = deferred();
+    const { user, calls, recorder } = renderHarness({
+      initialActiveId: "a",
+      isDirty: (item) => item.id === "c",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(async () => pending.resolve());
+
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(calls).toEqual([
+      ["b", "next"],
+      ["c", "next"],
+      ["b", "undo"],
+    ]);
+    expect(recorder.undos).toEqual([{ itemId: "b", action: "navigate" }]);
+    expect(screen.getByRole("region", { name: "Item 2 of 3" })).toBeInTheDocument();
+  });
+
+  it("falls back to the next older record the reviewer could have undone when the one they asked about leaves, and keeps a save that finished meanwhile on top", async () => {
+    // Undo would return to c. While the confirmation is open, a's save
+    // finishes, and then the consumer removes c. Discard skips the completion,
+    // which came after the reviewer asked, drops the move from c, and undoes
+    // the move from b. The completion is then the next record to undo.
+    const pending = deferred();
+    const onDraftDiscard = vi.fn();
+    const { user, calls, recorder, setItems } = renderHarness({
+      items: [
+        { id: "a", text: "First" },
+        { id: "b", text: "Second" },
+        { id: "c", text: "Third" },
+        { id: "d", text: "Fourth" },
+      ],
+      initialActiveId: "a",
+      isDirty: (item) => item.id === "d",
+      onDraftDiscard,
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(async () => pending.resolve());
+    act(() =>
+      setItems([
+        { id: "a", text: "First" },
+        { id: "b", text: "Second" },
+        { id: "d", text: "Fourth" },
+      ]),
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onDraftDiscard).toHaveBeenCalledWith("d");
+    expect(calls).toEqual([
+      ["b", "next"],
+      ["c", "next"],
+      ["d", "next"],
+      ["b", "undo"],
+    ]);
+    expect(recorder.undos).toEqual([{ itemId: "b", action: "navigate" }]);
+    expect(screen.getByRole("region", { name: "Item 2 of 3" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(recorder.undos).toEqual([
+      { itemId: "b", action: "navigate" },
+      { itemId: "a", action: "complete" },
+    ]);
+    expect(calls.at(-1)).toEqual(["a", "undo"]);
+  });
+
+  it("does not let a save that finished during the confirmation enable Undo once its item has left", async () => {
+    // Undo would return to b. While the confirmation is open, a's save
+    // finishes, and then the consumer removes a. Discard undoes the move from
+    // b. What is left on the stack belongs to a, which has left, so Undo has
+    // nothing to undo.
+    const pending = deferred();
+    const { user, recorder, setItems } = renderHarness({
+      initialActiveId: "a",
+      isDirty: (item) => item.id === "c",
+      onComplete: () => pending.promise,
+    });
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(async () => pending.resolve());
+    act(() =>
+      setItems([
+        { id: "b", text: "Second" },
+        { id: "c", text: "Third" },
+      ]),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(recorder.undos).toEqual([{ itemId: "b", action: "navigate" }]);
+    expect(screen.getByRole("region", { name: "Item 1 of 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+  });
+
   it("undo on the item it would return to makes no move call", async () => {
     // Undo would return to a; while the confirmation is open the consumer
     // moves to a, so the pending confirmation is dropped. Pressing Undo again
