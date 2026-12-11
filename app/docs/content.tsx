@@ -2556,9 +2556,17 @@ export const componentDocs = {
           <code>String.prototype.slice</code> uses. <code>start</code> is
           zero-based and included, and <code>end</code> is excluded, so{" "}
           <code>text.slice(start, end)</code> is always the span&apos;s{" "}
-          <code>quote</code>. A selection snaps outward to whole characters as
-          people see them, so an emoji, a flag or a letter with a combining
-          accent is never cut in half.
+          <code>quote</code>. Where the browser has{" "}
+          <code>Intl.Segmenter</code>, a selection snaps outward to whole
+          characters as people see them, so an emoji, a flag or a letter with
+          a combining accent is never cut in half, and a span you pass in that
+          starts or ends inside one is rejected. Without{" "}
+          <code>Intl.Segmenter</code>, only surrogate pairs are kept together:
+          combining marks, ZWJ sequences such as a family emoji, flags and{" "}
+          <code>\r\n</code> can be split by a selection, and spans that split
+          them are accepted. <code>getGraphemeSegmentation()</code> returns{" "}
+          <code>&quot;code-point&quot;</code> in that case and{" "}
+          <code>&quot;grapheme&quot;</code> otherwise, so you can detect it.
         </>,
         <>
           Each span carries the revision of the text it was made on. When the
@@ -2606,7 +2614,10 @@ export const componentDocs = {
           component. <code>validateSpanConfig</code>,{" "}
           <code>validateSpans</code>, <code>describeSpanConfigIssue</code> and{" "}
           <code>describeSpanIssue</code> return and explain the problems as
-          typed objects and sentences. They live in{" "}
+          typed objects and sentences. <code>isGraphemeBoundary</code> tells
+          whether an offset falls between two characters, and{" "}
+          <code>getGraphemeSegmentation</code> tells how it decides. They live
+          in{" "}
           <code>span-annotator-state.ts</code>, which has no React and no{" "}
           <code>&quot;use client&quot;</code>. In a Server Component, import
           them from <code>span-annotator-state</code>, not from{" "}
@@ -2854,7 +2865,7 @@ export const componentDocs = {
         id: "unicode",
         title: "Emoji and flags",
         description:
-          "One span covers a family emoji (eight UTF-16 code units joined into one character) and another covers a flag (two letters shown as one symbol). Each highlight holds exactly its quote, and a selection never ends in the middle of either.",
+          "One span covers a family emoji (eight UTF-16 code units joined into one character) and another covers a flag (two letters shown as one symbol). Each highlight holds exactly its quote. Where the browser has Intl.Segmenter, a selection never ends in the middle of either.",
         example: <SpanAnnotatorUnicodeState />,
       },
       {
@@ -2898,9 +2909,9 @@ export const componentDocs = {
       "Plain text only. There is no rich text and no markup inside the response.",
       "Tag and remove announcements, and the selected quote in the status line, shorten a quote to its first 60 characters, followed by \"…\". The full quote stays on the page and in the span list.",
       "The keyboard textarea relies on the page's base styles to use the same font as the rendered text: Tailwind's preflight sets font: inherit on form controls. Without preflight it may fall back to the browser's default textarea font.",
-      "In current browsers, sentence and character boundaries come from the browser's own text segmenter and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
+      "Where the browser has Intl.Segmenter, sentence and character boundaries come from it and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
       "Touch selection isn't specially handled and hasn't been tested on touch devices.",
-      "\"Select the whole sentence\" needs Intl.Segmenter. Where it is missing, the button isn't shown, and the keyboard and mouse selection still work. Without Intl.Segmenter a selection still avoids splitting a surrogate pair, so an emoji stays whole, but it can split a longer sequence such as a family emoji or a letter with a combining accent.",
+      "Full character boundaries need Intl.Segmenter. Where it is missing, only surrogate pairs are kept together. A selection still keeps an emoji that is a single code point whole, but it can split a combining mark from its letter, a ZWJ sequence such as a family emoji, a flag or a \\r\\n line ending, and a span passed in that splits one of them is accepted rather than rejected. getGraphemeSegmentation() returns \"code-point\" in that mode, so your application can detect it. \"Select the whole sentence\" isn't shown there either, and the keyboard and mouse selection still work.",
       "A tag's description is kept with the tag and is not displayed in this release.",
       "No virtualization. A very long text renders in full.",
       "Invalid configuration and invalid spans are rejected, not repaired: each shows an alert that says why.",

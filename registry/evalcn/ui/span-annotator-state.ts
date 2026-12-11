@@ -119,6 +119,16 @@ export function validateSpanConfig(
   return issues;
 }
 
+/**
+ * Every problem with the spans, for this source and these tags. Each span
+ * reports its first failing check; overlaps are checked among the rest.
+ *
+ * A span edge in the middle of a character is rejected. Full grapheme-cluster
+ * boundaries need Intl.Segmenter. Without it, only surrogate pairs are kept
+ * together, so a span that splits a combining mark from its letter, a ZWJ
+ * sequence, a flag or a CRLF is accepted. getGraphemeSegmentation() says which
+ * mode is in use.
+ */
 export function validateSpans(
   source: SpanSource,
   tags: readonly SpanTag[],
@@ -236,13 +246,26 @@ function isLowSurrogate(code: number): boolean {
 }
 
 /**
+ * How this module finds character boundaries here: "grapheme" when the
+ * runtime has Intl.Segmenter, so whole grapheme clusters are kept together,
+ * and "code-point" when it doesn't, so only surrogate pairs are. In
+ * "code-point" mode, combining marks, ZWJ sequences, flags and CRLF can be
+ * split by a selection, and spans that split them are accepted.
+ */
+export function getGraphemeSegmentation(): "grapheme" | "code-point" {
+  return typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? "grapheme"
+    : "code-point";
+}
+
+/**
  * A boundary test for one text. With Intl.Segmenter it segments the text
  * once, so a caller that checks many offsets, such as validateSpans, doesn't
  * segment it again for each.
  */
 function graphemeBoundaryTest(text: string): (offset: number) => boolean {
   const segments =
-    typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    getGraphemeSegmentation() === "grapheme"
       ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)
       : null;
   return (offset) => {
@@ -258,11 +281,25 @@ function graphemeBoundaryTest(text: string): (offset: number) => boolean {
 /**
  * Whether `offset` falls between two graphemes of `text`. 0 and `text.length`
  * always do. An offset outside the text, or not a whole number, doesn't.
+ *
+ * Full grapheme-cluster boundaries need Intl.Segmenter. Without it, only
+ * surrogate pairs are kept together: an offset inside a combining sequence, a
+ * ZWJ sequence, a flag or a CRLF counts as a boundary. getGraphemeSegmentation()
+ * says which mode is in use.
  */
 export function isGraphemeBoundary(text: string, offset: number): boolean {
   return graphemeBoundaryTest(text)(offset);
 }
 
+/**
+ * The range clamped to the text, ordered, and grown outward to whole
+ * graphemes.
+ *
+ * Full grapheme-cluster boundaries need Intl.Segmenter. Without it, only
+ * surrogate pairs are kept together, so the range can still split a combining
+ * mark from its letter, a ZWJ sequence, a flag or a CRLF.
+ * getGraphemeSegmentation() says which mode is in use.
+ */
 export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
   const clamp = (n: number) => Math.min(Math.max(n, 0), text.length);
   const a = clamp(range.start);
@@ -270,7 +307,7 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
   let start = Math.min(a, b);
   let end = Math.max(a, b);
 
-  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") {
+  if (getGraphemeSegmentation() === "code-point") {
     if (start > 0 && isLowSurrogate(text.charCodeAt(start)) && isHighSurrogate(text.charCodeAt(start - 1))) {
       start -= 1;
     }

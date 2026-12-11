@@ -50,6 +50,7 @@ import {
   describeSpanConfigIssue,
   describeSpanIssue,
   findOverlap,
+  getGraphemeSegmentation,
   getSpanAnnotatorCompletion,
   getSpanAnnotatorDecision,
   sentenceRangeAt,
@@ -160,7 +161,7 @@ function leaveKeyAlone(event: KeyboardEvent<HTMLElement>): boolean {
 
 /** Graphemes, lazily, or code points where Intl.Segmenter is missing. */
 function* graphemesOf(text: string): Generator<string> {
-  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+  if (getGraphemeSegmentation() === "grapheme") {
     for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
       yield segment;
     }
@@ -873,7 +874,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
             {keyboardOn ? "Done selecting" : "Select with the keyboard"}
           </button>
           {/* sentenceRangeAt needs Intl.Segmenter. */}
-          {keyboardOn && typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" && (
+          {keyboardOn && getGraphemeSegmentation() === "grapheme" && (
             <button type="button" onClick={selectSentence} className={buttonClass}>
               Select the whole sentence
             </button>

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   SPAN_MARKERS,
@@ -7,6 +7,7 @@ import {
   describeSpanIssue,
   findOverlap,
   getSpanAnnotatorCompletion,
+  getGraphemeSegmentation,
   getSpanAnnotatorDecision,
   isGraphemeBoundary,
   sentenceRangeAt,
@@ -362,6 +363,50 @@ describe("span annotator state", () => {
       });
       expect(getSpanAnnotatorDecision(at, tags, spans)).toBeNull();
       expect(spans).toEqual(copy);
+    });
+  });
+
+  describe("without Intl.Segmenter", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("reports grapheme segmentation while Intl.Segmenter is there", () => {
+      expect(getGraphemeSegmentation()).toBe("grapheme");
+    });
+
+    it("reports code-point segmentation, still keeps surrogate pairs whole, and can split longer clusters", () => {
+      // Only Segmenter matters to this module; the rest of Intl isn't used.
+      vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+      expect(getGraphemeSegmentation()).toBe("code-point");
+
+      const at = (text: string): SpanSource => ({ id: "g1", text, revision: "v1" });
+      const over = (text: string, start: number, end: number): Span => ({
+        id: `${start}-${end}`,
+        start,
+        end,
+        quote: text.slice(start, end),
+        revision: "v1",
+        tagId: "err",
+      });
+
+      // A surrogate pair is still never split.
+      const emoji = "A\u{1F600}B";
+      expect(validateSpans(at(emoji), tags, [over(emoji, 1, 2)])).toEqual([
+        { code: "splits-grapheme", spanId: "1-2", edge: "end" },
+      ]);
+      expect(isGraphemeBoundary(emoji, 2)).toBe(false);
+      expect(snapToGraphemes(emoji, { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
+
+      // The degraded mode: a letter and its combining accent can be split.
+      const accent = "éx";
+      expect(validateSpans(at(accent), tags, [over(accent, 0, 1)])).toEqual([]);
+      expect(isGraphemeBoundary(accent, 1)).toBe(true);
+    });
+
+    it("restores Intl.Segmenter after the stub", () => {
+      expect(typeof Intl.Segmenter).toBe("function");
+      expect(getGraphemeSegmentation()).toBe("grapheme");
     });
   });
 
