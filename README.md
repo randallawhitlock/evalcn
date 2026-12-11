@@ -4,7 +4,7 @@ Accessible React components for LLM evaluation and human review, distributed as 
 
 ## Status
 
-Early development, pre-release. Pairwise Compare (v0.1), Rubric Scorer (v0.2), Review Queue, Eval Matrix, Model Leaderboard and Span Annotator are the components with docs pages so far, and all six are still being hardened. Nothing is deployed yet, so there is no public registry URL.
+Early development, pre-release. Pairwise Compare (v0.1), Rubric Scorer (v0.2), Review Queue, the Human Review Workbench block, Eval Matrix, Model Leaderboard and Span Annotator are the components with docs pages so far, and all six are still being hardened. Nothing is deployed yet, so there is no public registry URL.
 
 ## What Pairwise Compare does today
 
@@ -45,6 +45,7 @@ With the default aliases this writes `components/evalcn/pairwise-compare.tsx` an
 - `/`: the landing page. It opens with a live Pairwise Compare on one synthetic case, followed by the install command and the roadmap.
 - `/docs/rubric-scorer`: the Rubric Scorer documentation, with a live example on synthetic rubrics. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-scorer.json`; it writes `components/evalcn/rubric-scorer.tsx` and `components/evalcn/rubric-scorer-scoring.ts` and adds no dependencies.
 - `/docs/review-queue`: the Review Queue documentation, with a live example on synthetic response pairs. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/review-queue.json`; it writes `components/evalcn/review-queue.tsx` and `components/evalcn/review-queue-state.ts` and adds no dependencies.
+- `/docs/human-review-workbench`: the Human Review Workbench documentation, with a live example on synthetic pairs and rubric items. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/human-review-workbench.json`; it writes `human-review-workbench.tsx`, `review-queue.tsx`, `review-queue-state.ts`, `pairwise-compare.tsx`, `rubric-scorer.tsx` and `rubric-scorer-scoring.ts` into `components/evalcn/` and adds the `diff` package.
 - `/docs/eval-matrix`: the Eval Matrix documentation, with a live example on synthetic scores. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/eval-matrix.json`; it writes `components/evalcn/eval-matrix.tsx` and `components/evalcn/eval-matrix-state.ts` and adds no dependencies.
 - `/docs/model-leaderboard`: the Model Leaderboard documentation, with a live example on synthetic standings. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/model-leaderboard.json`; it writes `components/evalcn/model-leaderboard.tsx` and `components/evalcn/model-leaderboard-state.ts` and adds no dependencies.
 - `/docs/span-annotator`: the Span Annotator documentation, with a live example on synthetic responses. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/span-annotator.json`; it writes `components/evalcn/span-annotator.tsx` and `components/evalcn/span-annotator-state.ts` and adds no dependencies.

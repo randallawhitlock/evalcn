@@ -15,6 +15,7 @@ import {
   type WorkbenchPairItem,
   type WorkbenchRubricItem,
 } from "../../registry/evalcn/ui/human-review-workbench";
+import { HumanReviewWorkbenchDemo } from "../../components/demos/human-review-workbench-demo";
 import { getPairwiseDecision } from "../../registry/evalcn/ui/pairwise-compare";
 import type { ReviewStatuses } from "../../registry/evalcn/ui/review-queue";
 
@@ -360,5 +361,11 @@ describe("HumanReviewWorkbench", () => {
   it("has no axe violations", async () => {
     const { container } = render(<Harness />);
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("renders the docs demo on synthetic items, saying they are synthetic", () => {
+    render(<HumanReviewWorkbenchDemo />);
+    expect(screen.getByText(/synthetic/i, { selector: "p strong" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save and continue" })).toBeInTheDocument();
   });
 });
