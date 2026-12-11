@@ -874,6 +874,7 @@ type SpanIssue =
   | { code: "empty-span"; spanId: string }
   | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "quote-mismatch"; spanId: string }
+  | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };`;
 
@@ -2658,7 +2659,8 @@ export const componentDocs = {
             reported and never repaired or skipped: a duplicate or empty id,
             offsets that aren&apos;t whole numbers, a range outside the text
             or with nothing in it, another revision, a quote that doesn&apos;t
-            match the text, an unknown tag, or an overlap with another span.
+            match the text, a start or end in the middle of a character, an
+            unknown tag, or an overlap with another span.
             While any span is invalid, tagging, removing and submitting are
             off.
           </>

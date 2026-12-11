@@ -82,6 +82,7 @@ export type SpanIssue =
   | { code: "empty-span"; spanId: string }
   | { code: "stale-revision"; spanId: string; spanRevision: string; revision: string }
   | { code: "quote-mismatch"; spanId: string }
+  | { code: "splits-grapheme"; spanId: string; edge: "start" | "end" }
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };
 
@@ -127,6 +128,7 @@ export function validateSpans(
   const tagIds = new Set(tags.map((tag) => tag.id));
   const seen = new Set<string>();
   const clean: Span[] = [];
+  const isBoundary = graphemeBoundaryTest(source.text);
 
   spans.forEach((span, index) => {
     if (span.id === "") {
@@ -153,6 +155,10 @@ export function validateSpans(
       });
     } else if (source.text.slice(span.start, span.end) !== span.quote) {
       issues.push({ code: "quote-mismatch", spanId: span.id });
+    } else if (!isBoundary(span.start)) {
+      issues.push({ code: "splits-grapheme", spanId: span.id, edge: "start" });
+    } else if (!isBoundary(span.end)) {
+      issues.push({ code: "splits-grapheme", spanId: span.id, edge: "end" });
     } else if (!tagIds.has(span.tagId)) {
       issues.push({ code: "unknown-tag", spanId: span.id, tagId: span.tagId });
     } else {
@@ -210,6 +216,10 @@ export function describeSpanIssue(issue: SpanIssue): string {
       return `Span "${issue.spanId}" was made on revision "${issue.spanRevision}", but the text is now revision "${issue.revision}".`;
     case "quote-mismatch":
       return `Span "${issue.spanId}" doesn't match the text at its offsets.`;
+    case "splits-grapheme":
+      return issue.edge === "start"
+        ? `Span "${issue.spanId}" starts in the middle of a character.`
+        : `Span "${issue.spanId}" ends in the middle of a character.`;
     case "unknown-tag":
       return `Span "${issue.spanId}" uses the tag "${issue.tagId}", which isn't in the tag list.`;
     case "overlap":
@@ -223,6 +233,34 @@ function isHighSurrogate(code: number): boolean {
 
 function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/**
+ * A boundary test for one text. With Intl.Segmenter it segments the text
+ * once, so a caller that checks many offsets, such as validateSpans, doesn't
+ * segment it again for each.
+ */
+function graphemeBoundaryTest(text: string): (offset: number) => boolean {
+  const segments =
+    typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)
+      : null;
+  return (offset) => {
+    if (!Number.isInteger(offset) || offset < 0 || offset > text.length) return false;
+    if (offset === 0 || offset === text.length) return true;
+    if (segments === null) {
+      return !(isHighSurrogate(text.charCodeAt(offset - 1)) && isLowSurrogate(text.charCodeAt(offset)));
+    }
+    return segments.containing(offset)?.index === offset;
+  };
+}
+
+/**
+ * Whether `offset` falls between two graphemes of `text`. 0 and `text.length`
+ * always do. An offset outside the text, or not a whole number, doesn't.
+ */
+export function isGraphemeBoundary(text: string, offset: number): boolean {
+  return graphemeBoundaryTest(text)(offset);
 }
 
 export function snapToGraphemes(text: string, range: SpanRange): SpanRange {

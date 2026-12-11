@@ -8,6 +8,7 @@ import {
   findOverlap,
   getSpanAnnotatorCompletion,
   getSpanAnnotatorDecision,
+  isGraphemeBoundary,
   sentenceRangeAt,
   snapToGraphemes,
   sortSpans,
@@ -271,6 +272,114 @@ describe("span annotator state", () => {
     expect(getSpanAnnotatorCompletion(source, tags, [span(0, 3)], { required: true })).toEqual({
       status: "complete",
     });
+  });
+
+  describe("spans that split a character", () => {
+    /** Validate one span over text.slice(start, end), with a matching quote and revision. */
+    function check(text: string, start: number, end: number, over: Partial<Span> = {}) {
+      const at: SpanSource = { id: "g1", text, revision: "v1" };
+      return validateSpans(at, tags, [
+        {
+          id: `${start}-${end}`,
+          start,
+          end,
+          quote: text.slice(start, end),
+          revision: "v1",
+          tagId: "err",
+          ...over,
+        },
+      ]);
+    }
+
+    it("rejects a span that ends inside a surrogate pair", () => {
+      const text = "A\u{1F600}B";
+      expect(check(text, 1, 2)).toEqual([{ code: "splits-grapheme", spanId: "1-2", edge: "end" }]);
+      expect(check(text, 1, 3)).toEqual([]);
+    });
+
+    it("rejects a span that cuts a letter from its combining accent", () => {
+      const text = "éx";
+      expect(check(text, 0, 1)).toEqual([{ code: "splits-grapheme", spanId: "0-1", edge: "end" }]);
+      expect(check(text, 0, 2)).toEqual([]);
+    });
+
+    it("rejects a span that ends right after the joiner in a ZWJ sequence", () => {
+      const text = "\u{1F469}‍\u{1F467}";
+      expect(text.length).toBe(5);
+      expect(check(text, 0, 3)).toEqual([{ code: "splits-grapheme", spanId: "0-3", edge: "end" }]);
+      expect(check(text, 0, 5)).toEqual([]);
+    });
+
+    it("rejects a span that splits a flag between its two regional indicators", () => {
+      const text = "\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}";
+      expect(check(text, 0, 2)).toEqual([{ code: "splits-grapheme", spanId: "0-2", edge: "end" }]);
+      expect(check(text, 0, 4)).toEqual([]);
+      expect(check(text, 4, 8)).toEqual([]);
+    });
+
+    it("rejects a span that splits CR from LF, which form one character", () => {
+      const text = "a\r\nb";
+      expect(check(text, 0, 2)).toEqual([{ code: "splits-grapheme", spanId: "0-2", edge: "end" }]);
+      expect(check(text, 0, 3)).toEqual([]);
+    });
+
+    it("reports the start edge when the span starts inside a character, and the start first when both do", () => {
+      const text = "A\u{1F600}B";
+      expect(check(text, 2, 4)).toEqual([{ code: "splits-grapheme", spanId: "2-4", edge: "start" }]);
+      expect(check(text, 1, 4)).toEqual([]);
+      expect(check("\u{1F600}\u{1F600}", 1, 3)).toEqual([
+        { code: "splits-grapheme", spanId: "1-3", edge: "start" },
+      ]);
+    });
+
+    it("checks the quote before the character edges, and the edges before the tag", () => {
+      const text = "A\u{1F600}B";
+      expect(check(text, 1, 2, { quote: "A" })).toEqual([{ code: "quote-mismatch", spanId: "1-2" }]);
+      expect(check(text, 1, 2, { tagId: "nope" })).toEqual([
+        { code: "splits-grapheme", spanId: "1-2", edge: "end" },
+      ]);
+    });
+
+    it("describes each edge", () => {
+      expect(describeSpanIssue({ code: "splits-grapheme", spanId: "s", edge: "start" })).toBe(
+        'Span "s" starts in the middle of a character.',
+      );
+      expect(describeSpanIssue({ code: "splits-grapheme", spanId: "s", edge: "end" })).toBe(
+        'Span "s" ends in the middle of a character.',
+      );
+    });
+
+    it("never adjusts the rejected span", () => {
+      const text = "A\u{1F600}B";
+      const spans: Span[] = [
+        { id: "x", start: 1, end: 2, quote: text.slice(1, 2), revision: "v1", tagId: "err" },
+      ];
+      const copy = structuredClone(spans);
+      const at: SpanSource = { id: "g1", text, revision: "v1" };
+      expect(getSpanAnnotatorCompletion(at, tags, spans)).toEqual({
+        status: "invalid-spans",
+        issues: [{ code: "splits-grapheme", spanId: "x", edge: "end" }],
+      });
+      expect(getSpanAnnotatorDecision(at, tags, spans)).toBeNull();
+      expect(spans).toEqual(copy);
+    });
+  });
+
+  it("tells whether an offset is a grapheme boundary", () => {
+    const boundaries = (text: string) =>
+      Array.from({ length: text.length + 1 }, (_, offset) => isGraphemeBoundary(text, offset));
+    expect(boundaries("A\u{1F600}B")).toEqual([true, true, false, true, true]);
+    expect(boundaries("éx")).toEqual([true, false, true, true]);
+    expect(boundaries("\u{1F469}‍\u{1F467}")).toEqual([true, false, false, false, false, true]);
+    expect(boundaries("\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}")).toEqual([
+      true, false, false, false, true, false, false, false, true,
+    ]);
+    expect(boundaries("a\r\nb")).toEqual([true, true, false, true, true]);
+    expect(boundaries("")).toEqual([true]);
+    // An offset outside the text, or not a whole number, is not a boundary in it.
+    expect(isGraphemeBoundary("abc", -1)).toBe(false);
+    expect(isGraphemeBoundary("abc", 4)).toBe(false);
+    expect(isGraphemeBoundary("abc", 1.5)).toBe(false);
   });
 
   it("returns a sorted decision only when complete", () => {
