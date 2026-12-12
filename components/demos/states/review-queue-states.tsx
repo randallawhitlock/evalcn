@@ -39,15 +39,19 @@ function Narrow({ children }: { children: ReactNode }) {
 /**
  * A small controlled host for the states below: it owns the active id, the
  * statuses and the drafts, as a consumer would, and renders each item with
- * Pairwise Compare in embedded mode.
+ * Pairwise Compare in embedded mode. Each instance takes its own label and
+ * starts on its own item, because the docs page also holds the main demo on
+ * the first item and no two regions on a page may share a name.
  */
 function QueueHost({
+  label,
   items,
   initialStatuses,
   initialDrafts,
   failIds,
   activeId: initialActiveId,
 }: {
+  label: string;
   items: readonly ReviewFixtureItem[];
   initialStatuses: ReviewStatuses;
   initialDrafts?: Readonly<Record<string, Draft>>;
@@ -75,7 +79,7 @@ function QueueHost({
 
   return (
     <ReviewQueue
-      label="Synthetic review queue"
+      label={label}
       items={items}
       activeId={activeId}
       onActiveIdChange={(id) => setActiveId(id)}
@@ -122,25 +126,41 @@ function QueueHost({
 }
 
 export function ReviewQueueEmptyState() {
-  return <QueueHost items={[]} initialStatuses={{}} />;
+  return (
+    <QueueHost
+      label="Synthetic review queue, empty"
+      items={[]}
+      initialStatuses={{}}
+    />
+  );
 }
 
 export function ReviewQueueInvalidState() {
   const first = reviewQueueFixtures[0];
-  return <QueueHost items={[first, first]} initialStatuses={{}} />;
+  return (
+    <QueueHost
+      label="Synthetic review queue, invalid ids"
+      items={[first, first]}
+      initialStatuses={{}}
+    />
+  );
 }
 
-const failingId = reviewQueueFixtures[0].id;
+const [, secondItem, thirdItem] = reviewQueueFixtures;
+const lastItem = reviewQueueFixtures[reviewQueueFixtures.length - 1];
+const failingId = secondItem.id;
 const failingIds = [failingId];
 
 export function ReviewQueueRejectedSaveState() {
   return (
     <div className="space-y-3">
       <p className="max-w-[75ch] text-sm text-muted-foreground">
-        Saving the first item fails on purpose. It already has an answer, so you
-        can press Save and continue right away.
+        Saving this item, the second one, fails on purpose. It already has an
+        answer, so you can press Save and continue right away.
       </p>
       <QueueHost
+        label="Synthetic review queue, rejected save"
+        activeId={failingId}
         items={reviewQueueFixtures}
         initialStatuses={reviewQueueStatusFixtures.fresh}
         initialDrafts={{ [failingId]: { value: "a", rationale: "" } }}
@@ -153,6 +173,8 @@ export function ReviewQueueRejectedSaveState() {
 export function ReviewQueueFinishedState() {
   return (
     <QueueHost
+      label="Synthetic review queue, finished"
+      activeId={lastItem.id}
       items={reviewQueueFixtures}
       initialStatuses={reviewQueueStatusFixtures.finished}
     />
@@ -163,6 +185,8 @@ export function ReviewQueueNarrowState() {
   return (
     <Narrow>
       <QueueHost
+        label="Synthetic review queue, narrow"
+        activeId={thirdItem.id}
         items={reviewQueueFixtures}
         initialStatuses={reviewQueueStatusFixtures.fresh}
       />
