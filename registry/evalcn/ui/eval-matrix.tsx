@@ -299,7 +299,10 @@ export function EvalMatrix({
   return (
     <section data-slot="eval-matrix" className={rootClass}>
       <div
-        className="scroll-pl-32 overflow-x-auto"
+        // relative keeps each cell's visually hidden name inside the scroll
+        // container. Positioned against the page instead, the names in the far
+        // columns widened the page even though the table scrolled.
+        className="relative scroll-pl-32 overflow-x-auto"
         // With no cell buttons, the wrapper is the tab stop, so keyboard users
         // can scroll it. With them, the cells are the tab stop and scroll
         // themselves into view, and tabIndex -1 keeps the wrapper out of the
