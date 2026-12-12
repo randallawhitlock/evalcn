@@ -190,9 +190,9 @@ export function MarkupSection() {
                 <strong className="display-face text-[2rem] leading-none">
                   0.75
                 </strong>
-                <span className="text-xs leading-snug text-muted-foreground">
-                  Provisional: Tone is still unscored
-                </span>
+              </p>
+              <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                Provisional: Tone is still unscored
               </p>
             </div>
           </div>
