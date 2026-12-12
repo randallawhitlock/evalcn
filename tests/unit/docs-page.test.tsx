@@ -1,8 +1,9 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ComponentPage from "../../app/docs/[slug]/page";
 import { componentSlugs } from "../../app/docs/content";
+import { componentGroups } from "../../components/docs/component-nav";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -23,4 +24,27 @@ describe("component docs page", () => {
 
     expect(errors.filter((message) => message.includes("same key"))).toEqual([]);
   });
+
+  it("lists every documented component exactly once in the sidebar groups", () => {
+    const listed = componentGroups.flatMap((group) => group.slugs);
+    expect([...listed].sort()).toEqual([...componentSlugs].sort());
+  });
+
+  it.each(componentSlugs)(
+    "marks %s as the current page in the sidebar",
+    async (slug) => {
+      render(await ComponentPage({ params: Promise.resolve({ slug }) }));
+
+      // The sidebar and the narrow-width disclosure hold the same links.
+      const navs = screen.getAllByRole("navigation", { name: "Components" });
+      expect(navs.length).toBeGreaterThan(0);
+      for (const nav of navs) {
+        const current = within(nav).getByRole("link", { current: "page" });
+        expect(current).toHaveAttribute("href", `/docs/${slug}`);
+        expect(within(nav).getAllByRole("link")).toHaveLength(
+          componentSlugs.length,
+        );
+      }
+    },
+  );
 });

@@ -3,6 +3,10 @@ import { notFound } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 
 import { CodeBlock } from "@/components/docs/code-block";
+import {
+  ComponentNav,
+  ComponentNavDisclosure,
+} from "@/components/docs/component-nav";
 import { InstallCommand } from "@/components/docs/install-command";
 import { SiteShell } from "@/components/docs/site-shell";
 
@@ -56,7 +60,7 @@ function Section({ id, children }: { id: SectionId; children: ReactNode }) {
     <section id={id} className="scroll-mt-6 space-y-5">
       <h2
         id={`${id}-heading`}
-        className="text-[1.625rem] leading-tight font-bold tracking-[-0.01em]"
+        className="display-face text-[1.625rem] leading-[1.1] @3xl/docs:text-[2rem]"
       >
         {sectionTitle(id)}
       </h2>
@@ -254,162 +258,182 @@ export default async function ComponentPage({ params }: PageProps) {
 
   return (
     <SiteShell current="docs">
-      <div className="mx-auto max-w-[76rem] px-4 pt-10 pb-20 @3xl/page:px-8 @3xl/page:pt-14">
-        <header className="max-w-[75ch] space-y-4">
-          <h1 className="text-[2.25rem] leading-[1.05] font-bold tracking-[-0.015em] @3xl/page:text-[3rem]">
-            {doc.title}
-          </h1>
-          <p className="text-lg leading-relaxed">{doc.summary}</p>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground">Status:</span>{" "}
-            {doc.status}
-          </p>
-        </header>
+      <div className="mx-auto max-w-[90rem] px-4 pb-20 @3xl/page:px-8 @5xl/page:grid @5xl/page:grid-cols-[14rem_minmax(0,1fr)] @5xl/page:gap-12">
+        <aside className="hidden border-r pt-10 pr-6 @5xl/page:block">
+          <div className="sticky top-6">
+            <ComponentNav current={slug} idPrefix="sidebar" />
+          </div>
+        </aside>
 
-        <div className="mt-10 grid gap-10 @5xl/page:mt-14 @5xl/page:grid-cols-[10rem_minmax(0,1fr)] @5xl/page:gap-14">
-          <nav
-            aria-labelledby="on-this-page"
-            className="@5xl/page:sticky @5xl/page:top-6 @5xl/page:self-start"
-          >
-            <p id="on-this-page" className="mb-1 text-sm font-semibold">
-              On this page
+        <div className="min-w-0 pt-6 @3xl/page:pt-10">
+          <div className="mb-8 @5xl/page:hidden">
+            <ComponentNavDisclosure current={slug} />
+          </div>
+
+          <header className="max-w-[75ch] space-y-4">
+            <h1 className="display-face text-[2rem] leading-[1.02] hyphens-auto @xl/page:text-[2.75rem] @3xl/page:text-[3.75rem]">
+              {doc.title}
+            </h1>
+            <p className="text-lg leading-relaxed">{doc.summary}</p>
+            <p className="text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground">Status:</span>{" "}
+              {doc.status}
             </p>
-            <ul className="flex flex-wrap gap-x-4 @5xl/page:flex-col">
-              {sections
-                .filter((section) => section.id !== "states" || doc.states)
-                .map((section) => (
-                  <li key={section.id}>
-                    <a
-                      href={`#${section.id}`}
-                      className="inline-flex min-h-11 items-center text-[0.9375rem] text-muted-foreground underline-offset-[0.2em] hover:text-foreground hover:underline @5xl/page:min-h-9"
-                    >
-                      {section.title}
-                    </a>
-                  </li>
-                ))}
-            </ul>
-          </nav>
+          </header>
 
-          <div className="@container/docs min-w-0 space-y-16">
-            <Section id="example">{doc.example}</Section>
-
-            {doc.states && (
-              <Section id="states">
-                <div className="space-y-10">
-                  {doc.states.map((state) => (
-                    <div key={state.id} className="space-y-3">
-                      <h3
-                        id={`state-${state.id}`}
-                        className="scroll-mt-6 text-lg font-bold"
+          <div className="mt-10 grid gap-10 @7xl/page:mt-12 @7xl/page:grid-cols-[minmax(0,1fr)_11rem] @7xl/page:gap-12">
+            <nav
+              aria-labelledby="on-this-page"
+              className="@7xl/page:sticky @7xl/page:top-6 @7xl/page:order-last @7xl/page:self-start"
+            >
+              <p id="on-this-page" className="mb-1 text-sm font-semibold">
+                On this page
+              </p>
+              <ul className="flex flex-wrap gap-x-4 @7xl/page:flex-col @7xl/page:gap-x-0 @7xl/page:border-l">
+                {sections
+                  .filter((section) => section.id !== "states" || doc.states)
+                  .map((section) => (
+                    <li key={section.id}>
+                      <a
+                        href={`#${section.id}`}
+                        className="inline-flex min-h-11 items-center text-[0.9375rem] text-muted-foreground underline-offset-[0.2em] hover:text-foreground hover:underline @7xl/page:min-h-9 @7xl/page:pl-3"
                       >
-                        {state.title}
-                      </h3>
-                      <div className="max-w-[75ch] leading-relaxed">
-                        {state.description}
-                      </div>
-                      {state.example}
-                    </div>
+                        {section.title}
+                      </a>
+                    </li>
                   ))}
+              </ul>
+            </nav>
+
+            <div className="@container/docs min-w-0 space-y-16">
+              <Section id="example">
+                {/* The live example sits on its own stage, apart from the docs. */}
+                <div className="rounded-2xl bg-muted p-3 @3xl/docs:p-6">
+                  {doc.example}
                 </div>
               </Section>
-            )}
 
-            <Section id="installation">
-              <div className="max-w-[75ch] space-y-4">
-                <InstallCommand command={doc.install.command} />
-                <p className="leading-relaxed text-muted-foreground">
-                  {doc.install.note}
-                </p>
-              </div>
-            </Section>
-
-            <Section id="usage">
-              <CodeBlock code={doc.usage.code} label="Usage example" />
-              <ProseList items={doc.usage.notes} />
-            </Section>
-
-            <Section id="props">
-              <PropsReference doc={doc} />
-
-              {doc.types && (
-                <div className="space-y-3 pt-4">
-                  <h3 id="types-heading" className="text-lg font-bold">
-                    Types
-                  </h3>
-                  <CodeBlock code={doc.types} label="Type definitions" />
-                </div>
+              {doc.states && (
+                <Section id="states">
+                  <div className="space-y-10">
+                    {doc.states.map((state) => (
+                      <div key={state.id} className="space-y-3">
+                        <h3
+                          id={`state-${state.id}`}
+                          className="scroll-mt-6 text-lg font-bold"
+                        >
+                          {state.title}
+                        </h3>
+                        <div className="max-w-[75ch] leading-relaxed">
+                          {state.description}
+                        </div>
+                        {state.example}
+                      </div>
+                    ))}
+                  </div>
+                </Section>
               )}
 
-              {doc.constants && (
-                <div className="space-y-3 pt-4">
-                  <h3 id="constants-heading" className="text-lg font-bold">
-                    Exported constants
-                  </h3>
-                  <ConstantsReference doc={doc} />
+              <Section id="installation">
+                <div className="max-w-[75ch] space-y-4">
+                  <InstallCommand command={doc.install.command} />
+                  <p className="leading-relaxed text-muted-foreground">
+                    {doc.install.note}
+                  </p>
                 </div>
-              )}
-            </Section>
+              </Section>
 
-            <Section id="keyboard">
-              <div className="max-w-[75ch] overflow-hidden rounded-lg border">
-                <table className={tableClass}>
-                  <caption className="sr-only">
-                    {doc.title} keyboard interaction
-                  </caption>
-                  <thead className="bg-muted">
-                    <tr>
-                      <th scope="col" className={`${headCellClass} w-[45%]`}>
-                        Keys
-                      </th>
-                      <th scope="col" className={headCellClass}>
-                        Action
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {/* Rows can share keys, such as Enter or Space on a
+              <Section id="usage">
+                <CodeBlock code={doc.usage.code} label="Usage example" />
+                <ProseList items={doc.usage.notes} />
+              </Section>
+
+              <Section id="props">
+                <PropsReference doc={doc} />
+
+                {doc.types && (
+                  <div className="space-y-3 pt-4">
+                    <h3 id="types-heading" className="text-lg font-bold">
+                      Types
+                    </h3>
+                    <CodeBlock code={doc.types} label="Type definitions" />
+                  </div>
+                )}
+
+                {doc.constants && (
+                  <div className="space-y-3 pt-4">
+                    <h3 id="constants-heading" className="text-lg font-bold">
+                      Exported constants
+                    </h3>
+                    <ConstantsReference doc={doc} />
+                  </div>
+                )}
+              </Section>
+
+              <Section id="keyboard">
+                <div className="max-w-[75ch] overflow-hidden rounded-lg border">
+                  <table className={tableClass}>
+                    <caption className="sr-only">
+                      {doc.title} keyboard interaction
+                    </caption>
+                    <thead className="bg-muted">
+                      <tr>
+                        <th scope="col" className={`${headCellClass} w-[45%]`}>
+                          Keys
+                        </th>
+                        <th scope="col" className={headCellClass}>
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {/* Rows can share keys, such as Enter or Space on a
                         header and on a cell, so they're keyed by position.
                         The list is static and never reorders. */}
-                    {doc.keyboard.rows.map((row, index) => (
-                      <tr key={index} className="border-t">
-                        <th scope="row" className={`${cellClass} font-normal`}>
-                          <Keys keys={row.keys} />
-                        </th>
-                        <td className={`${cellClass} leading-relaxed`}>
-                          {row.action}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {doc.keyboard.note && (
-                <p className="max-w-[75ch] leading-relaxed">
-                  {doc.keyboard.note}
-                </p>
-              )}
-            </Section>
+                      {doc.keyboard.rows.map((row, index) => (
+                        <tr key={index} className="border-t">
+                          <th
+                            scope="row"
+                            className={`${cellClass} font-normal`}
+                          >
+                            <Keys keys={row.keys} />
+                          </th>
+                          <td className={`${cellClass} leading-relaxed`}>
+                            {row.action}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {doc.keyboard.note && (
+                  <p className="max-w-[75ch] leading-relaxed">
+                    {doc.keyboard.note}
+                  </p>
+                )}
+              </Section>
 
-            <Section id="accessibility">
-              <ProseList items={doc.accessibility} />
+              <Section id="accessibility">
+                <ProseList items={doc.accessibility} />
 
-              <h3 id="motion-heading" className="pt-4 text-lg font-bold">
-                Motion
-              </h3>
-              <p className="max-w-[75ch] leading-relaxed">{doc.motion}</p>
+                <h3 id="motion-heading" className="pt-4 text-lg font-bold">
+                  Motion
+                </h3>
+                <p className="max-w-[75ch] leading-relaxed">{doc.motion}</p>
 
-              <h3
-                id="app-responsibilities-heading"
-                className="pt-4 text-lg font-bold"
-              >
-                What your app still has to do
-              </h3>
-              <ProseList items={doc.appResponsibilities} />
-            </Section>
+                <h3
+                  id="app-responsibilities-heading"
+                  className="pt-4 text-lg font-bold"
+                >
+                  What your app still has to do
+                </h3>
+                <ProseList items={doc.appResponsibilities} />
+              </Section>
 
-            <Section id="limitations">
-              <ProseList items={doc.limitations} />
-            </Section>
+              <Section id="limitations">
+                <ProseList items={doc.limitations} />
+              </Section>
+            </div>
           </div>
         </div>
       </div>
