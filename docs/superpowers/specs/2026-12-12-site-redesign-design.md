@@ -41,7 +41,8 @@ deployment.
 - Display: Archivo, variable, width 125 ("expanded"), weight 800, tracking
   -0.03em. Loaded with `next/font/google` using the `wdth` axis, exposed as
   `--font-display`. Used for the wordmark, page titles, landing section titles
-  and docs section titles. Nothing else.
+  and docs section titles, plus a few large figures on the landing page: the
+  decorative A and B, the rubric's overall score and the leaderboard ranks.
 - Body: Atkinson Hyperlegible Next (unchanged).
 - Code: Atkinson Hyperlegible Mono (unchanged).
 
@@ -120,8 +121,10 @@ is a `<section>` labelled by its title.
 
 ## Docs pages
 
-- Header: wordmark, then site nav: "Docs" (current on docs pages) and
-  "GitHub" (renamed from "Source").
+- Header: wordmark, then site nav: "Docs" and "GitHub" (renamed from
+  "Source"). On docs pages "Docs" carries `aria-current="true"`, because the
+  sidebar marks the page itself with `aria-current="page"`.
+- The skip link on docs pages goes to the page header, past the sidebar.
 - A component sidebar, shown beside the content from the `@5xl/page`
   container width. Three groups, each a labelled list: Judge (Pairwise
   Compare, Rubric Scorer, Span Annotator), Review at volume (Review Queue,

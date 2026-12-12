@@ -257,7 +257,7 @@ export default async function ComponentPage({ params }: PageProps) {
   }
 
   return (
-    <SiteShell current="docs">
+    <SiteShell current="docs" skipTo="page-header">
       <div className="mx-auto max-w-[90rem] px-4 pb-20 @3xl/page:px-8 @5xl/page:grid @5xl/page:grid-cols-[14rem_minmax(0,1fr)] @5xl/page:gap-12">
         <aside className="hidden border-r pt-10 pr-6 @5xl/page:block">
           <div className="sticky top-6">
@@ -270,7 +270,11 @@ export default async function ComponentPage({ params }: PageProps) {
             <ComponentNavDisclosure current={slug} />
           </div>
 
-          <header className="max-w-[75ch] space-y-4">
+          <header
+            id="page-header"
+            tabIndex={-1}
+            className="max-w-[75ch] scroll-mt-6 space-y-4 outline-none"
+          >
             <h1 className="display-face text-[2rem] leading-[1.02] hyphens-auto @xl/page:text-[2.75rem] @3xl/page:text-[3.75rem]">
               {doc.title}
             </h1>

@@ -1,27 +1,37 @@
 import Link from "next/link";
 
-import { getComponentDoc } from "@/app/docs/content";
-
 /**
  * The docs sidebar, grouped the way the landing page tells the story: judge
- * one response, review many, measure the results. Every documented slug
- * appears exactly once; a unit test fails when one is missing.
+ * one response, review many, measure the results. Titles are kept here rather
+ * than read from the docs content, so the landing page can list components
+ * without loading every docs demo. Unit tests fail when a documented slug is
+ * missing or a title differs from its docs page.
  */
 export const componentGroups: ReadonlyArray<{
   title: string;
-  slugs: readonly string[];
+  items: ReadonlyArray<{ slug: string; title: string }>;
 }> = [
   {
     title: "Judge",
-    slugs: ["pairwise-compare", "rubric-scorer", "span-annotator"],
+    items: [
+      { slug: "pairwise-compare", title: "Pairwise Compare" },
+      { slug: "rubric-scorer", title: "Rubric Scorer" },
+      { slug: "span-annotator", title: "Span Annotator" },
+    ],
   },
   {
     title: "Review at volume",
-    slugs: ["review-queue", "human-review-workbench"],
+    items: [
+      { slug: "review-queue", title: "Review Queue" },
+      { slug: "human-review-workbench", title: "Human Review Workbench" },
+    ],
   },
   {
     title: "Measure",
-    slugs: ["eval-matrix", "model-leaderboard"],
+    items: [
+      { slug: "eval-matrix", title: "Eval Matrix" },
+      { slug: "model-leaderboard", title: "Model Leaderboard" },
+    ],
   },
 ];
 
@@ -55,14 +65,14 @@ export function ComponentNav({
               {group.title}
             </p>
             <ul aria-labelledby={labelId}>
-              {group.slugs.map((slug) => (
-                <li key={slug}>
+              {group.items.map((item) => (
+                <li key={item.slug}>
                   <Link
-                    href={`/docs/${slug}`}
-                    aria-current={slug === current ? "page" : undefined}
+                    href={`/docs/${item.slug}`}
+                    aria-current={item.slug === current ? "page" : undefined}
                     className={linkClass}
                   >
-                    {getComponentDoc(slug)?.title ?? slug}
+                    {item.title}
                   </Link>
                 </li>
               ))}

@@ -6,8 +6,8 @@ export const repositoryUrl = "https://github.com/randallawhitlock/evalcn";
 const navLinkClass = [
   "inline-flex min-h-11 items-center rounded-md px-3 text-[0.9375rem]",
   "text-muted-foreground underline-offset-[0.4em] hover:text-foreground hover:underline",
-  "aria-[current=page]:text-foreground aria-[current=page]:underline",
-  "aria-[current=page]:decoration-2",
+  "aria-[current=true]:text-foreground aria-[current=true]:underline",
+  "aria-[current=true]:decoration-2",
 ].join(" ");
 
 /**
@@ -34,12 +34,17 @@ function Wordmark() {
  * Site chrome shared by the landing page and the docs: skip link, header,
  * main landmark and footer. Kept out of the root layout so that bare example
  * pages render only the component they demonstrate.
+ *
+ * `skipTo` is the id the skip link moves focus to. Docs pages point it past
+ * their component sidebar, at the page header.
  */
 export function SiteShell({
   current,
+  skipTo = "main",
   children,
 }: {
   current: "home" | "docs";
+  skipTo?: string;
   children: ReactNode;
 }) {
   // Docs pages carry a sidebar and an "On this page" column, so they get the
@@ -49,7 +54,7 @@ export function SiteShell({
   return (
     <div className="@container/page relative flex min-h-dvh flex-col">
       <a
-        href="#main"
+        href={`#${skipTo}`}
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2.5 focus:font-semibold focus:text-primary-foreground"
       >
         Skip to content
@@ -72,7 +77,9 @@ export function SiteShell({
               <li>
                 <Link
                   href="/docs/pairwise-compare"
-                  aria-current={current === "docs" ? "page" : undefined}
+                  // "true", not "page": this link is the docs section, and the
+                  // sidebar marks the page itself.
+                  aria-current={current === "docs" ? "true" : undefined}
                   className={navLinkClass}
                 >
                   Docs

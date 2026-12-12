@@ -28,13 +28,26 @@ describe("landing page", () => {
     }
   });
 
-  it("labels every static figure as synthetic", () => {
+  it("labels every static figure as synthetic in its visible caption", () => {
     render(<HomePage />);
 
     const figures = screen.getAllByRole("figure");
     expect(figures.length).toBeGreaterThanOrEqual(3);
     for (const figure of figures) {
-      expect(figure).toHaveTextContent(/synthetic/i);
+      // The name comes from the figure's own caption, not the tables'.
+      expect(figure).toHaveAccessibleName(/synthetic/i);
+    }
+  });
+
+  it("gives every component in the index a one-line summary", () => {
+    render(<HomePage />);
+
+    const index = screen.getByRole("region", {
+      name: "Install only what you need.",
+    });
+    for (const item of within(index).getAllByRole("listitem")) {
+      const title = within(item).getByRole("link").textContent ?? "";
+      expect(item.textContent?.replace(title, "").trim()).not.toBe("");
     }
   });
 
@@ -60,7 +73,7 @@ describe("landing page", () => {
     const rows = within(leaderboard).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(4);
     for (const row of rows) {
-      expect(row).toHaveTextContent(/95% interval .+ to .+|No interval given/);
+      expect(row).toHaveTextContent(/95% interval .+ to .+|no interval given/i);
     }
   });
 

@@ -33,7 +33,7 @@ const leaderboard: ReadonlyArray<{
     tied: false,
     winRate: 0.69,
     interval: { low: 0.58, high: 0.8 },
-    samples: "1,200",
+    samples: "70",
     fewer: false,
   },
   {
@@ -41,8 +41,8 @@ const leaderboard: ReadonlyArray<{
     model: "Model B",
     tied: true,
     winRate: 0.6,
-    interval: { low: 0.48, high: 0.72 },
-    samples: "1,200",
+    interval: { low: 0.49, high: 0.71 },
+    samples: "70",
     fewer: false,
   },
   {
@@ -51,7 +51,7 @@ const leaderboard: ReadonlyArray<{
     tied: true,
     winRate: 0.6,
     interval: { low: 0.4, high: 0.8 },
-    samples: "310",
+    samples: "24",
     fewer: true,
   },
   {
@@ -60,7 +60,7 @@ const leaderboard: ReadonlyArray<{
     tied: false,
     winRate: 0.52,
     interval: null,
-    samples: "1,200",
+    samples: "70",
     fewer: false,
   },
 ];
@@ -68,7 +68,11 @@ const leaderboard: ReadonlyArray<{
 const twoPlaces = (value: number) => value.toFixed(2);
 const percent = (value: number) => `${value * 100}%`;
 
-/** A win rate with its interval drawn on a 0 to 1 axis, and said in text. */
+/**
+ * A win rate as text, with its interval drawn on a 0 to 1 axis and said in
+ * text for screen readers. The intervals match the sample counts: about
+ * 1.96 * sqrt(p(1 - p) / n) either side.
+ */
 function IntervalPlot({
   winRate,
   interval,
@@ -79,15 +83,16 @@ function IntervalPlot({
   if (!interval) {
     return (
       <span className="text-sm text-[var(--band-ink-2)]">
-        {twoPlaces(winRate)}, no interval given
-        <span className="sr-only">. No interval given</span>
+        <span className="text-[var(--band-ink)]">{twoPlaces(winRate)}</span>, no
+        interval given
       </span>
     );
   }
 
   return (
-    <>
-      <span aria-hidden="true" className="relative block h-5">
+    <span className="flex items-center gap-2">
+      <span className="w-9 shrink-0 text-sm">{twoPlaces(winRate)}</span>
+      <span aria-hidden="true" className="relative block h-5 min-w-0 flex-1">
         <span className="absolute inset-x-0 top-[9px] h-0.5 bg-[var(--band-rule)]" />
         <span
           className="absolute top-1 h-3 border-x-2 border-[var(--band-ink-2)] after:absolute after:inset-x-0 after:top-[4px] after:h-0.5 after:bg-[var(--band-ink-2)]"
@@ -102,10 +107,9 @@ function IntervalPlot({
         />
       </span>
       <span className="sr-only">
-        Win rate {twoPlaces(winRate)}, 95% interval {twoPlaces(interval.low)} to{" "}
-        {twoPlaces(interval.high)}
+        , 95% interval {twoPlaces(interval.low)} to {twoPlaces(interval.high)}
       </span>
-    </>
+    </span>
   );
 }
 
@@ -229,8 +233,9 @@ export function MeasureBand() {
                       className={`${cellClass} text-left font-normal`}
                     >
                       {row.model}
+                      {row.tied && " "}
                       {row.tied && (
-                        <span className="ml-1.5 text-xs text-[var(--band-ink-2)]">
+                        <span className="ml-1 text-xs text-[var(--band-ink-2)]">
                           tied
                         </span>
                       )}
@@ -318,8 +323,9 @@ export function MeasureBand() {
               </tbody>
             </table>
             <p className="mt-2 text-[0.8125rem] text-[var(--band-ink-2)]">
-              Brighter is better in each column. Thresholds are written in the
-              cell, not only colored.
+              Higher accuracy is better; lower latency and refusal rate are
+              better. Brighter cells are better in their column, and thresholds
+              are written in the cell.
             </p>
           </figure>
         </div>

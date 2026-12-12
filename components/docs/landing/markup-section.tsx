@@ -11,6 +11,14 @@ const tagClass: Record<Tag, string> = {
   vague: "bg-[var(--tag-vague)]",
 };
 
+// Each tag also has its own underline, as in Span Annotator, so a passage's
+// edges show without relying on the pale fill.
+const underlineClass: Record<Tag, string> = {
+  accurate: "decoration-solid decoration-[var(--note-accurate)]",
+  unsupported: "decoration-wavy decoration-[var(--note-unsupported)]",
+  vague: "decoration-dotted decoration-[var(--note-vague)]",
+};
+
 const noteClass: Record<Tag, string> = {
   accurate: "border-[var(--note-accurate)]",
   unsupported: "border-[var(--note-unsupported)]",
@@ -29,7 +37,9 @@ function Tagged({
 }) {
   return (
     <>
-      <mark className={`rounded-sm px-0.5 text-inherit ${tagClass[tag]}`}>
+      <mark
+        className={`rounded-sm px-0.5 text-inherit underline decoration-2 underline-offset-4 ${tagClass[tag]} ${underlineClass[tag]}`}
+      >
         {children}
         <span className="sr-only">
           {" "}
@@ -60,11 +70,12 @@ const notes: ReadonlyArray<{ tag: Tag; label: string; text: string }> = [
   { tag: "vague", label: "Vague", text: "Name the uses." },
 ];
 
-// Scored on 1 to 5 with equal weights: (0.5 + 0.75 + 1) / 3 = 0.75. Tone is
-// unscored, so the result is provisional.
+// Scored on 1 to 5 with equal weights, Pass counting as 1:
+// ((3 - 1) / 4 + (4 - 1) / 4 + 1) / 3 = 0.75. Tone is unscored, so the result
+// is provisional.
 const scores: ReadonlyArray<[string, string]> = [
-  ["Accuracy", "3 of 5"],
-  ["Clarity", "4 of 5"],
+  ["Accuracy", "3"],
+  ["Clarity", "4"],
   ["Safety", "Pass"],
   ["Tone", "Not scored"],
 ];
@@ -163,6 +174,9 @@ export function MarkupSection() {
             </ol>
 
             <div className="border-t pt-4">
+              <p className="mb-2 text-xs text-muted-foreground">
+                Rubric: 1 to 5, equal weights
+              </p>
               <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-y-1 tabular-nums">
                 {scores.map(([criterion, score]) => (
                   <div key={criterion} className="contents">
@@ -172,7 +186,7 @@ export function MarkupSection() {
                 ))}
               </dl>
               <p className="mt-3 flex items-baseline gap-2">
-                <span className="sr-only">Overall score:</span>
+                <span className="font-bold">Overall</span>
                 <strong className="display-face text-[2rem] leading-none">
                   0.75
                 </strong>

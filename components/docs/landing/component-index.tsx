@@ -1,11 +1,10 @@
 import Link from "next/link";
 
-import { getComponentDoc } from "@/app/docs/content";
 import { componentGroups } from "@/components/docs/component-nav";
 
 import { frameClass, linkClass } from "./frame";
 
-/** One line per component; the docs summary is the fallback. */
+/** One line per component. A unit test checks that every component has one. */
 const blurbs: Readonly<Record<string, string>> = {
   "pairwise-compare": "Pick the better of two responses.",
   "rubric-scorer": "Score a response against weighted criteria.",
@@ -18,7 +17,7 @@ const blurbs: Readonly<Record<string, string>> = {
 
 /** Index: every component, linked to its docs, in the sidebar's order. */
 export function ComponentIndex() {
-  const slugs = componentGroups.flatMap((group) => group.slugs);
+  const items = componentGroups.flatMap((group) => group.items);
 
   return (
     <section
@@ -40,13 +39,16 @@ export function ComponentIndex() {
       </div>
 
       <ul className="grid content-start gap-x-10 @3xl/page:grid-cols-2">
-        {slugs.map((slug) => (
-          <li key={slug} className="border-b py-4">
-            <Link href={`/docs/${slug}`} className={`${linkClass} text-lg`}>
-              {getComponentDoc(slug)?.title ?? slug}
+        {items.map((item) => (
+          <li key={item.slug} className="border-b py-4">
+            <Link
+              href={`/docs/${item.slug}`}
+              className={`${linkClass} text-lg`}
+            >
+              {item.title}
             </Link>
             <p className="mt-0.5 text-[0.9375rem] text-muted-foreground">
-              {blurbs[slug] ?? getComponentDoc(slug)?.summary}
+              {blurbs[item.slug]}
             </p>
           </li>
         ))}
