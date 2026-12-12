@@ -6,39 +6,70 @@ export const repositoryUrl = "https://github.com/randallawhitlock/evalcn";
 const navLinkClass = [
   "inline-flex min-h-11 items-center rounded-md px-3 text-[0.9375rem]",
   "text-muted-foreground underline-offset-[0.4em] hover:text-foreground hover:underline",
-  "aria-[current=page]:text-foreground aria-[current=page]:underline",
-  "aria-[current=page]:decoration-2",
+  "aria-[current=true]:text-foreground aria-[current=true]:underline",
+  "aria-[current=true]:decoration-2",
 ].join(" ");
+
+/**
+ * The evalcn wordmark: two joined tiles, A and B, then the name. The tiles
+ * are decoration; the name is the text.
+ */
+function Wordmark() {
+  return (
+    <>
+      <span aria-hidden="true" className="inline-flex font-sans">
+        <span className="grid h-6 w-5 place-items-center rounded-l-[0.3rem] bg-[#2447d8] text-xs font-bold text-white">
+          A
+        </span>
+        <span className="grid h-6 w-5 place-items-center rounded-r-[0.3rem] bg-[#0b6e52] text-xs font-bold text-white">
+          B
+        </span>
+      </span>
+      <span className="display-face text-[1.3125rem] leading-none">evalcn</span>
+    </>
+  );
+}
 
 /**
  * Site chrome shared by the landing page and the docs: skip link, header,
  * main landmark and footer. Kept out of the root layout so that bare example
  * pages render only the component they demonstrate.
+ *
+ * `skipTo` is the id the skip link moves focus to. Docs pages point it past
+ * their component sidebar, at the page header.
  */
 export function SiteShell({
   current,
+  skipTo = "main",
   children,
 }: {
   current: "home" | "docs";
+  skipTo?: string;
   children: ReactNode;
 }) {
+  // Docs pages carry a sidebar and an "On this page" column, so they get the
+  // wider frame.
+  const frame = current === "docs" ? "max-w-[90rem]" : "max-w-[78rem]";
+
   return (
     <div className="@container/page relative flex min-h-dvh flex-col">
       <a
-        href="#main"
+        href={`#${skipTo}`}
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2.5 focus:font-semibold focus:text-primary-foreground"
       >
         Skip to content
       </a>
 
       <header className="border-b">
-        <div className="mx-auto flex max-w-[76rem] items-center justify-between gap-4 px-4 py-2 @3xl/page:px-8">
+        <div
+          className={`mx-auto flex ${frame} items-center justify-between gap-4 px-4 py-2 @3xl/page:px-8`}
+        >
           <Link
             href="/"
             aria-current={current === "home" ? "page" : undefined}
-            className="-ml-1 inline-flex min-h-11 items-center rounded-md px-1 text-xl font-bold tracking-[-0.01em]"
+            className="-ml-1 inline-flex min-h-11 items-center gap-2.5 rounded-md px-1"
           >
-            evalcn
+            <Wordmark />
           </Link>
 
           <nav aria-label="Site">
@@ -46,7 +77,9 @@ export function SiteShell({
               <li>
                 <Link
                   href="/docs/pairwise-compare"
-                  aria-current={current === "docs" ? "page" : undefined}
+                  // "true", not "page": this link is the docs section, and the
+                  // sidebar marks the page itself.
+                  aria-current={current === "docs" ? "true" : undefined}
                   className={navLinkClass}
                 >
                   Docs
@@ -54,7 +87,7 @@ export function SiteShell({
               </li>
               <li>
                 <a href={repositoryUrl} className={navLinkClass}>
-                  Source
+                  GitHub
                 </a>
               </li>
             </ul>
@@ -67,7 +100,9 @@ export function SiteShell({
       </main>
 
       <footer className="border-t">
-        <div className="mx-auto max-w-[76rem] space-y-1 px-4 py-8 text-sm text-muted-foreground @3xl/page:px-8">
+        <div
+          className={`mx-auto ${frame} space-y-1 px-4 py-8 text-sm text-muted-foreground @3xl/page:px-8`}
+        >
           <p>
             evalcn is open source under the{" "}
             <a
