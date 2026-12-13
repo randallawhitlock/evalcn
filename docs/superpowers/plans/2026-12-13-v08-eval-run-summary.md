@@ -22,6 +22,12 @@
 - Verdict words describe direction only. No text implies significance.
 - Docs navigation (if PR #25 has merged): Measure group, after Expected / Actual. Blurb: "A run's counts and metrics against a baseline."
 
+**Lessons from the 2026-12-13 review of shipped components.** That review found these bugs in components that have already shipped. Their fixes are on separate PRs, and this block must not repeat them.
+
+- Records keyed by a consumer-supplied id are read through own keys only, with `Object.prototype.hasOwnProperty.call` or a `Map`, never a bare `obj[id]`. This covers metric pairing and the duplicate-id check (Task 1). Tests use the metric ids "constructor", "toString", "__proto__" and "hasOwnProperty".
+- No library API that a consumer on `lib` ES2021 can't typecheck: no `Object.hasOwn`, `Array.prototype.at`, `structuredClone` or `Intl.Segmenter` without a documented requirement.
+- A blank-text check treats any non-string as blank: `typeof v !== "string" || v.trim() === ""`. An untyped caller gets the explicit error, never a TypeError. This covers run ids, metric ids, units, method ids and dataset ids (Task 1). Metric labels go through Score Delta's `empty-label` check, which follows the same rule.
+
 ## Review Focus
 
 1. A run where every case errored, with `erroredCases: "exclude"`. Expected: the denominator is 0, the pass rate reads "No pass rate", and its Score Delta shows "No result", never 0% or `NaN`. Pinned in Task 1.
@@ -139,8 +145,9 @@ Rules:
 - A count must be a non-negative safe integer (`Number.isSafeInteger(n) && n >= 0`).
 - Safe totals: when a side's four counts are each valid, `cases` and that side's `graded` must each be `Number.isSafeInteger`. Otherwise the error is `unsafe-count-total` for that side. (Because counts are nonnegative, `graded` can't fail once `cases` passes. The check stays as a guard.) `getPassRate` assumes counts that passed these checks.
 - A metric is validated by calling `validateScoreDelta` with its own label, value, kind, direction, tolerance and precision, and `baseline: null`. Its baseline counterpart is validated the same way.
-- A `number` metric's `unit` must not be blank (`trim() === ""`), or the error is `invalid-metric-unit`. A `methodId` that is given must not be blank, or it is `invalid-metric-method`. A `datasetId` that is given must not be blank, or it is `invalid-dataset-id`. A `unit` on a share metric doesn't compile, and from untyped JavaScript it is ignored.
+- Blank means not a string, or `trim() === ""`. Run ids and metric ids must not be blank (`invalid-run-id`, `invalid-metric-id`). A `number` metric's `unit` must not be blank, or the error is `invalid-metric-unit`. A `methodId` that is given (anything but `undefined`) must not be blank, or it is `invalid-metric-method`. A `datasetId` that is given must not be blank, or it is `invalid-dataset-id`. A `unit` on a share metric doesn't compile, and from untyped JavaScript it is ignored.
 - Pairing:
+  - Baseline metrics are looked up by id in a `Map`, and duplicate ids are counted in one too, never in a plain object keyed by id.
   - No baseline run: every metric is `no-baseline`, and `dataset` is `{ status: "no-baseline" }`.
   - With a baseline, `dataset` is `same` when both `datasetId`s are given and equal, `different` when both are given and differ, and `not-confirmed` otherwise.
   - A `kind` or `direction` mismatch is a configuration error (`metric-mismatch`), as before.
@@ -200,6 +207,16 @@ it("rejects a compared pair whose change isn't finite", () => {
   // errors include { type: "metric-change-out-of-range", metricId: "requests" }.
 });
 it("rejects a run and baseline that share an id, and duplicate metric ids per side", () => {});
+it("pairs metric ids that name Object.prototype members by own keys only", () => {
+  // run metrics "constructor", "toString", "__proto__" and "hasOwnProperty"; a baseline with only "toString":
+  // toString compares, the other three are no-baseline, and onlyInBaseline is empty.
+  // two run metrics both "constructor" → duplicate-metric-id with metricId "constructor".
+});
+it("rejects non-string ids and units from untyped callers instead of throwing", () => {
+  // casts through unknown: run id null → invalid-run-id; a metric id 5 → invalid-metric-id;
+  // a number metric's unit undefined → invalid-metric-unit; methodId null → invalid-metric-method;
+  // datasetId null → invalid-dataset-id.
+});
 it("reports different case totals only when both are known and differ", () => {});
 it("treats a null and a missing baseline the same", () => {});
 ```

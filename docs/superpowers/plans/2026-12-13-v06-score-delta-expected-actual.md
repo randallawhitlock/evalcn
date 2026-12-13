@@ -31,6 +31,12 @@
 - Clean room: no chatcn source, prose, demo content or fixtures.
 - Copy reads like a person talking.
 
+**Lessons from the 2026-12-13 review of shipped components.** That review found these bugs in components that have already shipped. Their fixes are on separate PRs, and this plan's components must not repeat them.
+
+- Records keyed by a consumer-supplied key are read through own keys only, with `Object.prototype.hasOwnProperty.call` or a `Map`, never a bare `obj[key]`. Expected / Actual already does this (Task 6a). Task 6b tests it with the keys "constructor", "toString", "__proto__" (built with `JSON.parse`) and "hasOwnProperty".
+- No library API that a consumer on `lib` ES2021 can't typecheck: no `Object.hasOwn`, `Array.prototype.at`, `structuredClone` or `Intl.Segmenter` without a documented requirement. Task 7's surrogate-safe cut needs only `charCodeAt`.
+- A blank-text check treats any non-string as blank: `typeof v !== "string" || v.trim() === ""`. An untyped caller gets the explicit issue, such as Score Delta's `empty-label`, never a TypeError (Task 2).
+
 ## Review Focus
 
 1. Floating-point noise in Score Delta: `value: 0.3`, `baseline: 0.1 + 0.2` with `tolerance: 0`. Expected: the verdict isn't `unchanged` (exact rule), but the share display shows "<0.1 pts" with a sign, never "+0.0 pts" or "-0.0 pts". Pinned in Task 2.
@@ -195,6 +201,7 @@ export function getScoreDelta(input: ScoreDeltaInput): ScoreDeltaResult;
 Error copy (exact): "The metric has no name." / "The {value|baseline} for {label} isn't a finite number." / "The {value|baseline} for {label} is a share, so it has to be between 0 and 1." / "The tolerance for {label} has to be a finite number of 0 or more." / "The precision for {label} has to be a whole number from 0 to 4." / "The change between the value and the baseline is too large to show."
 
 Rules the tests pin:
+- The label is empty when it isn't a string or trims to "", so an untyped caller gets `empty-label`, never a TypeError.
 - `ScoreDeltaInput` has no `showRelative`. The relative change is computed for every `number` result, and Task 3 decides whether to show it.
 - `change-out-of-range` is checked last, and only when `value` and `baseline` are both non-null finite numbers: `!Number.isFinite(value - baseline)`. Shares are in [0, 1], so a share can't reach it.
 - Relative change: `not-applicable` for shares. For numbers, `baseline === 0` (true for -0 too) is `unavailable` with `zero-baseline`. Otherwise `r = delta / Math.abs(baseline)`. When `r` is finite it is `available`, and when it isn't it is `unavailable` with `out-of-range`.
@@ -259,6 +266,12 @@ describe("validateScoreDelta", () => {
   });
   it("ignores precision for numbers", () => {
     expect(validateScoreDelta(num({ value: 1, baseline: 1, precision: 9 }))).toEqual([]);
+  });
+  it("treats a non-string label as empty instead of throwing", () => {
+    for (const label of [undefined, null, 5]) {
+      expect(validateScoreDelta(share({ label: label as unknown as string, value: 0.8, baseline: 0.7 })))
+        .toEqual([{ type: "empty-label" }]);
+    }
   });
   it("rejects a change too large to represent", () => {
     expect(getScoreDelta(num({ value: Number.MAX_VALUE, baseline: -Number.MAX_VALUE })))
@@ -658,9 +671,15 @@ it("reports one row for a type mismatch and for a missing subtree", () => {
   // { a: { b: 1, c: 2 } } vs { a: [1] }: one /a different row.
   // { a: { b: 1, c: 2 } } vs {}: one /a missing row whose expected is { b: 1, c: 2 }.
 });
-it("treats __proto__, constructor, the empty key, a/b and a~b as ordinary keys", () => {
-  const value = JSON.parse('{"__proto__":1,"constructor":2,"":3,"a/b":4,"a~b":5}');
-  // pointers "/__proto__", "/constructor", "/", "/a~1b", "/a~0b"; all match against a copy.
+it("treats __proto__, constructor, toString, hasOwnProperty, the empty key, a/b and a~b as ordinary keys", () => {
+  const value = JSON.parse('{"__proto__":1,"constructor":2,"toString":3,"hasOwnProperty":4,"":5,"a/b":6,"a~b":7}');
+  // pointers "/__proto__", "/constructor", "/toString", "/hasOwnProperty", "/", "/a~1b", "/a~0b";
+  // all match against a copy.
+});
+it("never finds an inherited member as a present key", () => {
+  // JSON.parse('{"constructor":1}') vs {}: one /constructor missing row.
+  // {} vs JSON.parse('{"toString":1,"hasOwnProperty":2,"__proto__":3}'): three not-expected rows,
+  // /toString, /hasOwnProperty and /__proto__.
 });
 it("reports issues from both sides before any comparison", () => {
   // { a: NaN } on both sides → two non-finite-number issues, one per side, and no rows.
