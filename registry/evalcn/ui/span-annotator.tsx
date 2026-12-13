@@ -526,6 +526,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const isSubmitting = current?.status === "pending" || externalSubmitting;
   const didSubmit = current?.status === "done" && current.value === value;
   const isDisabled = disabled || isSubmitting;
+  // While a submission is pending, including one the consumer reports, pending
+  // wins: an error from an earlier submit shows once that clears.
+  const showSubmitError = current?.status === "error" && !isSubmitting;
 
   const completion = getSpanAnnotatorCompletion(source, tags, value, { required });
   const hasSpanIssues = completion.status === "invalid-spans";
@@ -1196,7 +1199,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
 
       {isForm ? (
         <>
-          {current?.status === "error" && (
+          {showSubmitError && (
             <p role="alert" className="text-sm font-medium text-destructive">
               Could not submit. Try again.
             </p>

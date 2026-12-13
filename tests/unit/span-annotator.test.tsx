@@ -742,6 +742,27 @@ describe("SpanAnnotator", () => {
     expect(screen.queryByText("Submitting annotations.")).not.toBeInTheDocument();
   });
 
+  it("hides a failed submit's error while submitting is set, and shows it again once it clears", async () => {
+    const user = userEvent.setup();
+    const year = [spanOver("1990", "error")];
+    const onSubmit = () => Promise.reject(new Error("down"));
+    const { rerender } = render(<Harness initial={year} onSubmit={onSubmit} />);
+    await user.click(submit());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not submit. Try again.");
+
+    // The consumer's own save is pending: pending wins over the earlier error.
+    rerender(<Harness initial={year} onSubmit={onSubmit} submitting />);
+    expect(submit()).toHaveTextContent("Submitting...");
+    expect(submit()).toBeDisabled();
+    expect(screen.getByText("Submitting annotations.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Could not submit. Try again.")).not.toBeInTheDocument();
+
+    rerender(<Harness initial={year} onSubmit={onSubmit} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not submit. Try again.");
+    expect(submit()).toHaveTextContent("Submit annotations");
+  });
+
   it("announces a repeated message again, as a new node in the same live region", async () => {
     const user = userEvent.setup();
     render(<Harness source={{ ...source, text: "Paris is big. Paris is old." }} />);

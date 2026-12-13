@@ -3218,7 +3218,7 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         description:
-          "Form mode only. Set it while your own code is saving. As during the component's own pending state, the tag buttons, Clear selection, each Remove button and submit turn off, submit reads \"Submitting...\" and \"Submitting annotations.\" is announced. The keyboard toggle, the textarea and \"Select the whole sentence\" stay on, so people can keep reading and selecting.",
+          "Form mode only. Set it while your own code is saving. As during the component's own pending state, the tag buttons, Clear selection, each Remove button and submit turn off, submit reads \"Submitting...\" and \"Submitting annotations.\" is announced. The keyboard toggle, the textarea and \"Select the whole sentence\" stay on, so people can keep reading and selecting. A failed submission's error message waits until it clears.",
       },
       {
         name: "showValidation",
