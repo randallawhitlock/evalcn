@@ -132,13 +132,37 @@ export type RubricIssueCode =
   | "empty-option-value"
   | "duplicate-option-value"
   | "partial-mapping"
-  | "mapping-out-of-range";
+  | "mapping-out-of-range"
+  | "empty-label";
+
+/** The part of a criterion an issue is about. */
+export type RubricIssueField =
+  | "id"
+  | "label"
+  | "weight"
+  | "min"
+  | "max"
+  | "step"
+  | "anchor-value"
+  | "anchor-label"
+  | "option-value"
+  | "option-label"
+  | "option-score"
+  | "true-label"
+  | "false-label"
+  | "true-score"
+  | "false-score";
 
 export interface RubricIssue {
   code: RubricIssueCode;
   /** null for rubric-level issues. */
   criterionId: string | null;
   message: string;
+  /** Position in rubric.criteria. Present on every criterion-level issue. */
+  criterionIndex?: number;
+  field?: RubricIssueField;
+  /** Position of the anchor or option the issue is about. */
+  index?: number;
 }
 
 export type AnswerIssueCode =
@@ -214,9 +238,38 @@ function isUnitInterval(n: number): boolean {
   return Number.isFinite(n) && n >= 0 && n <= 1;
 }
 
+interface IssueLocation {
+  field?: RubricIssueField;
+  index?: number;
+}
+
+type Report = (
+  code: RubricIssueCode,
+  message: string,
+  location?: IssueLocation,
+) => void;
+
+/** The criterion's label, else its id, else nothing. Used inside messages. */
+function nameOf(criterion: RubricCriterion): string | null {
+  if (!isBlank(criterion.label)) return criterion.label;
+  if (!isBlank(criterion.id)) return criterion.id;
+  return null;
+}
+
+function emptyLabelMessage(
+  noun: "Anchor" | "Option",
+  position: number,
+  criterion: RubricCriterion,
+): string {
+  const name = nameOf(criterion);
+  return name === null
+    ? `${noun} ${position} has no label.`
+    : `${noun} ${position} of "${name}" has no label.`;
+}
+
 function validateNumericCriterion(
   criterion: NumericCriterion,
-  report: (code: RubricIssueCode, message: string) => void,
+  report: Report,
 ): void {
   const { id, min, max, step, anchors } = criterion;
   const boundsFinite = Number.isFinite(min) && Number.isFinite(max);
@@ -224,27 +277,31 @@ function validateNumericCriterion(
     report(
       "non-finite-bound",
       `Criterion "${id}": min (${min}) and max (${max}) must both be finite numbers.`,
+      { field: Number.isFinite(min) ? "max" : "min" },
     );
   } else if (!(max > min)) {
     report(
       "max-not-above-min",
       `Criterion "${id}": max (${max}) must be greater than min (${min}).`,
+      { field: "max" },
     );
   } else if (!Number.isFinite(max - min)) {
     // Normalizing divides by max - min, which would overflow to Infinity.
     report(
       "range-too-wide",
       `Criterion "${id}": the range from min (${min}) to max (${max}) is too wide to score; max - min must be a finite number.`,
+      { field: "max" },
     );
   }
   if (step !== undefined && !(Number.isFinite(step) && step > 0)) {
     report(
       "invalid-step",
       `Criterion "${id}": step (${step}) must be a finite number above 0.`,
+      { field: "step" },
     );
   }
   const seen = new Set<number>();
-  for (const anchor of anchors ?? []) {
+  (anchors ?? []).forEach((anchor, index) => {
     const inRange =
       Number.isFinite(anchor.value) &&
       (!boundsFinite || (anchor.value >= min && anchor.value <= max));
@@ -252,22 +309,45 @@ function validateNumericCriterion(
       report(
         "invalid-anchor",
         `Criterion "${id}": anchor value ${anchor.value} must be finite and within [${min}, ${max}].`,
+        { field: "anchor-value", index },
       );
     } else if (seen.has(anchor.value)) {
       report(
         "invalid-anchor",
         `Criterion "${id}": anchor value ${anchor.value} appears more than once.`,
+        { field: "anchor-value", index },
       );
     }
     seen.add(anchor.value);
-  }
+    if (isBlank(anchor.label)) {
+      report(
+        "empty-label",
+        emptyLabelMessage("Anchor", index + 1, criterion),
+        { field: "anchor-label", index },
+      );
+    }
+  });
 }
 
 function validateBooleanCriterion(
   criterion: BooleanCriterion,
-  report: (code: RubricIssueCode, message: string) => void,
+  report: Report,
 ): void {
-  const { id, scores } = criterion;
+  const { id, scores, labels } = criterion;
+  if (labels !== undefined) {
+    const name = nameOf(criterion);
+    const of = name === null ? "" : ` of "${name}"`;
+    if (isBlank(labels.true)) {
+      report("empty-label", `The yes label${of} is empty.`, {
+        field: "true-label",
+      });
+    }
+    if (isBlank(labels.false)) {
+      report("empty-label", `The no label${of} is empty.`, {
+        field: "false-label",
+      });
+    }
+  }
   if (scores === undefined) return;
   const mapped = [scores.true, scores.false];
   if (mapped.some((s) => s === undefined || s === null)) {
@@ -279,13 +359,14 @@ function validateBooleanCriterion(
     report(
       "mapping-out-of-range",
       `Criterion "${id}": scores must be finite numbers from 0 to 1.`,
+      { field: isUnitInterval(scores.true) ? "false-score" : "true-score" },
     );
   }
 }
 
 function validateCategoricalCriterion(
   criterion: CategoricalCriterion,
-  report: (code: RubricIssueCode, message: string) => void,
+  report: Report,
 ): void {
   const { id, options } = criterion;
   if (options.length < 2) {
@@ -295,35 +376,49 @@ function validateCategoricalCriterion(
     );
   }
   const seen = new Set<string>();
-  for (const option of options) {
+  options.forEach((option, index) => {
     if (option.value === "") {
       report(
         "empty-option-value",
         `Criterion "${id}": option "${option.label}" has an empty value.`,
+        { field: "option-value", index },
       );
     } else if (seen.has(option.value)) {
       report(
         "duplicate-option-value",
         `Criterion "${id}": option value "${option.value}" appears more than once.`,
+        { field: "option-value", index },
       );
     }
     seen.add(option.value);
-  }
+    if (isBlank(option.label)) {
+      report(
+        "empty-label",
+        emptyLabelMessage("Option", index + 1, criterion),
+        { field: "option-label", index },
+      );
+    }
+  });
   const mappedCount = options.filter((o) => o.score !== undefined).length;
   if (mappedCount > 0 && mappedCount < options.length) {
     report(
       "partial-mapping",
       `Criterion "${id}": ${mappedCount} of ${options.length} options have a score. Map every option or none.`,
+      {
+        field: "option-score",
+        index: options.findIndex((o) => o.score === undefined),
+      },
     );
   }
-  for (const option of options) {
+  options.forEach((option, index) => {
     if (option.score !== undefined && !isUnitInterval(option.score)) {
       report(
         "mapping-out-of-range",
         `Criterion "${id}": option "${option.value}" score (${option.score}) must be a finite number from 0 to 1.`,
+        { field: "option-score", index },
       );
     }
-  }
+  });
 }
 
 /** Reads a criterion's entry by own key, so "constructor" is not inherited. */
@@ -353,26 +448,44 @@ export function validateRubric(rubric: Rubric): RubricValidation {
     });
   }
   const seenIds = new Set<string>();
-  for (const criterion of rubric.criteria) {
-    const report = (code: RubricIssueCode, message: string) =>
-      issues.push({ code, criterionId: criterion.id, message });
+  rubric.criteria.forEach((criterion, criterionIndex) => {
+    const report: Report = (code, message, location) =>
+      issues.push({
+        code,
+        criterionId: criterion.id,
+        message,
+        criterionIndex,
+        ...location,
+      });
     if (isBlank(criterion.id)) {
       report(
         "empty-criterion-id",
         `Criterion "${criterion.label}" has an empty id.`,
+        { field: "id" },
       );
     } else if (seenIds.has(criterion.id)) {
       report(
         "duplicate-criterion-id",
         `Criterion id "${criterion.id}" appears more than once.`,
+        { field: "id" },
       );
     }
     seenIds.add(criterion.id);
+    if (isBlank(criterion.label)) {
+      report(
+        "empty-label",
+        isBlank(criterion.id)
+          ? `Criterion ${criterionIndex + 1} has no label.`
+          : `Criterion ${criterionIndex + 1}, "${criterion.id}", has no label.`,
+        { field: "label" },
+      );
+    }
     const { weight } = criterion;
     if (weight !== undefined && !(Number.isFinite(weight) && weight >= 0)) {
       report(
         "invalid-weight",
         `Criterion "${criterion.id}": weight (${weight}) must be a finite number, 0 or above.`,
+        { field: "weight" },
       );
     }
     if (criterion.kind === "numeric") {
@@ -382,7 +495,7 @@ export function validateRubric(rubric: Rubric): RubricValidation {
     } else {
       validateCategoricalCriterion(criterion, report);
     }
-  }
+  });
   return issues.length === 0 ? { valid: true } : { valid: false, issues };
 }
 
