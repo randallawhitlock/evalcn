@@ -2990,7 +2990,11 @@ export const componentDocs = {
           aliases the command writes{" "}
           <code>components/evalcn/span-annotator.tsx</code> and{" "}
           <code>components/evalcn/span-annotator-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper. It uses{" "}
+          <code>Intl.Segmenter</code>, so your TypeScript <code>lib</code>{" "}
+          setting needs ES2022 or later. A fresh <code>create-next-app</code>{" "}
+          already has that: its <code>lib</code> includes{" "}
+          <code>&quot;esnext&quot;</code>.
         </>
       ),
     },
@@ -3405,6 +3409,7 @@ export const componentDocs = {
       "Where the browser has Intl.Segmenter, sentence and character boundaries come from it and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
       "Touch selection isn't specially handled and hasn't been tested on touch devices.",
       "Full character boundaries need Intl.Segmenter. Where it is missing, only surrogate pairs are kept together. A selection still keeps an emoji that is a single code point whole, but it can split a combining mark from its letter, a ZWJ sequence such as a family emoji, a flag or a \\r\\n line ending. getGraphemeSegmentation() returns \"code-point\" in that mode, so your application can detect it. \"Select the whole sentence\" isn't shown there either, and the keyboard and mouse selection still work.",
+      "The component uses Intl.Segmenter, so TypeScript needs lib ES2022 or later. A fresh create-next-app already has it, since its lib includes \"esnext\". With lib set to ES2020 or ES2021, tsc reports that Segmenter doesn't exist on Intl until lib is raised.",
       "A stored span with an edge inside a longer cluster, such as between a letter and its accent, is accepted and drawn exactly as stored, so its highlight can start or end partway through a character as people see it. A new selection that touches the rest of that character snaps outward to the whole character, so it overlaps the stored span and can't be tagged until that span is removed.",
       "A tag's description is kept with the tag and is not displayed in this release.",
       "No virtualization. A very long text renders in full.",
