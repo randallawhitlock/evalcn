@@ -260,7 +260,7 @@ export default async function ComponentPage({ params }: PageProps) {
     <SiteShell current="docs" skipTo="page-header">
       <div className="mx-auto max-w-[90rem] px-4 pb-20 @3xl/page:px-8 @5xl/page:grid @5xl/page:grid-cols-[14rem_minmax(0,1fr)] @5xl/page:gap-12">
         <aside className="hidden border-r pt-10 pr-6 @5xl/page:block">
-          <div className="sticky top-6">
+          <div className="sticky top-6 -mx-1 max-h-[calc(100dvh-3rem)] overflow-y-auto px-1 py-1">
             <ComponentNav current={slug} idPrefix="sidebar" />
           </div>
         </aside>
