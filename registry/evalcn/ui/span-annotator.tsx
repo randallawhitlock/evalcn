@@ -36,6 +36,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -159,10 +160,24 @@ function leaveKeyAlone(event: KeyboardEvent<HTMLElement>): boolean {
   );
 }
 
+/**
+ * The grapheme segmenter for shortQuote, made on first use and again only if
+ * Intl.Segmenter is replaced. span-annotator-state.ts keeps its own: sharing
+ * one would mean exporting it, and everything that file exports is public.
+ */
+let quoteSegmenter: { from: typeof Intl.Segmenter; segmenter: Intl.Segmenter } | null = null;
+
 /** Graphemes, lazily, or code points where Intl.Segmenter is missing. */
 function* graphemesOf(text: string): Generator<string> {
   if (getGraphemeSegmentation() === "grapheme") {
-    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+    const Segmenter = Intl.Segmenter;
+    if (quoteSegmenter === null || quoteSegmenter.from !== Segmenter) {
+      quoteSegmenter = {
+        from: Segmenter,
+        segmenter: new Segmenter(undefined, { granularity: "grapheme" }),
+      };
+    }
+    for (const { segment } of quoteSegmenter.segmenter.segment(text)) {
       yield segment;
     }
   } else {
@@ -393,6 +408,26 @@ interface Submission {
   value: SpanAnnotatorValue;
 }
 
+/** The source the component last rendered, and what changed to get there. */
+interface SourceItem {
+  /** The source id and revision, as JSON. */
+  key: string;
+  text: string;
+  generation: number;
+  /**
+   * The last change, for the layout effect that finishes it once it is on the
+   * page: "source" for another id or revision, "text" for another text alone,
+   * null before the first change.
+   */
+  change: "source" | "text" | null;
+}
+
+/** A new key makes a repeated message a new node, so it is read out again. */
+interface Announcement {
+  text: string;
+  key: number;
+}
+
 interface PendingSelection {
   /**
    * The source generation the range was made on. Another source, or another
@@ -456,15 +491,15 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // The textarea's last selection on its unchanged value, to put back after an
   // edit that couldn't be cancelled.
   const textareaSelection = useRef<TextareaSelection | null>(null);
-  // Set when the source or its text changes, for the layout effect that
-  // finishes the change once it is on the page. newSource: another id or
-  // revision, not only another text. focusWasInside: whether focus was in the
-  // annotator just before the change.
-  const sourceChange = useRef<{ newSource: boolean; focusWasInside: boolean } | null>(null);
+  // Whether focus is in the annotator. The root's focus and blur handlers
+  // keep it, and a layout effect checks it after every commit, so a change of
+  // source can tell where focus was just before it without reading the DOM
+  // while rendering.
+  const focusInside = useRef(false);
 
   const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingSelection | null>(null);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState<Announcement>({ text: "", key: 0 });
   const [keyboardMode, setKeyboardMode] = useState(false);
 
   // Each new source id or revision starts a new generation, so pending,
@@ -474,23 +509,29 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // announcement, but it clears the pending selection, which belonged to the
   // old text, and it can take away the focused control, so it is tracked too.
   const itemKey = JSON.stringify([source.id, source.revision]);
-  const [item, setItem] = useState({ key: itemKey, text, generation: 0 });
+  const [item, setItem] = useState<SourceItem>({
+    key: itemKey,
+    text,
+    generation: 0,
+    change: null,
+  });
 
+  // Only state is set here, which is how React lets a render adjust state.
+  // Refs and the page wait for the layout effect that finishes the change.
   if (item.key !== itemKey || item.text !== text) {
     const newSource = item.key !== itemKey;
-    const root = rootRef.current;
-    sourceChange.current = {
-      newSource,
-      focusWasInside: root !== null && root.contains(root.ownerDocument.activeElement),
-    };
-    setItem({ key: itemKey, text, generation: newSource ? item.generation + 1 : item.generation });
+    setItem({
+      key: itemKey,
+      text,
+      generation: newSource ? item.generation + 1 : item.generation,
+      change: newSource ? "source" : "text",
+    });
     // Cleared on any change of text, so the old selection can't come back if
     // the old text does.
     setPending(null);
     if (newSource) {
       setKeyboardMode(false);
-      setAnnouncement("");
-      keyboardEntry.current = null;
+      setAnnouncement({ text: "", key: announcement.key });
     }
   }
 
@@ -506,6 +547,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const isSubmitting = current?.status === "pending" || externalSubmitting;
   const didSubmit = current?.status === "done" && current.value === value;
   const isDisabled = disabled || isSubmitting;
+  // While a submission is pending, including one the consumer reports, pending
+  // wins: an error from an earlier submit shows once that clears.
+  const showSubmitError = current?.status === "error" && !isSubmitting;
 
   const completion = getSpanAnnotatorCompletion(source, tags, value, { required });
   const hasSpanIssues = completion.status === "invalid-spans";
@@ -533,6 +577,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const showRequired =
     completion.status === "incomplete" &&
     (isForm ? attemptedFor === generation : showValidation);
+
+  function announce(text: string) {
+    setAnnouncement((latest) => ({ text, key: latest.key + 1 }));
+  }
 
   function updatePending(next: SpanRange | null) {
     setPending((latest) => nextPending(latest, generation, text, next));
@@ -636,11 +684,20 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     };
   }, [keyboardOn, text]);
 
+  // The item whose change the effect below has finished. React can run a
+  // layout effect again without a new change, as when a Suspense boundary
+  // hides the annotator and shows it again, so a change is finished once.
+  const finishedChange = useRef<SourceItem | null>(null);
+
   // Finish a source change, or a change of text, once it is on the page.
+  // item is a new object for each change, and only then.
   useLayoutEffect(() => {
-    const change = sourceChange.current;
-    if (change === null) return;
-    sourceChange.current = null;
+    if (item.change === null || finishedChange.current === item) return;
+    finishedChange.current = item;
+    const newSource = item.change === "source";
+
+    // A keyboard-mode entry made for the earlier source doesn't carry over.
+    if (newSource) keyboardEntry.current = null;
 
     // A new source dropped the pending range, but when the text is the same
     // React keeps the text block's nodes, and the browser's selection stays
@@ -649,10 +706,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     const block = textRef.current;
     const selection = block?.ownerDocument.getSelection();
     if (
-      change.newSource &&
+      newSource &&
       block &&
       selection &&
-      sourceRangeFromSelection(block, text.length, selection) !== "outside"
+      sourceRangeFromSelection(block, item.text.length, selection) !== "outside"
     ) {
       selection.removeAllRanges();
     }
@@ -665,9 +722,11 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     // or a disabled one, which some browsers leave focused), move it to the
     // keyboard toggle, else the Tagged spans heading, else the annotator's
     // heading. Focus on a live, enabled element, or focus that was outside
-    // the annotator, is left alone.
+    // the annotator, is left alone. focusInside still says where focus was
+    // before this commit: the commit's own removals fire no event that
+    // reaches it, and it is checked again only in the effect below.
     const root = rootRef.current;
-    if (!change.focusWasInside || !root) return;
+    if (!focusInside.current || !root) return;
     const { activeElement, body } = root.ownerDocument;
     const lost =
       activeElement === null ||
@@ -682,7 +741,28 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         ? toggle
         : (listHeadingRef.current ?? headingRef.current);
     target?.focus();
-  }, [generation, text]);
+  }, [item]);
+
+  // After every commit, where focus is now. A commit can remove the focused
+  // element without a blur event, which leaves focus on the page. Declared
+  // after the effect above, so that one reads the value from before the commit.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    focusInside.current = root !== null && root.contains(root.ownerDocument.activeElement);
+  });
+
+  function handleRootFocus() {
+    focusInside.current = true;
+  }
+
+  // relatedTarget is where focus is going. It is null when focus goes to the
+  // page, and then activeElement is already the body, or when the window loses
+  // focus, and then activeElement is still the element.
+  function handleRootBlur(event: FocusEvent<HTMLDivElement>) {
+    const root = event.currentTarget;
+    const next = event.relatedTarget ?? root.ownerDocument.activeElement;
+    focusInside.current = next !== null && root.contains(next);
+  }
 
   // The failed submission whose focus has been dealt with.
   const focusHandled = useRef<Submission | null>(null);
@@ -761,6 +841,33 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     }
   }
 
+  // Ctrl+Enter or Cmd+Enter submits, as in the other components, from
+  // anywhere in the form, the keyboard textarea included: its own keys are a
+  // plain Enter and Escape. A held key repeats and is ignored, so it can't
+  // submit twice.
+  function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (
+      event.nativeEvent.isComposing ||
+      // Safari reports the keydown that ends IME composition as 229.
+      event.keyCode === 229 ||
+      event.repeat ||
+      event.defaultPrevented
+    ) {
+      return;
+    }
+
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key === "Enter" &&
+      canSubmit
+    ) {
+      event.preventDefault();
+      event.currentTarget.requestSubmit();
+    }
+  }
+
   function clearSelection(event: MouseEvent<HTMLButtonElement>) {
     const button = event.currentTarget;
     const doc = button.ownerDocument;
@@ -800,7 +907,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     onValueChange(sortSpans([...value, span]));
     updatePending(null);
     doc.getSelection()?.removeAllRanges();
-    setAnnouncement(`Tagged “${shortQuote(span.quote)}” as ${tag.label}.`);
+    announce(`Tagged “${shortQuote(span.quote)}” as ${tag.label}.`);
 
     // Tagging clears the pending range, which disables the tag buttons, so
     // focus can't stay on one. In keyboard mode, go back to the textarea with
@@ -911,7 +1018,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     focusAfterRemoval.current = { removedId: span.id, targetId: target?.id ?? null };
     clearError();
     onValueChange(value.filter((candidate) => candidate.id !== span.id));
-    setAnnouncement(`Removed the ${label} span “${shortQuote(span.quote)}”.`);
+    announce(`Removed the ${label} span “${shortQuote(span.quote)}”.`);
   }
 
   // tabIndex -1: the last place a source change can move focus, as in the
@@ -937,11 +1044,14 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         data-slot="span-annotator"
         data-state={isSubmitting ? "pending" : undefined}
         className={rootClass}
+        onFocus={handleRootFocus}
+        onBlur={handleRootBlur}
       >
         <form
           aria-labelledby={headingId}
           aria-busy={isSubmitting}
           onSubmit={handleSubmit}
+          onKeyDown={handleFormKeyDown}
           className={bodyClass}
         >
           {children}
@@ -955,6 +1065,8 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         data-slot="span-annotator"
         aria-labelledby={headingId}
         className={rootClass}
+        onFocus={handleRootFocus}
+        onBlur={handleRootBlur}
       >
         <div className={bodyClass}>{children}</div>
       </div>
@@ -1116,9 +1228,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         </div>
       </div>
 
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
+      {/* A stable region, so each keyed message inside it is a new node to announce. */}
+      <div role="status" className="sr-only">
+        {announcement.text !== "" && <p key={announcement.key}>{announcement.text}</p>}
+      </div>
 
       <div className="space-y-2">
         <h3
@@ -1171,7 +1284,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
 
       {isForm ? (
         <>
-          {current?.status === "error" && (
+          {showSubmitError && (
             <p role="alert" className="text-sm font-medium text-destructive">
               Could not submit. Try again.
             </p>

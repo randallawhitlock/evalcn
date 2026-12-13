@@ -178,6 +178,24 @@ test.describe("Span Annotator", () => {
     expect(await items.count()).toBe(startCount);
   });
 
+  test("submits with Ctrl+Enter from the keyboard textarea", async ({ page }) => {
+    await gotoExample(page);
+
+    await page.getByRole("button", { name: "Select with the keyboard" }).click();
+    const textarea = page.getByRole("textbox", { name: "Response text" });
+    await expect(textarea).toBeFocused();
+    await page.keyboard.press("Control+Enter");
+
+    await expect(page.getByText("Annotations submitted.")).toBeVisible();
+    const decision = await readDecision(page);
+    expect(decision.sourceId).toBe(plain.id);
+    expect(decision.spans).toHaveLength(1);
+    expect(decision.spans[0].quote).toBe(seed.quote);
+    // The shortcut neither edits the read-only textarea nor moves focus out of it.
+    await expect(textarea).toBeFocused();
+    await expect(textarea).toHaveValue(plain.text.replace(/\r\n?/g, "\n"));
+  });
+
   test("keeps source offsets on CRLF text in the keyboard textarea", async ({ page }) => {
     await gotoExample(page, { source: "2" });
 

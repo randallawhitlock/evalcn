@@ -95,8 +95,13 @@ export type SpanIssue =
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };
 
-function isBlank(value: string): boolean {
-  return value.trim() === "";
+/**
+ * Empty, whitespace only, or not a string at all. The types allow only
+ * strings, but an untyped caller can pass anything, and a bad value is
+ * reported, never thrown on.
+ */
+function isBlank(value: unknown): boolean {
+  return typeof value !== "string" || value.trim() === "";
 }
 
 export function validateSpanConfig(
@@ -118,8 +123,8 @@ export function validateSpanConfig(
     }
     if (ids.has(tag.id)) issues.push({ code: "duplicate-tag-id", tagId: tag.id });
     ids.add(tag.id);
-    if (tag.label.trim() === "") issues.push({ code: "empty-tag-label", tagId: tag.id });
-    const code = tag.code.trim();
+    if (isBlank(tag.label)) issues.push({ code: "empty-tag-label", tagId: tag.id });
+    const code = typeof tag.code === "string" ? tag.code.trim() : "";
     if (code === "") {
       issues.push({ code: "empty-tag-code", tagId: tag.id });
     } else {
@@ -135,7 +140,9 @@ export function validateSpanConfig(
 
 /**
  * Every problem with the spans, for this source and these tags. Each span
- * reports its first failing check; overlaps are checked among the rest.
+ * reports its first failing check; overlaps are checked among the rest. In
+ * text order, every span that overlaps an earlier one is reported once,
+ * against the earlier span that reaches furthest.
  *
  * A span edge between the two halves of a surrogate pair (half of an emoji or
  * another character outside the Basic Multilingual Plane) is rejected. That
@@ -202,10 +209,13 @@ export function validateSpans(
     }
   });
 
+  // previous is the span that reaches furthest so far, so a span that
+  // overlaps one that was already reported is reported too.
   let previous: Span | null = null;
   for (const span of sortSpans(clean)) {
     if (previous !== null && span.start < previous.end) {
       issues.push({ code: "overlap", spanId: span.id, otherSpanId: previous.id });
+      if (span.end > previous.end) previous = span;
     } else {
       previous = span;
     }
@@ -297,6 +307,32 @@ export function getGraphemeSegmentation(): "grapheme" | "code-point" {
     : "code-point";
 }
 
+interface SegmenterCache {
+  /** The Intl.Segmenter these were made with. */
+  from: typeof Intl.Segmenter;
+  grapheme: Intl.Segmenter | null;
+  sentence: Intl.Segmenter | null;
+}
+
+let segmenters: SegmenterCache | null = null;
+
+/**
+ * One segmenter per granularity, made on first use and then reused, since
+ * snapToGraphemes runs on every selectionchange. If Intl.Segmenter has been
+ * replaced since, as a polyfill or a test can do, new ones are made from it.
+ * Where it is missing, this throws a TypeError, so check
+ * getGraphemeSegmentation() first.
+ */
+function segmenterFor(granularity: "grapheme" | "sentence"): Intl.Segmenter {
+  const Segmenter = Intl.Segmenter;
+  if (segmenters === null || segmenters.from !== Segmenter) {
+    segmenters = { from: Segmenter, grapheme: null, sentence: null };
+  }
+  const made = segmenters[granularity] ?? new Segmenter(undefined, { granularity });
+  segmenters[granularity] = made;
+  return made;
+}
+
 /**
  * Whether `offset` falls between two graphemes of `text`. 0 and `text.length`
  * always do. An offset outside the text, or not a whole number, doesn't.
@@ -310,8 +346,7 @@ export function isGraphemeBoundary(text: string, offset: number): boolean {
   if (!Number.isInteger(offset) || offset < 0 || offset > text.length) return false;
   if (offset === 0 || offset === text.length) return true;
   if (getGraphemeSegmentation() === "code-point") return !splitsSurrogatePair(text, offset);
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
-  return segments.containing(offset)?.index === offset;
+  return segmenterFor("grapheme").segment(text).containing(offset)?.index === offset;
 }
 
 /**
@@ -338,7 +373,7 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
 
   // containing() looks up one grapheme without walking the text from the start,
   // which matters during a drag over a long text. It returns undefined at the end.
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+  const segments = segmenterFor("grapheme").segment(text);
   const atStart = segments.containing(start);
   const atEnd = segments.containing(end);
   return {
@@ -357,7 +392,7 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
  */
 export function sentenceRangeAt(text: string, offset: number): SpanRange | null {
   if (text.length === 0) return null;
-  const segments = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);
+  const segments = segmenterFor("sentence").segment(text);
   const inside = offset >= 0 && offset < text.length;
   const sentence = segments.containing(inside ? offset : text.length - 1);
   if (sentence === undefined) return null;

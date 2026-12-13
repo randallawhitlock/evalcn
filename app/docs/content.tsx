@@ -2991,7 +2991,11 @@ export const componentDocs = {
           aliases the command writes{" "}
           <code>components/evalcn/span-annotator.tsx</code> and{" "}
           <code>components/evalcn/span-annotator-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper. It uses{" "}
+          <code>Intl.Segmenter</code>, so your TypeScript <code>lib</code>{" "}
+          setting needs ES2022 or later. A fresh <code>create-next-app</code>{" "}
+          already has that: its <code>lib</code> includes{" "}
+          <code>&quot;esnext&quot;</code>.
         </>
       ),
     },
@@ -3219,7 +3223,7 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         description:
-          "Form mode only. Set it while your own code is saving. As during the component's own pending state, the tag buttons, Clear selection, each Remove button and submit turn off, submit reads \"Submitting...\" and \"Submitting annotations.\" is announced. The keyboard toggle, the textarea and \"Select the whole sentence\" stay on, so people can keep reading and selecting.",
+          "Form mode only. Set it while your own code is saving. As during the component's own pending state, the tag buttons, Clear selection, each Remove button and submit turn off, submit reads \"Submitting...\" and \"Submitting annotations.\" is announced. The keyboard toggle, the textarea and \"Select the whole sentence\" stay on, so people can keep reading and selecting. A failed submission's error message waits until it clears.",
       },
       {
         name: "showValidation",
@@ -3314,8 +3318,16 @@ export const componentDocs = {
           action:
             "On a Remove button, removes that span. Focus moves to the next Remove button, or the previous one if it was last, or the \"Tagged spans\" heading if none is left.",
         },
+        {
+          keys: [
+            ["Ctrl", "Enter"],
+            ["Cmd", "Enter"],
+          ],
+          action:
+            "Form mode: submits, as Submit does, when focus is inside the component and Submit is on. It works from the keyboard textarea, and a held key doesn't submit again. Embedded mode has no shortcut.",
+        },
       ],
-      note: "The component ignores keys while an IME is composing text and any key pressed with a modifier held, so the browser's own selection shortcuts work untouched. Tag buttons are named by code and label, such as \"UNC Unclear\".",
+      note: "The component ignores keys while an IME is composing text, and any key pressed with a modifier held apart from Ctrl+Enter and Cmd+Enter in form mode, so the browser's own selection shortcuts work untouched. Tag buttons are named by code and label, such as \"UNC Unclear\".",
     },
     states: [
       {
@@ -3398,6 +3410,7 @@ export const componentDocs = {
       "Where the browser has Intl.Segmenter, sentence and character boundaries come from it and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
       "Touch selection isn't specially handled and hasn't been tested on touch devices.",
       "Full character boundaries need Intl.Segmenter. Where it is missing, only surrogate pairs are kept together. A selection still keeps an emoji that is a single code point whole, but it can split a combining mark from its letter, a ZWJ sequence such as a family emoji, a flag or a \\r\\n line ending. getGraphemeSegmentation() returns \"code-point\" in that mode, so your application can detect it. \"Select the whole sentence\" isn't shown there either, and the keyboard and mouse selection still work.",
+      "The component uses Intl.Segmenter, so TypeScript needs lib ES2022 or later. A fresh create-next-app already has it, since its lib includes \"esnext\". With lib set to ES2020 or ES2021, tsc reports that Segmenter doesn't exist on Intl until lib is raised.",
       "A stored span with an edge inside a longer cluster, such as between a letter and its accent, is accepted and drawn exactly as stored, so its highlight can start or end partway through a character as people see it. A new selection that touches the rest of that character snaps outward to the whole character, so it overlaps the stored span and can't be tagged until that span is removed.",
       "A tag's description is kept with the tag and is not displayed in this release.",
       "No virtualization. A very long text renders in full.",
