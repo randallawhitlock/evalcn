@@ -742,6 +742,97 @@ describe("SpanAnnotator", () => {
     expect(screen.queryByText("Submitting annotations.")).not.toBeInTheDocument();
   });
 
+  it("submits with Ctrl+Enter or Cmd+Enter in form mode, once per press", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const year = [spanOver("1990", "error")];
+    render(<Harness initial={year} onSubmit={onSubmit} />);
+
+    // From the keyboard textarea, where a plain Enter moves to the tag buttons instead.
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(getSpanAnnotatorDecision(source, tags, year));
+    expect(await screen.findByText("Annotations submitted.")).toBeInTheDocument();
+    expect(textarea).toHaveFocus();
+
+    // A held key repeats, and the repeats don't submit again.
+    let handled = true;
+    await act(async () => {
+      handled = fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true, repeat: true });
+    });
+    expect(handled).toBe(true);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    // From the submit button, Cmd+Enter submits once: the button doesn't also press itself.
+    act(() => submit().focus());
+    await act(async () => {
+      handled = fireEvent.keyDown(submit(), { key: "Enter", metaKey: true });
+    });
+    expect(handled).toBe(false);
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(onSubmit).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves Ctrl+Enter alone with Alt or Shift, while composing, once handled, and when submit is off", async () => {
+    const onSubmit = vi.fn();
+    const year = [spanOver("1990", "error")];
+    const { rerender } = render(<Harness initial={year} onSubmit={onSubmit} />);
+    const toggle = keyboardToggle();
+    act(() => toggle.focus());
+
+    const leftAlone = [
+      { key: "Enter", ctrlKey: true, altKey: true },
+      { key: "Enter", ctrlKey: true, shiftKey: true },
+      { key: "Enter", metaKey: true, altKey: true },
+      { key: "Enter", metaKey: true, shiftKey: true },
+      { key: "Enter", ctrlKey: true, isComposing: true },
+      // Safari reports the keydown that ends IME composition as 229.
+      { key: "Enter", ctrlKey: true, keyCode: 229 },
+      { key: "Enter", ctrlKey: true, repeat: true },
+      { key: "Enter", metaKey: true, repeat: true },
+    ];
+    for (const init of leftAlone) {
+      expect(fireEvent.keyDown(toggle, init), JSON.stringify(init)).toBe(true);
+    }
+
+    // A handler closer to the key already took it.
+    const takeKey = (event: Event) => event.preventDefault();
+    toggle.addEventListener("keydown", takeKey);
+    fireEvent.keyDown(toggle, { key: "Enter", ctrlKey: true });
+    toggle.removeEventListener("keydown", takeKey);
+
+    // Submit is off while the annotator is disabled, and so is the shortcut.
+    rerender(<Harness initial={year} onSubmit={onSubmit} disabled />);
+    const listHeading = screen.getByRole("heading", { name: "Tagged spans" });
+    expect(fireEvent.keyDown(listHeading, { key: "Enter", ctrlKey: true })).toBe(true);
+
+    await act(async () => {});
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("has no Ctrl+Enter or Cmd+Enter shortcut in embedded mode", () => {
+    const hostSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form aria-label="Host form" onSubmit={hostSubmit}>
+        <SpanAnnotator
+          mode="embedded"
+          source={source}
+          tags={tags}
+          value={[spanOver("1990", "error")]}
+          onValueChange={noop}
+        />
+      </form>,
+    );
+    fireEvent.click(keyboardToggle());
+    const textarea = responseTextarea();
+    expect(fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })).toBe(true);
+    expect(textarea).toHaveFocus();
+    expect(hostSubmit).not.toHaveBeenCalled();
+  });
+
   it("hides a failed submit's error while submitting is set, and shows it again once it clears", async () => {
     const user = userEvent.setup();
     const year = [spanOver("1990", "error")];
@@ -974,18 +1065,18 @@ describe("SpanAnnotator", () => {
     expect(textarea.selectionEnd).toBe(value.indexOf("Its"));
   });
 
-  it("leaves Shift+Enter, Ctrl+Enter and composing Enter alone", () => {
+  it("leaves Shift+Enter, Alt+Enter and composing Enter alone", () => {
     render(<Harness />);
     fireEvent.click(keyboardToggle());
     const textarea = responseTextarea();
     selectInTextarea(textarea, 2, 5);
     expect(statusLine("Selected: “The”")).toBeInTheDocument();
 
+    // Ctrl+Enter and Cmd+Enter are the form's submit shortcut, tested above;
+    // in embedded mode they are left alone too.
     const leftAlone = [
       { key: "Enter", shiftKey: true },
-      { key: "Enter", ctrlKey: true },
       { key: "Enter", altKey: true },
-      { key: "Enter", metaKey: true },
       { key: "Enter", isComposing: true },
       { key: "Escape", isComposing: true },
       { key: "Process" },

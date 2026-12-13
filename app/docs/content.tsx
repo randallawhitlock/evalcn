@@ -3313,8 +3313,16 @@ export const componentDocs = {
           action:
             "On a Remove button, removes that span. Focus moves to the next Remove button, or the previous one if it was last, or the \"Tagged spans\" heading if none is left.",
         },
+        {
+          keys: [
+            ["Ctrl", "Enter"],
+            ["Cmd", "Enter"],
+          ],
+          action:
+            "Form mode: submits, as Submit does, when focus is inside the component and Submit is on. It works from the keyboard textarea, and a held key doesn't submit again. Embedded mode has no shortcut.",
+        },
       ],
-      note: "The component ignores keys while an IME is composing text and any key pressed with a modifier held, so the browser's own selection shortcuts work untouched. Tag buttons are named by code and label, such as \"UNC Unclear\".",
+      note: "The component ignores keys while an IME is composing text, and any key pressed with a modifier held apart from Ctrl+Enter and Cmd+Enter in form mode, so the browser's own selection shortcuts work untouched. Tag buttons are named by code and label, such as \"UNC Unclear\".",
     },
     states: [
       {

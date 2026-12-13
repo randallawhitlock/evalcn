@@ -788,6 +788,33 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     }
   }
 
+  // Ctrl+Enter or Cmd+Enter submits, as in the other components, from
+  // anywhere in the form, the keyboard textarea included: its own keys are a
+  // plain Enter and Escape. A held key repeats and is ignored, so it can't
+  // submit twice.
+  function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (
+      event.nativeEvent.isComposing ||
+      // Safari reports the keydown that ends IME composition as 229.
+      event.keyCode === 229 ||
+      event.repeat ||
+      event.defaultPrevented
+    ) {
+      return;
+    }
+
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key === "Enter" &&
+      canSubmit
+    ) {
+      event.preventDefault();
+      event.currentTarget.requestSubmit();
+    }
+  }
+
   function clearSelection(event: MouseEvent<HTMLButtonElement>) {
     const button = event.currentTarget;
     const doc = button.ownerDocument;
@@ -969,6 +996,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
           aria-labelledby={headingId}
           aria-busy={isSubmitting}
           onSubmit={handleSubmit}
+          onKeyDown={handleFormKeyDown}
           className={bodyClass}
         >
           {children}
