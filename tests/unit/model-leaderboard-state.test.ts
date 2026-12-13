@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   describeLeaderboardError,
+  getEntryMetric,
   getPlotDomain,
   getRankChange,
   isTied,
@@ -260,4 +261,34 @@ it("gets a plot domain from values and bounds, ignoring missing ones", () => {
   expect(getPlotDomain([entry("x", 1, { metrics: { score: mv(4) } })], "score")).toEqual({ min: 4, max: 4 });
   expect(getPlotDomain(entries, "latency")).toBeNull();
   expect(getPlotDomain([entry("c", 1, { metrics: { score: mv(null) } })], "score")).toBeNull();
+});
+
+describe("metric ids that match Object.prototype members", () => {
+  const ids = ["toString", "constructor", "__proto__", "hasOwnProperty"] as const;
+  const protoMetrics = (id: string): readonly LeaderboardMetric[] => [
+    { id, label: "Odd", direction: "higher-is-better", format: (v) => String(v) },
+  ];
+  // A computed key defines an own property, including "__proto__".
+  const withMetric = (id: string, value: LeaderboardMetricValue): LeaderboardEntry["metrics"] =>
+    JSON.parse(JSON.stringify({ [id]: value })) as LeaderboardEntry["metrics"];
+  const own = (e: string, rank: number, id: string, value: number): LeaderboardEntry =>
+    entry(e, rank, { metrics: withMetric(id, mv(value)) });
+
+  it.each(ids)("ignores the inherited %s when an entry has no own metric", (id) => {
+    const has = own("a", 1, id, 5);
+    const lacks = entry("b", 2);
+    expect(validateLeaderboard({ entries: [has, lacks], metrics: protoMetrics(id), plotMetricId: id })).toEqual([]);
+    expect(getPlotDomain([lacks], id)).toBeNull();
+    expect(getPlotDomain([has, lacks], id)).toEqual({ min: 5, max: 5 });
+    const asc = { metricId: id, order: "ascending" } as const;
+    const desc = { metricId: id, order: "descending" } as const;
+    expect(sortLeaderboardEntries([lacks, has], asc).map((e) => e.id)).toEqual(["a", "b"]);
+    expect(sortLeaderboardEntries([lacks, has], desc).map((e) => e.id)).toEqual(["a", "b"]);
+  });
+
+  it.each(ids)("exposes the own %s metric through getEntryMetric", (id) => {
+    const has = own("a", 1, id, 5);
+    expect(getEntryMetric(has, id)).toEqual(mv(5));
+    expect(getEntryMetric(entry("b", 2), id)).toBeUndefined();
+  });
 });

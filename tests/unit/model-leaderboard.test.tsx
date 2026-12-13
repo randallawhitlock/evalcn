@@ -337,3 +337,30 @@ describe("ModelLeaderboard", () => {
     expect(await axe(full.container)).toHaveNoViolations();
   });
 });
+
+describe("metric ids that match Object.prototype members", () => {
+  it.each(["toString", "constructor", "__proto__", "hasOwnProperty"])(
+    "shows No result and draws no plot point for an entry without its own %s metric",
+    (id) => {
+      const odd: readonly LeaderboardMetric[] = [
+        { id, label: "Odd", direction: "higher-is-better", format: (v) => v.toFixed(1) },
+      ];
+      // JSON.parse defines "__proto__" as an own property.
+      const ownMetrics = JSON.parse(
+        JSON.stringify({ [id]: { value: 3, interval: null } }),
+      ) as LeaderboardEntry["metrics"];
+      const rows: readonly LeaderboardEntry[] = [
+        { id: "a", label: "Has it", rank: 1, sampleCount: 10, metrics: ownMetrics },
+        { id: "b", label: "Lacks it", rank: 2, sampleCount: 10, metrics: {} },
+      ];
+      const { container } = render(
+        <ModelLeaderboard label="Odd ids" entries={rows} metrics={odd} plotMetricId={id} />,
+      );
+      const lacks = screen.getByRole("row", { name: /Lacks it/ });
+      expect(within(lacks).getByText("No result")).toBeInTheDocument();
+      expect(lacks.querySelector("svg")).toBeNull();
+      expect(container.querySelectorAll("circle")).toHaveLength(1);
+      expect(container.innerHTML).not.toContain("NaN");
+    },
+  );
+});

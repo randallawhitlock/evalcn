@@ -85,6 +85,11 @@ function isValidId(id: unknown): id is string {
   return typeof id === "string" && id.trim() !== "";
 }
 
+/** Own-key read, so ids such as "toString" or "constructor" never reach Object.prototype. */
+export function getEntryMetric(entry: LeaderboardEntry, metricId: string): LeaderboardMetricValue | undefined {
+  return Object.prototype.hasOwnProperty.call(entry.metrics, metricId) ? entry.metrics[metricId] : undefined;
+}
+
 function isPositiveInteger(value: number): boolean {
   return Number.isInteger(value) && value >= 1;
 }
@@ -133,7 +138,7 @@ export function validateLeaderboard(input: {
   entries.forEach((entry, index) => {
     if (rankChecked) {
       const previous = index > 0 ? entries[index - 1].rank : null;
-      const allowed = previous === null ? [1] : previous === index + 1 ? [previous] : [previous, index + 1];
+      const allowed = previous === null ? [1] : [previous, index + 1];
       if (!allowed.includes(entry.rank)) {
         rankChecked = false;
         errors.push({ type: "invalid-rank", entryId: entry.id, expected: allowed });
@@ -214,7 +219,7 @@ export function describeLeaderboardError(error: LeaderboardConfigError): string 
 }
 
 function getMetricNumber(entry: LeaderboardEntry, metricId: string): number | null {
-  const value = entry.metrics[metricId]?.value;
+  const value = getEntryMetric(entry, metricId)?.value;
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
@@ -289,7 +294,7 @@ export function getPlotDomain(
   for (const entry of entries) {
     const value = getMetricNumber(entry, metricId);
     if (value === null) continue;
-    const interval = entry.metrics[metricId]?.interval;
+    const interval = getEntryMetric(entry, metricId)?.interval;
     const points =
       interval && Number.isFinite(interval.lower) && Number.isFinite(interval.upper)
         ? [value, interval.lower, interval.upper]
