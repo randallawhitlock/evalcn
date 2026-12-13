@@ -103,12 +103,12 @@ const RESULT: Record<ExpectedActualRow["status"], { glyph: string; word: string 
 
 function ValueCell({ value, present, maxLength }: { value: JsonValue | undefined; present: boolean; maxLength: number }) {
   if (!present || value === undefined) {
-    return <td className="px-3 py-2 align-top text-muted-foreground">Not present</td>;
+    return <td className="min-w-[10rem] px-3 py-2 align-top text-muted-foreground">Not present</td>;
   }
   const { shown, hidden } = cutText(serializeJson(value), maxLength);
   return (
-    <td className="px-3 py-2 align-top">
-      <pre className="font-mono text-xs break-words whitespace-pre-wrap">{shown}</pre>
+    <td className="min-w-[10rem] px-3 py-2 align-top">
+      <pre className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{shown}</pre>
       {hidden > 0 ? (
         <span className="text-xs text-muted-foreground">
           {"\u2026 "}

@@ -130,6 +130,11 @@ describe("ExpectedActual", () => {
     expect(cell.querySelector("pre")?.textContent).toBe(JSON.stringify(value));
   });
 
+  it("lets a long value wrap anywhere", () => {
+    render(<ExpectedActual label="Demo" expected={"x".repeat(300)} actual="y" />);
+    expect(within(bodyRows()[0]).getAllByRole("cell")[0].querySelector("pre")).toHaveClass("[overflow-wrap:anywhere]");
+  });
+
   it("never runs an inherited toJSON on an Array subclass", () => {
     const toJSON = vi.fn((): unknown => {
       throw new Error("toJSON ran");
