@@ -72,8 +72,12 @@ export type {
   RubricScorerDecision,
   RubricScorerCompletion,
   RubricScore,
+  CriterionScore,
   RubricIssue,
+  RubricIssueCode,
+  RubricIssueField,
   AnswerIssue,
+  AnswerIssueCode,
   RubricScorerDecisionOptions,
 } from "./rubric-scorer-scoring";
 
