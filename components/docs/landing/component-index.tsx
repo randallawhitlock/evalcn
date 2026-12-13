@@ -19,6 +19,7 @@ const blurbs: Readonly<Record<string, string>> = {
   "eval-matrix": "Every model against every test case, in one table.",
   "model-leaderboard": "Your ranks, with intervals and sample counts.",
   "score-delta": "One metric against its baseline, with the verdict in words.",
+  "expected-actual": "Two JSON values, field by field, in words.",
   "confidence-rating": "How sure the reviewer is, with a reason when it matters.",
 };
 

@@ -29,6 +29,18 @@ import {
   EvalMatrixMissingValuesState,
   EvalMatrixNarrowState,
 } from "@/components/demos/states/eval-matrix-states";
+import { ExpectedActualDemo } from "@/components/demos/expected-actual-demo";
+import {
+  ExpectedActualCappedState,
+  ExpectedActualInvalidState,
+  ExpectedActualMatchesState,
+  ExpectedActualMixedState,
+  ExpectedActualNarrowState,
+  ExpectedActualNullState,
+  ExpectedActualSubtreeState,
+  ExpectedActualTooLargeState,
+  ExpectedActualTypeMismatchState,
+} from "@/components/demos/states/expected-actual-states";
 import { SpanAnnotatorDemo } from "@/components/demos/span-annotator-demo";
 import {
   SpanAnnotatorEmptyState,
@@ -786,6 +798,75 @@ type EvalMatrixConfigError =
   | { type: "non-finite-value"; rowId: string; columnId: string }
   | { type: "invalid-threshold"; columnId: string }
   | { type: "unknown-sort-column"; columnId: string };`;
+
+const expectedActualUsage = `"use client";
+
+import { ExpectedActual } from "@/components/evalcn/expected-actual";
+
+// Parse the JSON yourself. A parse error is yours to show, not the table's.
+const expected = JSON.parse('{"name":"score","arguments":{"accuracy":0.912}}');
+const actual = JSON.parse('{"name":"score","arguments":{"accuracy":0.915}}');
+
+export function ScoringCallCheck() {
+  return (
+    <ExpectedActual
+      label="Scoring call"
+      expected={expected}
+      actual={actual}
+      // 0.912 and 0.915 are within 0.01, so they match. Defaults to 0.
+      tolerance={0.01}
+      // Set to true to start with the matching fields shown. Defaults to false.
+      defaultShowMatches={false}
+    />
+  );
+}
+`;
+
+const expectedActualTypes = `type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly JsonValue[]
+  | { readonly [key: string]: JsonValue };
+
+interface ExpectedActualLimits {
+  maxNodes?: number;
+  maxRows?: number;
+  maxValueLength?: number;
+}
+
+type ExpectedActualRow =
+  | { pointer: string; path: string; status: "match" | "different"; expected: JsonValue; actual: JsonValue }
+  | { pointer: string; path: string; status: "missing"; expected: JsonValue }
+  | { pointer: string; path: string; status: "unexpected"; actual: JsonValue };
+
+type JsonSide = "expected" | "actual";
+
+type ExpectedActualIssue =
+  | { type: "not-json"; side: JsonSide; path: string; found: "undefined" | "function" | "symbol" | "bigint" | "object" }
+  | { type: "non-finite-number"; side: JsonSide; path: string }
+  | { type: "cycle"; side: JsonSide; path: string }
+  | { type: "too-deep"; side: JsonSide; path: string }
+  | { type: "sparse-array"; side: JsonSide; path: string }
+  | { type: "array-extra-property"; side: JsonSide; path: string }
+  | { type: "symbol-key"; side: JsonSide; path: string }
+  | { type: "accessor-property"; side: JsonSide; path: string }
+  | { type: "hidden-property"; side: JsonSide; path: string }
+  | { type: "invalid-tolerance" }
+  | { type: "invalid-limit"; limit: "maxNodes" | "maxRows" | "maxValueLength" };
+
+// compareExpectedActual(expected, actual, { tolerance, limits }) returns one of
+// these. describeExpectedActualIssue(issue) turns an issue into a sentence.
+type ExpectedActualResult =
+  | { status: "invalid"; issues: readonly ExpectedActualIssue[] }
+  | { status: "too-large"; nodes: "more-than"; maxNodes: number }
+  | {
+      status: "compared";
+      rows: readonly ExpectedActualRow[];
+      counts: { match: number; different: number; missing: number; unexpected: number };
+      matches: boolean;
+    };`;
 
 const modelLeaderboardUsage = `"use client";
 
@@ -4192,6 +4273,295 @@ export const componentDocs = {
       "A tag's description is kept with the tag and is not displayed in this release.",
       "No virtualization. A very long text renders in full.",
       "Invalid configuration and invalid spans are rejected, not repaired: each shows an alert that says why.",
+    ],
+  },
+  "expected-actual": {
+    title: "Expected / Actual",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Two JSON values compared field by field, in a native table. Each field reads Match, Different, Missing or Not expected in words, and a summary line counts them. It shows what differs and decides nothing about whether the difference matters.",
+    example: <ExpectedActualDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/expected-actual.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/expected-actual.tsx</code> and{" "}
+          <code>components/evalcn/expected-actual-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: expectedActualUsage,
+      notes: [
+        <>
+          Both values are JSON. JSON <code>null</code> is a value, so a key
+          that is <code>null</code> on one side and absent on the other isn&apos;t
+          a match: the row reads &quot;Missing&quot; or &quot;Not expected&quot;, and the
+          absent side says &quot;Not present&quot;.
+        </>,
+        <>
+          Objects are compared by key, so the order of keys doesn&apos;t matter.
+          Arrays are compared by index: the first item against the first
+          item, and so on. An item that is only in one array is missing or not
+          expected.
+        </>,
+        <>
+          Types are strict. The number <code>1</code> and the string{" "}
+          <code>&quot;1&quot;</code> are different, and so are <code>0</code> and{" "}
+          <code>false</code>. Strings are compared exactly: no trimming, no
+          case folding and no Unicode normalization.
+        </>,
+        <>
+          <code>tolerance</code> applies to two numbers only. They match when
+          they are no further apart than the tolerance, so the default of 0
+          means exactly equal. It doesn&apos;t touch strings or anything else.
+        </>,
+        <>
+          When one side has an object or array where the other has something
+          else, the whole subtree is one row. The component doesn&apos;t list each
+          field under it as missing.
+        </>,
+        <>
+          A documented deviation from the shared API conventions: there is no{" "}
+          <code>mode</code>, <code>value</code>, <code>onValueChange</code> or{" "}
+          <code>onSubmit</code>, and no completion or decision helper. It
+          collects no judgment, so there is no form, no embedded mode and no
+          payload. The only state it keeps is whether matching fields are
+          shown, and <code>defaultShowMatches</code> sets where that starts.
+        </>,
+        <>
+          The input boundary. A caller in plain JavaScript can pass anything,
+          so every value is checked before it is compared. Properties are read
+          through descriptors, so a getter never runs. Sparse arrays, arrays
+          with extra properties, symbol keys, getters and setters and hidden
+          (non-enumerable) keys are rejected, each with its path, and so is
+          anything that isn&apos;t JSON, such as <code>undefined</code>, a
+          function, a <code>Date</code> or a <code>Map</code>. A cycle,{" "}
+          <code>NaN</code>, <code>Infinity</code> and nesting deeper than 100
+          levels are rejected too. Nothing is repaired or skipped.
+        </>,
+        <>
+          Three limits keep a large input from freezing the page. Each is a
+          positive whole number, and you can set any of them through{" "}
+          <code>limits</code>. <code>maxNodes</code> (10,000 by default) is the
+          most values checked, across both sides together. Past it the table
+          says &quot;Too large to compare here&quot; and compares nothing.{" "}
+          <code>maxRows</code> (500) is the most rows the table draws, and{" "}
+          <code>maxValueLength</code> (2,000) is the most characters one cell
+          shows. The last two only change what is drawn. The verdict and the
+          counts always cover everything, and the table says how many rows or
+          characters were left out.
+        </>,
+        <>
+          <code>compareExpectedActual</code>, <code>validateJsonValue</code>{" "}
+          and <code>describeExpectedActualIssue</code> live in{" "}
+          <code>expected-actual-state.ts</code>, which has no React and no{" "}
+          <code>&quot;use client&quot;</code>. In a Server Component, import them
+          from <code>expected-actual-state</code>, not from{" "}
+          <code>expected-actual</code>. Numbers in the component&apos;s own copy
+          use en-US digit grouping.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: true,
+        description:
+          "The heading. It also names the table and the scrolling region around it, so give each one on a page its own label.",
+      },
+      {
+        name: "expected",
+        type: "JsonValue",
+        required: true,
+        description: (
+          <>
+            What you were expecting. Any JSON value, including{" "}
+            <code>null</code>. A value that isn&apos;t JSON is rejected with an
+            alert that says why.
+          </>
+        ),
+      },
+      {
+        name: "actual",
+        type: "JsonValue",
+        required: true,
+        description: "What you got. The same rules as expected.",
+      },
+      {
+        name: "tolerance",
+        type: "number",
+        required: false,
+        defaultValue: "0",
+        description:
+          "How far apart two numbers can be and still match. A finite number of 0 or more. Anything else is rejected.",
+      },
+      {
+        name: "defaultShowMatches",
+        type: "boolean",
+        required: false,
+        defaultValue: "false",
+        description:
+          "Whether matching fields start out in the table. The toggle button changes it after that. It is read once, so changing the prop later does nothing.",
+      },
+      {
+        name: "limits",
+        type: "ExpectedActualLimits",
+        required: false,
+        description: (
+          <>
+            Three optional caps, each a positive safe integer.{" "}
+            <code>maxNodes</code> is the most values checked across both sides,
+            default 10,000. Over it, nothing is compared. <code>maxRows</code>{" "}
+            is the most rows drawn, default 500. <code>maxValueLength</code> is
+            the most characters of compact JSON in one cell, default 2,000.
+            The defaults are in <code>DEFAULT_EXPECTED_ACTUAL_LIMITS</code>.
+          </>
+        ),
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: expectedActualTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves to the Show matching fields button, then to the scrolling table region, and on to whatever follows.",
+        },
+        {
+          keys: [["Space"], ["Enter"]],
+          action: "On the toggle, shows or hides the fields that match.",
+        },
+        {
+          keys: [["ArrowLeft"], ["ArrowRight"]],
+          action:
+            "With the table region focused, scrolls it sideways, so a wide value can be read.",
+        },
+      ],
+      note: "The table is read-only. Nothing in it is a control, so the only tab stops are the toggle and the scroll region.",
+    },
+    states: [
+      {
+        id: "matches",
+        title: "Everything matches",
+        description:
+          "Both values are the same. The summary says so, and the table says \"Every field matches.\" instead of drawing an empty one. The toggle can still show the fields.",
+        example: <ExpectedActualMatchesState />,
+      },
+      {
+        id: "mixed",
+        title: "Some fields differ",
+        description:
+          "The summary counts the differences by kind. The table shows only those rows. Each says Different, Missing or Not expected in words, next to its symbol, and the matching fields are one press away.",
+        example: <ExpectedActualMixedState />,
+      },
+      {
+        id: "type-mismatch",
+        title: "A number against a string",
+        description:
+          "The tool call asked for 1 and got \"1\". Types are strict, so these are different, and the quotes show which is which.",
+        example: <ExpectedActualTypeMismatchState />,
+      },
+      {
+        id: "subtree",
+        title: "A changed subtree",
+        description:
+          "An object on one side and null on the other is one row for the whole customer, not a row for every field inside it.",
+        example: <ExpectedActualSubtreeState />,
+      },
+      {
+        id: "null-vs-missing",
+        title: "Null against missing",
+        description:
+          "A middle name that is null on both sides matches. A nickname that is null in the expected value and absent from the actual one is Missing, and a suffix that is absent from the expected value but null in the actual one is Not expected. The absent side reads \"Not present\".",
+        example: <ExpectedActualNullState />,
+      },
+      {
+        id: "invalid",
+        title: "Input that isn't JSON",
+        description:
+          "A value that refers back to itself, a NaN and a getter. Each is rejected with an alert that gives the reason and the path, and none is compared, so a rejected input never reads as a match.",
+        example: <ExpectedActualInvalidState />,
+      },
+      {
+        id: "too-large",
+        title: "Too large to compare",
+        description:
+          "This one sets limits.maxNodes to 20, so a list of 15 values on each side is over it. The alert says so and nothing is compared.",
+        example: <ExpectedActualTooLargeState />,
+      },
+      {
+        id: "capped",
+        title: "Capped rows and values",
+        description:
+          "This one sets maxRows to 3 and maxValueLength to 40. The table draws three rows and says how many there are, and a long value says how many characters it left out. The summary above still counts every field.",
+        example: <ExpectedActualCappedState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box, and the table scrolls sideways inside it with the field names pinned on the left.",
+        example: <ExpectedActualNarrowState />,
+      },
+    ],
+    accessibility: [
+      <>
+        The comparison is a native <code>&lt;table&gt;</code> with a caption,
+        column headers and a row header for each field, so a screen reader
+        announces the field for every value.
+      </>,
+      "Every result is a word as well as a symbol: Match, Different, Missing or Not expected. Differing rows also have a tinted background, but nothing depends on the tint. An absent value reads \"Not present\".",
+      "The summary line is plain text above the table, so the verdict and the counts come before the rows. Rows and characters left out are stated in text too.",
+      "The matching-fields toggle is a button with aria-pressed. It has a visible focus ring.",
+      "A table wider than its container scrolls inside its own region. The region is a tab stop, so keyboard users can scroll it, and the field names stay in view on the left.",
+      "Rejected input is an alert that says what is wrong in words. For a problem inside a value, it names the side and the path too.",
+      "The layout follows the width of the component's container, not the viewport.",
+      "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Parse the JSON yourself, and show the parse error when it fails. The component takes values, not text.",
+      "Decide what \"expected\" means for your task. It might be a reference answer, a schema example or the last good run. The table says what differs and not whether that is acceptable.",
+      <>
+        Raise <code>limits.maxNodes</code> deliberately if your values are
+        large, and only as far as you need. The comparison reruns
+        whenever <code>expected</code>, <code>actual</code>,{" "}
+        <code>tolerance</code> or a limit changes identity, so pass stable
+        values: parse outside render, or memoize.
+      </>,
+      "Give each comparison its own label when several share a page, so each table and region has a distinct name.",
+      "Treat model output as untrusted. Values are shown as plain text, and you shouldn't build markup from them.",
+      "Label synthetic values as synthetic, as the demo above does. Don't present them as real model output or benchmark results.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "Arrays are compared by position. There is no order-insensitive mode, so the same items in a different order show as different.",
+      "There is no inline word diff inside a long string. A changed string is one row with both values. For prose, use Pairwise Compare.",
+      "Inputs with more than limits.maxNodes values aren't compared at all.",
+      "The table shows at most limits.maxRows rows, and each value up to limits.maxValueLength characters. The summary and the counts still cover everything.",
+      "A Proxy can't be detected, and it's outside the supported contract. Its traps may run code when the value is read.",
+      "Plain objects from another realm, such as an iframe, are rejected as non-plain objects. Arrays from another realm are accepted.",
+      "Data typed with an interface doesn't satisfy JsonValue. Declare such shapes with a type alias, or pass parsed JSON.",
+      "Invisible and bidirectional characters, such as a zero-width space or a right-to-left override, are shown as they are. Two values can look the same and still be marked Different.",
+      "Invalid input is rejected, not repaired: a value that isn't JSON, a cycle, a number that isn't finite, a bad tolerance or a bad limit each shows an alert that says why.",
+      "No virtualization. The rows you allow are drawn in full.",
     ],
   },
 } satisfies Record<string, ComponentDoc>;

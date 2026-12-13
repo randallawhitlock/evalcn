@@ -36,6 +36,18 @@ import {
   ScoreDeltaUnchangedState,
   ScoreDeltaZeroBaselineState,
 } from "../../components/demos/states/score-delta-states";
+import { ExpectedActualDemo } from "../../components/demos/expected-actual-demo";
+import {
+  ExpectedActualCappedState,
+  ExpectedActualInvalidState,
+  ExpectedActualMatchesState,
+  ExpectedActualMixedState,
+  ExpectedActualNarrowState,
+  ExpectedActualNullState,
+  ExpectedActualSubtreeState,
+  ExpectedActualTooLargeState,
+  ExpectedActualTypeMismatchState,
+} from "../../components/demos/states/expected-actual-states";
 import { ConfidenceRatingDemo } from "../../components/demos/confidence-rating-demo";
 import {
   ConfidenceClearedRequiredReasonState,
@@ -121,6 +133,15 @@ const stateComponents: Record<string, ComponentType> = {
   ScoreDeltaZeroBaselineState,
   ScoreDeltaInvalidState,
   ScoreDeltaNarrowState,
+  ExpectedActualMatchesState,
+  ExpectedActualMixedState,
+  ExpectedActualTypeMismatchState,
+  ExpectedActualSubtreeState,
+  ExpectedActualNullState,
+  ExpectedActualInvalidState,
+  ExpectedActualTooLargeState,
+  ExpectedActualCappedState,
+  ExpectedActualNarrowState,
   ConfidenceUnratedState,
   ConfidenceReasonRequiredState,
   ConfidenceOptionalClearedState,
@@ -148,6 +169,8 @@ describe("docs state demos", () => {
     ["ScoreDeltaNoBaselineState", /No baseline/],
     ["ScoreDeltaZeroBaselineState", /Relative change unavailable \(zero baseline\)/],
     ["ScoreDeltaInvalidState", /Can't show Accuracy:/],
+    ["ExpectedActualMatchesState", /Every field matches\./],
+    ["ExpectedActualTooLargeState", /Too large to compare here/],
     ["ConfidenceUnratedState", /Pick a level\./],
     ["ConfidenceReasonRequiredState", /Add a reason\./],
     ["ConfidenceInvalidScaleState", /A confidence scale needs at least 2 levels\./],
@@ -323,6 +346,7 @@ describe("docs state demos", () => {
     ["LeaderboardNarrowState"],
     ["SpanAnnotatorNarrowState"],
     ["ScoreDeltaNarrowState"],
+    ["ExpectedActualNarrowState"],
     ["ConfidenceNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
@@ -436,6 +460,78 @@ describe("component docs content", () => {
     const states = componentDocs["score-delta"].states ?? [];
     expect(states).toHaveLength(8);
     expect(new Set(states.map((state) => state.id)).size).toBe(8);
+  });
+
+  it("says the Expected / Actual demo's values are invented, and starts on the invoice", () => {
+    render(<ExpectedActualDemo />);
+    expect(screen.getByText(/not real model output or benchmark results/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Synthetic invoice" })).toBeChecked();
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
+    expect(screen.getByRole("group", { name: "Example" })).toBeInTheDocument();
+  });
+
+  it("switches the Expected / Actual demo's case with the radio buttons", async () => {
+    const user = userEvent.setup();
+    render(<ExpectedActualDemo />);
+    await user.click(screen.getByRole("radio", { name: "Synthetic label" }));
+    expect(screen.getByText("Every field matches.")).toBeInTheDocument();
+  });
+
+  it("shows the Expected / Actual mixed state's summary line", () => {
+    render(<ExpectedActualMixedState />);
+    expect(screen.getByText(/3 differences: 1 different, 1 missing, 1 not expected\./)).toBeInTheDocument();
+  });
+
+  it("shows 1 and \"1\" as a different pair in the type mismatch state", () => {
+    render(<ExpectedActualTypeMismatchState />);
+    const row = screen.getByRole("row", { name: /arguments\.quantity/ });
+    expect(within(row).getByText("1")).toBeInTheDocument();
+    expect(within(row).getByText('"1"')).toBeInTheDocument();
+    expect(within(row).getByText("Different")).toBeInTheDocument();
+  });
+
+  it("gives a changed subtree one row in the subtree state", () => {
+    render(<ExpectedActualSubtreeState />);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+    expect(screen.getByRole("row", { name: /customer/ })).toHaveTextContent("Different");
+  });
+
+  it("separates null from an absent key in the null state", () => {
+    render(<ExpectedActualNullState />);
+    const cells = (name: RegExp) =>
+      within(screen.getByRole("row", { name }))
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent?.replace(/\s+/g, " ").trim());
+    // The result cell leads with an aria-hidden glyph, so match its word at the end.
+    const [nicknameExpected, nicknameActual, nicknameResult] = cells(/nickname/);
+    expect([nicknameExpected, nicknameActual]).toEqual(["null", "Not present"]);
+    expect(nicknameResult).toMatch(/Missing$/);
+    const [suffixExpected, suffixActual, suffixResult] = cells(/suffix/);
+    expect([suffixExpected, suffixActual]).toEqual(["Not present", "null"]);
+    expect(suffixResult).toMatch(/Not expected$/);
+  });
+
+  it("explains a cycle, NaN and a getter in the invalid state", () => {
+    render(<ExpectedActualInvalidState />);
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(3);
+    expect(alerts[0]).toHaveTextContent(/refers back to itself/);
+    expect(alerts[1]).toHaveTextContent(/a number that isn't finite/);
+    expect(alerts[2]).toHaveTextContent(/getter or setter, so it wasn't read/);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("says rows and characters were left out in the capped state", () => {
+    render(<ExpectedActualCappedState />);
+    expect(screen.getByText(/Showing the first 3 of/)).toBeInTheDocument();
+    expect(screen.getAllByText(/more characters not shown/).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+  });
+
+  it("lists nine states for Expected / Actual, with unique ids", () => {
+    const states = componentDocs["expected-actual"].states ?? [];
+    expect(states).toHaveLength(9);
+    expect(new Set(states.map((state) => state.id)).size).toBe(9);
   });
 
   it("says the Confidence Rating demo's items are invented, and shows the rubric and the rating together", () => {

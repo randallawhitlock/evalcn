@@ -7,6 +7,7 @@
  * `registry/evalcn/ui/pairwise-compare.tsx`.
  */
 
+import type { JsonValue } from "../registry/evalcn/ui/expected-actual";
 import type { CompareResponse } from "../registry/evalcn/ui/pairwise-compare";
 import type { Rubric } from "../registry/evalcn/ui/rubric-scorer-scoring";
 import type { ScoreDeltaProps } from "../registry/evalcn/ui/score-delta";
@@ -98,6 +99,19 @@ export interface LeaderboardEntry {
 export interface ScoreDeltaFixture {
   id: string;
   props: ScoreDeltaProps;
+}
+
+/**
+ * One synthetic case in the Expected / Actual fixtures. The component takes
+ * `expected` and `actual` directly; this shape exists only for the demo and
+ * the end-to-end harness.
+ */
+export interface ExpectedActualFixture {
+  id: string;
+  label: string;
+  expected: JsonValue;
+  actual: JsonValue;
+  tolerance?: number;
 }
 
 /** A review item for a queue that pairs a rubric with a confidence rating. */
