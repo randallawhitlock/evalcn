@@ -50,7 +50,7 @@ function QueueHost({
   initialStatuses,
   initialDrafts,
   failIds,
-  activeId: initialActiveId
+  activeId: initialActiveId,
 }: {
   label: string;
   exampleName: string;
