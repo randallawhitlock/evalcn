@@ -560,11 +560,11 @@ describe("component docs content", () => {
 
     const optional = render(<ConfidenceOptionalClearedState />);
     expect(screen.getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
-    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Clear/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Why?")).toHaveValue("Checked the main points.");
     expect(screen.getByRole("group", { name: "Confidence, optional" })).toBeInTheDocument();
     await user.click(screen.getAllByRole("radio")[1]);
-    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.click(screen.getByRole("button", { name: /^Clear/ }));
     expect(screen.getByLabelText("Why?")).toHaveValue("Checked the main points.");
     optional.unmount();
 

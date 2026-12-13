@@ -1103,24 +1103,42 @@ export function ReviewConfidence({
 }
 
 // Embedded mode, inside a Review Queue item next to a Rubric Scorer. The
-// queue owns the one form and the one save. An item with no draft yet reads
-// as empty, in getCompletion and in onComplete alike:
+// queue owns the one form and the one save. Build one config per item and
+// spread it into the component and both helpers, so they can't disagree.
+// An item with no draft yet reads as empty, in getCompletion and in
+// onComplete alike:
 //
-//   const rating = drafts.get(item.id)?.rating ?? EMPTY_CONFIDENCE_VALUE;
+//   const ratingConfig = (item) => ({
+//     required: item.ratingRequired,
+//     reason: { requiredAtOrBelow: "fair" },
+//     scaleId: "evalcn-confidence-5",
+//   });
+//   const ratingFor = (item) => drafts.get(item.id)?.rating ?? EMPTY_CONFIDENCE_VALUE;
 //
 //   getCompletion={(item) => {
-//     const rubric = getRubricScorerCompletion(item.rubric, draftFor(item).rubric);
-//     const rating = getConfidenceRatingCompletion({ value: draftFor(item).rating });
+//     const rubric = getRubricScorerCompletion(item.rubric, rubricFor(item));
+//     const rating = getConfidenceRatingCompletion({
+//       ...ratingConfig(item),
+//       value: ratingFor(item),
+//     });
 //     return rubric.status === "complete" && rating.status === "complete"
 //       ? { complete: true }
 //       : { complete: false, message: "Answer the rubric and rate your confidence." };
 //   }}
 //
+//   onComplete={async (item) => {
+//     const decision = getConfidenceRatingDecision({
+//       ...ratingConfig(item),
+//       value: ratingFor(item),
+//     });
+//     await saveRating(item.id, decision);
+//   }}
+//
 //   <ConfidenceRating
 //     mode="embedded"
-//     value={draftFor(item).rating}
+//     {...ratingConfig(item)}
+//     value={ratingFor(item)}
 //     onValueChange={(rating) => update(item, { rating })}
-//     scaleId="evalcn-confidence-5"
 //     showValidation={context.showValidation}
 //     disabled={context.disabled}
 //   />
@@ -1142,6 +1160,14 @@ type ConfidenceReasonRule =
   | "optional"
   | "required"
   | { requiredAtOrBelow: string }; // a level's value
+
+interface ConfidenceRatingInput {
+  scale?: readonly ConfidenceLevel[]; // default DEFAULT_CONFIDENCE_SCALE
+  value: ConfidenceRatingValue;
+  required?: boolean; // default true
+  reason?: ConfidenceReasonRule; // default "optional"
+  scaleId?: string; // non-empty when given
+}
 
 type ConfidenceRatingCompletion =
   | { status: "complete" }
@@ -3804,16 +3830,17 @@ export const componentDocs = {
       "The levels are native radio buttons in a fieldset, named by its legend. The arrow keys, Space and Tab work as they do in any radio group, and nothing is intercepted.",
       "The chosen level has a thicker border, a check mark and a background, so it doesn't rely on color. Each level's description is part of its label.",
       "\"Pick a level.\" sits under the group, and the fieldset carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
-      "The reason field is labelled \"Why?\", and \"Why? (required)\" once a level that needs a reason is chosen. When it becomes required, a polite live region says \"A reason is needed for this level.\" The region stays on the page, and the message is announced again each time.",
+      "The reason field is labelled \"Why?\", and \"Why? (required)\" once a level that needs a reason is chosen. When it becomes required, a polite live region says \"A reason is needed for this level.\" The region is visually hidden and stays on the page. The message is announced again each time, and it is removed when the reason is no longer required.",
       "An invalid scale or reason rule isn't repaired. The component shows every reason in an alert and no radio buttons.",
       "In form mode a failed save shows \"Couldn't save. Your rating is still here.\" in an alert, and the value is kept. It's hidden while a save is pending.",
-      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears.",
+      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a failed save, focus returns to Save if the save took it away.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
     motion: "This component doesn't animate.",
     appResponsibilities: [
       "Keep one scale across a study, so the ratings can be compared.",
+      "When you reuse one instance across items, give it a key per item (the item's id), so its validation, save error and notices reset with the item.",
       "Give each scale configuration its own scaleId. A change to the levels, their order or their number is a different configuration.",
       "Store the decision, and decide what a missing rating means. An optional rating that was left empty is { level: null }, not a low rating.",
       "Don't average positions across scales of different sizes, and don't read the level as the response's quality.",

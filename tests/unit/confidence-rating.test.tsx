@@ -75,20 +75,29 @@ describe("ConfidenceRating", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness onSubmit={vi.fn()} required={false} onChange={onChange} />);
-    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
     await user.click(screen.getByRole("radio", { name: /Certain/ }));
     await user.type(screen.getByLabelText("Why?"), "Checked the source");
-    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.click(screen.getByRole("button", { name: /^Clear/ }));
     expect(onChange).toHaveBeenLastCalledWith({ level: null, reason: "Checked the source" });
     expect(screen.getAllByRole("radio")[0]).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
+  });
+
+  it("names Clear after the rating it clears", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} required={false} label="Confidence in the answer" />);
+    await user.click(screen.getByRole("radio", { name: /Certain/ }));
+    const clear = screen.getByRole("button", { name: /^Clear/ });
+    expect(clear).toHaveAccessibleName("Clear rating: Confidence in the answer");
+    expect(clear).toHaveTextContent("Clear");
   });
 
   it("never offers Clear when required", async () => {
     const user = userEvent.setup();
     render(<Harness onSubmit={vi.fn()} />);
     await user.click(screen.getByRole("radio", { name: /Certain/ }));
-    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
   });
 
   it("submits null after Clear when optional, even with reason required", async () => {
@@ -97,7 +106,7 @@ describe("ConfidenceRating", () => {
     render(<Harness onSubmit={onSubmit} required={false} reason="required" />);
     await user.click(screen.getByRole("radio", { name: /Certain/ }));
     await user.type(screen.getByLabelText("Why? (required)"), "Because");
-    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.click(screen.getByRole("button", { name: /^Clear/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.queryByText("Add a reason.")).toBeNull();
     expect(onSubmit).toHaveBeenCalledWith({ level: null });
@@ -183,6 +192,37 @@ describe("ConfidenceRating", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
+  it("shows the label as plain text above the alert for an invalid configuration", () => {
+    render(
+      <Harness onSubmit={vi.fn()} label="Confidence in the answer" scale={[{ value: "a", label: "A" }]} />,
+    );
+    expect(screen.getByText("Confidence in the answer")).toBeInTheDocument();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Confidence in the answer");
+  });
+
+  it("renders the alert instead of throwing for untyped scale and value shapes", () => {
+    const shapes: Record<string, unknown>[] = [
+      { scale: [null, { value: "b", label: "B" }] },
+      { scale: null },
+      { scale: "ab" },
+      { value: null },
+    ];
+    for (const shape of shapes) {
+      const props = {
+        mode: "embedded",
+        value: EMPTY_CONFIDENCE_VALUE,
+        onValueChange: vi.fn(),
+        ...shape,
+      } as unknown as ConfidenceRatingProps;
+      const { unmount } = render(<ConfidenceRating {...props} />);
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByRole("radio")).toBeNull();
+      unmount();
+    }
+  });
+
   it("ignores a second submit while the first is pending", async () => {
     const user = userEvent.setup();
     let release: () => void = () => {};
@@ -209,6 +249,9 @@ describe("ConfidenceRating", () => {
     ctrlEnter(target, { repeat: true });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    // Save is enabled again, so only the repeat guard stops the held key now.
+    ctrlEnter(target, { repeat: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(target, { key: "Enter", metaKey: true });
     expect(onSubmit).toHaveBeenCalledTimes(2);
   });
@@ -251,6 +294,53 @@ describe("ConfidenceRating", () => {
     expect(onError).toHaveBeenCalledWith(boom);
     expect(screen.getByRole("radio", { name: /Very confident/ })).toBeChecked();
     expect(screen.getByLabelText("Why?")).toHaveValue("x");
+  });
+
+  it("returns focus to Save after a rejection took it away", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        onSubmit={() => Promise.reject(new Error("down"))}
+        initial={{ level: "very", reason: "x" }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+  });
+
+  it("returns focus to Save once an external submitting clears after a rejection", async () => {
+    const user = userEvent.setup();
+    let fail: (error: Error) => void = () => {};
+    const onSubmit = () => new Promise<void>((_, reject) => { fail = reject; });
+    const value = { level: "very", reason: "" };
+    const save = () => screen.getByRole("button", { name: /Sav/ });
+    const { rerender } = render(
+      <ConfidenceRating value={value} onValueChange={vi.fn()} onSubmit={onSubmit} submitting={false} />,
+    );
+    await user.click(save());
+    rerender(<ConfidenceRating value={value} onValueChange={vi.fn()} onSubmit={onSubmit} submitting />);
+    // Browsers drop focus from a control when it is disabled.
+    act(() => save().blur());
+    await act(async () => fail(new Error("down")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.body).toHaveFocus();
+
+    rerender(<ConfidenceRating value={value} onValueChange={vi.fn()} onSubmit={onSubmit} submitting={false} />);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(save()).toHaveFocus());
+  });
+
+  it("does not show Pick a level again after a successful save when the value is reset", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const { rerender } = render(
+      <ConfidenceRating value={{ level: "very", reason: "" }} onValueChange={vi.fn()} onSubmit={onSubmit} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    rerender(<ConfidenceRating value={EMPTY_CONFIDENCE_VALUE} onValueChange={vi.fn()} onSubmit={onSubmit} />);
+    expect(screen.queryByText("Pick a level.")).toBeNull();
   });
 
   it("reports an onError that throws without leaving the form stuck", async () => {
@@ -328,11 +418,26 @@ describe("ConfidenceRating", () => {
     expect(first).toHaveTextContent("A reason is needed for this level.");
 
     await user.click(screen.getByRole("radio", { name: /Very confident/ }));
+    // The reason is no longer required, so the notice is gone, not stale.
+    expect(region.querySelectorAll("p")).toHaveLength(0);
     await user.click(screen.getByRole("radio", { name: /Slightly confident/ }));
     const second = region.querySelector("p") as HTMLElement;
     expect(second).toHaveTextContent("A reason is needed for this level.");
     expect(second).not.toBe(first);
     expect(region.querySelectorAll("p")).toHaveLength(1);
+  });
+
+  it("keeps the live region visually hidden and drops the notice after Clear", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Harness onSubmit={vi.fn()} required={false} reason={{ requiredAtOrBelow: "fair" }} />,
+    );
+    const region = container.querySelector("[aria-live='polite']") as HTMLElement;
+    expect(region).toHaveClass("sr-only");
+    await user.click(screen.getByRole("radio", { name: /Fairly confident/ }));
+    expect(region.querySelectorAll("p")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: /^Clear/ }));
+    expect(region.querySelectorAll("p")).toHaveLength(0);
   });
 
   it("does not announce when moving between levels that both need a reason", async () => {

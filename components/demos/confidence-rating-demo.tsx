@@ -8,6 +8,7 @@ import {
   getConfidenceRatingCompletion,
   getConfidenceRatingDecision,
   type ConfidenceRatingDecision,
+  type ConfidenceReasonRule,
   type ConfidenceRatingValue,
 } from "@/registry/evalcn/ui/confidence-rating";
 import { ReviewQueue, type ReviewStatuses } from "@/registry/evalcn/ui/review-queue";
@@ -31,6 +32,16 @@ interface SavedItem {
   itemId: string;
   rubric: RubricScorerDecision | null;
   confidence: ConfidenceRatingDecision | null;
+}
+
+// One configuration per item, spread into the component and both helpers, so
+// the form, the completion and the saved decision can't disagree.
+function ratingConfig(item: ConfidenceQueueItem): {
+  required: boolean;
+  reason: ConfidenceReasonRule;
+  scaleId: string;
+} {
+  return { required: item.ratingRequired, reason: "optional", scaleId: "evalcn-confidence-5" };
 }
 
 const backend = createFakeReviewBackend({ delayMs: 40 });
@@ -82,8 +93,8 @@ export function ConfidenceRatingDemo() {
             return { complete: false, message: "Answer the required rubric criteria." };
           }
           const rating = getConfidenceRatingCompletion({
+            ...ratingConfig(item),
             value: draft.rating,
-            required: item.ratingRequired,
           });
           if (rating.status !== "complete") {
             return { complete: false, message: "Rate your confidence." };
@@ -102,9 +113,8 @@ export function ConfidenceRatingDemo() {
                 responseId: item.response.id,
               }),
               confidence: getConfidenceRatingDecision({
+                ...ratingConfig(item),
                 value: draft.rating,
-                required: item.ratingRequired,
-                scaleId: "evalcn-confidence-5",
               }),
             },
           ]);
@@ -128,8 +138,7 @@ export function ConfidenceRatingDemo() {
                 label="Confidence in this review"
                 value={draft.rating}
                 onValueChange={(rating) => update(item, { rating })}
-                required={item.ratingRequired}
-                scaleId="evalcn-confidence-5"
+                {...ratingConfig(item)}
                 showValidation={context.showValidation}
                 disabled={context.disabled}
               />

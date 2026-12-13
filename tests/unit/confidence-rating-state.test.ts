@@ -223,6 +223,39 @@ describe("untyped callers", () => {
     ]);
   });
 
+  it("reports a non-object scale entry as an empty value and label at its index", () => {
+    for (const entry of [null, "ab", 7, undefined]) {
+      expect(
+        validateConfidenceRating(
+          cast({ scale: [{ value: "a", label: "A" }, entry, { value: "c", label: "C" }], value: EMPTY_CONFIDENCE_VALUE }),
+        ),
+      ).toEqual([
+        { type: "empty-level-value", index: 1 },
+        { type: "empty-level-label", index: 1 },
+      ]);
+    }
+  });
+
+  it("reports a scale that is not an array as too few levels, never the default scale", () => {
+    for (const scale of [null, "ab", { length: 2 }, 5]) {
+      const input = cast({ scale, value: EMPTY_CONFIDENCE_VALUE });
+      expect(validateConfidenceRating(input)).toEqual([{ type: "too-few-levels" }]);
+      expect(getConfidenceRatingCompletion(input).status).toBe("invalid");
+      expect(getConfidenceRatingDecision(input)).toBeNull();
+      expect(isReasonRequired(input)).toBe(false);
+    }
+  });
+
+  it("reads a value that is null, undefined or not an object as an unknown level", () => {
+    for (const value of [null, undefined, "x", 3]) {
+      const input = cast({ reason: "required", value });
+      expect(validateConfidenceRating(input)).toEqual([{ type: "unknown-level", value: "undefined" }]);
+      expect(() => getConfidenceRatingCompletion(input)).not.toThrow();
+      expect(getConfidenceRatingDecision(input)).toBeNull();
+      expect(isReasonRequired(input)).toBe(false);
+    }
+  });
+
   it("never throws on a rule or level that can't be turned into a string", () => {
     const bare = Object.create(null) as unknown;
     expect(() =>

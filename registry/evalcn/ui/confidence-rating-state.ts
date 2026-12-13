@@ -119,11 +119,26 @@ function safeString(input: unknown): string {
   }
 }
 
+/** A field of a scale entry as an untyped caller may have passed it. Undefined when the entry isn't an object. */
+function readField(entry: unknown, key: "value" | "label"): unknown {
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const field: unknown = Reflect.get(entry, key);
+  return field;
+}
+
+/** The chosen level as an untyped caller may have passed it. Undefined when value isn't an object. */
+function chosenLevel(input: ConfidenceRatingInput): unknown {
+  const value: unknown = input.value;
+  if (typeof value !== "object" || value === null) return undefined;
+  const level: unknown = Reflect.get(value, "level");
+  return level;
+}
+
 /** Zero-based position of a level by its value, or -1. An array search, never a keyed object. */
-function indexOfLevel(scale: readonly ConfidenceLevel[], value: unknown): number {
+function indexOfLevel(scale: readonly unknown[], value: unknown): number {
   if (typeof value !== "string") return -1;
   for (let i = 0; i < scale.length; i += 1) {
-    if (scale[i].value === value) return i;
+    if (readField(scale[i], "value") === value) return i;
   }
   return -1;
 }
@@ -146,7 +161,10 @@ function isNamedRule(rule: unknown): rule is "off" | "optional" | "required" {
 export function validateConfidenceRating(
   input: ConfidenceRatingInput,
 ): readonly ConfidenceConfigIssue[] {
-  const scale = input.scale ?? DEFAULT_CONFIDENCE_SCALE;
+  const rawScale: unknown = input.scale;
+  // Only undefined means the default. Anything else that isn't an array has no levels.
+  const candidate: unknown = rawScale === undefined ? DEFAULT_CONFIDENCE_SCALE : rawScale;
+  const scale: readonly unknown[] = Array.isArray(candidate) ? candidate : [];
   const issues: ConfidenceConfigIssue[] = [];
 
   if (scale.length < MIN_LEVELS) issues.push({ type: "too-few-levels" });
@@ -154,18 +172,19 @@ export function validateConfidenceRating(
 
   const seen = new Set<string>();
   const reportedDuplicates = new Set<string>();
-  scale.forEach((level, index) => {
-    if (isBlank(level.value)) {
+  scale.forEach((entry, index) => {
+    const levelValue = readField(entry, "value");
+    if (typeof levelValue !== "string" || isBlank(levelValue)) {
       issues.push({ type: "empty-level-value", index });
-    } else if (seen.has(level.value)) {
-      if (!reportedDuplicates.has(level.value)) {
-        reportedDuplicates.add(level.value);
-        issues.push({ type: "duplicate-level-value", value: level.value });
+    } else if (seen.has(levelValue)) {
+      if (!reportedDuplicates.has(levelValue)) {
+        reportedDuplicates.add(levelValue);
+        issues.push({ type: "duplicate-level-value", value: levelValue });
       }
     } else {
-      seen.add(level.value);
+      seen.add(levelValue);
     }
-    if (isBlank(level.label)) issues.push({ type: "empty-level-label", index });
+    if (isBlank(readField(entry, "label"))) issues.push({ type: "empty-level-label", index });
   });
 
   const scaleId: unknown = input.scaleId;
@@ -183,7 +202,7 @@ export function validateConfidenceRating(
     }
   }
 
-  const level: unknown = input.value.level;
+  const level = chosenLevel(input);
   if (level !== null && indexOfLevel(scale, level) < 0) {
     issues.push({ type: "unknown-level", value: safeString(level) });
   }

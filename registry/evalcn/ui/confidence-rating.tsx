@@ -30,6 +30,7 @@
  */
 
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -157,6 +158,10 @@ export function ConfidenceRating(
     key: 0,
   });
   const submitLock = useRef(false);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  // Where focus was when the submit started, and whether a failure has been dealt with.
+  const submitFocus = useRef<Element | null>(null);
+  const focusHandled = useRef(true);
   const firstRadioRef = useRef<HTMLInputElement>(null);
 
   const input: ConfidenceRatingInput = { scale, value, required, reason, scaleId };
@@ -172,6 +177,29 @@ export function ConfidenceRating(
   const levelMissing = showErrors && missing.includes("level");
   const reasonMissing = showErrors && missing.includes("reason");
   const showSaveError = status === "error" && !externalSubmitting;
+
+  // After a rejection, return focus to Save only if the submit took it away.
+  // While the controls are still disabled (an external `submitting` or
+  // `disabled`), Save cannot take focus, so this waits and then acts once.
+  useEffect(() => {
+    if (status !== "error" || isDisabled || focusHandled.current) return;
+    focusHandled.current = true;
+
+    const button = submitRef.current;
+    const previous = submitFocus.current;
+    if (!button || !previous) return;
+
+    const { body, activeElement: active } = button.ownerDocument;
+    if (previous === body) return;
+
+    const lost =
+      active === null ||
+      active === body ||
+      (active === previous &&
+        (!previous.isConnected || previous.matches(":disabled")));
+
+    if (lost) button.focus();
+  }, [status, isDisabled]);
 
   function announce(text: string) {
     // A new key makes a repeated message a new node, so it is read out again.
@@ -211,10 +239,13 @@ export function ConfidenceRating(
     if (!decision) return;
 
     submitLock.current = true;
+    submitFocus.current = event.currentTarget.ownerDocument.activeElement;
+    focusHandled.current = false;
     setStatus("pending");
     try {
       await onSubmit(decision);
       submitLock.current = false;
+      setAttempted(false);
       setStatus("idle");
     } catch (error) {
       // Settle first, so an onError that throws cannot leave the form stuck.
@@ -255,6 +286,7 @@ export function ConfidenceRating(
   if (issues.length > 0) {
     return (
       <div data-slot="confidence-rating" className={rootClass}>
+        <p className="px-4 pt-4 text-sm font-medium">{label}</p>
         <div role="alert" className="flex flex-col gap-1 p-4 text-sm text-destructive">
           {issues.map((issue, index) => (
             <p key={index}>{describeConfidenceIssue(issue)}</p>
@@ -288,12 +320,12 @@ export function ConfidenceRating(
                 data-slot="confidence-rating-level"
                 data-selected={selected ? "" : undefined}
                 className={cn(
-                  "relative flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-md py-2 text-sm @xs:flex-1",
-                  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
+                  "relative flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-md text-sm @xs:flex-1",
+                  "has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
                   "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
                   selected
-                    ? "border-2 border-primary bg-accent px-3 text-accent-foreground"
-                    : "border border-input bg-background px-[13px] hover:bg-accent/50",
+                    ? "border-2 border-primary bg-accent px-3 py-[7px] text-accent-foreground"
+                    : "border border-input bg-background px-[13px] py-2 hover:bg-accent/50",
                 )}
               >
                 <input
@@ -342,7 +374,8 @@ export function ConfidenceRating(
                 focusRing,
               )}
             >
-              Clear
+              Clear{" "}
+              <span className="sr-only">rating: {label}</span>
             </button>
           </div>
         )}
@@ -379,8 +412,8 @@ export function ConfidenceRating(
         </div>
       )}
 
-      <div aria-live="polite" className="text-sm text-muted-foreground">
-        {announcement.text !== "" && (
+      <div aria-live="polite" className="sr-only">
+        {reasonRequired && announcement.text !== "" && (
           <p key={announcement.key}>{announcement.text}</p>
         )}
       </div>
@@ -406,6 +439,7 @@ export function ConfidenceRating(
       {fields}
       <div className="flex flex-wrap items-center gap-3 px-4 pb-4">
         <button
+          ref={submitRef}
           type="submit"
           disabled={isDisabled}
           className={cn(
