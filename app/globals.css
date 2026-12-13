@@ -23,6 +23,7 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-atkinson-next);
   --font-mono: var(--font-atkinson-mono);
+  --font-display: var(--font-archivo);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -59,15 +60,15 @@
 }
 
 /*
- * Site palette. Contrast against --background, measured with the WCAG 2.x
- * formula:
- *   foreground 17.0:1 light, 16.0:1 dark
- *   muted-foreground 6.5:1 light, 7.7:1 dark
- *   primary 8.5:1 light, 8.2:1 dark
- *   input and ring 3.8:1 light, 3.9:1 dark (form-control boundaries and
- *   focus indicators must stay at or above 3:1)
- * Foreground on --accent (used to highlight differences) is 13.2:1 light and
- * 7.4:1 dark. --border is decorative and deliberately lighter.
+ * Site palette. Contrast measured with the WCAG 2.x formula:
+ *   foreground 17.7:1 light, 16.0:1 dark (14.0:1 on card)
+ *   muted-foreground 7.5:1 light (6.9:1 on muted), 8.7:1 dark (7.6:1 on card)
+ *   primary 7.1:1 light (6.5:1 on muted), 7.9:1 dark (6.9:1 on card);
+ *   primary-foreground on primary 7.1:1 light, 7.7:1 dark
+ *   input 3.8:1 light (3.5:1 on muted), 3.9:1 on card dark; ring is primary.
+ *   Form-control boundaries and focus indicators must stay at or above 3:1.
+ * Foreground on --accent (used to highlight differences) is 15.4:1 light and
+ * 7.5:1 dark. --border is decorative and deliberately lighter.
  *
  * The dark values appear twice: once for the `.dark` class and once for the
  * prefers-color-scheme query. Keep the two blocks identical.
@@ -75,37 +76,50 @@
 :root {
   color-scheme: light dark;
   --radius: 0.5rem;
-  --background: oklch(0.985 0.003 90);
-  --foreground: oklch(0.21 0.01 270);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.01 270);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.01 270);
-  --primary: oklch(0.42 0.17 265);
-  --primary-foreground: oklch(0.985 0.003 90);
-  --secondary: oklch(0.955 0.004 90);
-  --secondary-foreground: oklch(0.21 0.01 270);
-  --muted: oklch(0.955 0.004 90);
-  --muted-foreground: oklch(0.47 0.01 270);
-  --accent: oklch(0.9 0.13 95);
-  --accent-foreground: oklch(0.21 0.01 270);
+  --background: #ffffff;
+  --foreground: #141826;
+  --card: #ffffff;
+  --card-foreground: #141826;
+  --popover: #ffffff;
+  --popover-foreground: #141826;
+  --primary: #2447d8;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f5f9;
+  --secondary-foreground: #141826;
+  --muted: #f3f5f9;
+  --muted-foreground: #4c5470;
+  --accent: #fff0a8;
+  --accent-foreground: #141826;
   --destructive: oklch(0.5 0.19 27);
-  --border: oklch(0.86 0.006 270);
-  --input: oklch(0.6 0.01 270);
-  --ring: oklch(0.6 0.01 270);
+  --border: #dde1ea;
+  --input: #7a8299;
+  --ring: #2447d8;
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.955 0.004 90);
-  --sidebar-foreground: oklch(0.21 0.01 270);
-  --sidebar-primary: oklch(0.42 0.17 265);
-  --sidebar-primary-foreground: oklch(0.985 0.003 90);
-  --sidebar-accent: oklch(0.9 0.13 95);
-  --sidebar-accent-foreground: oklch(0.21 0.01 270);
-  --sidebar-border: oklch(0.86 0.006 270);
-  --sidebar-ring: oklch(0.6 0.01 270);
+  --sidebar: #f3f5f9;
+  --sidebar-foreground: #141826;
+  --sidebar-primary: #2447d8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #fff0a8;
+  --sidebar-accent-foreground: #141826;
+  --sidebar-border: #dde1ea;
+  --sidebar-ring: #2447d8;
+
+  /* Site-only colors for the landing page. Nothing in registry/ uses them. */
+  --duel-a: #2447d8;
+  --duel-a-soft: #e8edff;
+  --duel-b: #0b6e52;
+  --duel-b-soft: #e1f4ec;
+  --tag-accurate: #b9f0d8;
+  --tag-unsupported: #ffd2e6;
+  --tag-vague: #ffe9a3;
+  --note-accurate: #1f9b6c;
+  --note-unsupported: #c5306f;
+  --note-vague: #a37a00;
+  --band: #0f1834;
 }
 
 :root.light {
@@ -114,74 +128,130 @@
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.17 0.008 270);
-  --foreground: oklch(0.94 0.004 90);
-  --card: oklch(0.205 0.009 270);
-  --card-foreground: oklch(0.94 0.004 90);
-  --popover: oklch(0.205 0.009 270);
-  --popover-foreground: oklch(0.94 0.004 90);
-  --primary: oklch(0.74 0.13 265);
-  --primary-foreground: oklch(0.17 0.008 270);
-  --secondary: oklch(0.23 0.008 270);
-  --secondary-foreground: oklch(0.94 0.004 90);
-  --muted: oklch(0.23 0.008 270);
-  --muted-foreground: oklch(0.72 0.01 270);
-  --accent: oklch(0.41 0.08 95);
-  --accent-foreground: oklch(0.94 0.004 90);
+  --background: #10131c;
+  --foreground: #eceef4;
+  --card: #1b2030;
+  --card-foreground: #eceef4;
+  --popover: #1b2030;
+  --popover-foreground: #eceef4;
+  --primary: #8ea4ff;
+  --primary-foreground: #0c1330;
+  --secondary: #161a26;
+  --secondary-foreground: #eceef4;
+  --muted: #161a26;
+  --muted-foreground: #aab1c4;
+  --accent: #5a4a0e;
+  --accent-foreground: #eceef4;
   --destructive: oklch(0.74 0.15 25);
-  --border: oklch(0.33 0.01 270);
-  --input: oklch(0.55 0.01 270);
-  --ring: oklch(0.55 0.01 270);
+  --border: #2f3546;
+  --input: #737b98;
+  --ring: #8ea4ff;
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.23 0.008 270);
-  --sidebar-foreground: oklch(0.94 0.004 90);
-  --sidebar-primary: oklch(0.74 0.13 265);
-  --sidebar-primary-foreground: oklch(0.17 0.008 270);
-  --sidebar-accent: oklch(0.41 0.08 95);
-  --sidebar-accent-foreground: oklch(0.94 0.004 90);
-  --sidebar-border: oklch(0.33 0.01 270);
-  --sidebar-ring: oklch(0.55 0.01 270);
+  --sidebar: #161a26;
+  --sidebar-foreground: #eceef4;
+  --sidebar-primary: #8ea4ff;
+  --sidebar-primary-foreground: #0c1330;
+  --sidebar-accent: #5a4a0e;
+  --sidebar-accent-foreground: #eceef4;
+  --sidebar-border: #2f3546;
+  --sidebar-ring: #8ea4ff;
+
+  --duel-a: #8ea4ff;
+  --duel-a-soft: #1f2a55;
+  --duel-b: #5fd3ab;
+  --duel-b-soft: #123d31;
+  --tag-accurate: #1f5a45;
+  --tag-unsupported: #6a2447;
+  --tag-vague: #5f4c12;
+  --note-accurate: #5fd3ab;
+  --note-unsupported: #ff8fbf;
+  --note-vague: #e6c25a;
+  --band: #0c1330;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
     color-scheme: dark;
-    --background: oklch(0.17 0.008 270);
-    --foreground: oklch(0.94 0.004 90);
-    --card: oklch(0.205 0.009 270);
-    --card-foreground: oklch(0.94 0.004 90);
-    --popover: oklch(0.205 0.009 270);
-    --popover-foreground: oklch(0.94 0.004 90);
-    --primary: oklch(0.74 0.13 265);
-    --primary-foreground: oklch(0.17 0.008 270);
-    --secondary: oklch(0.23 0.008 270);
-    --secondary-foreground: oklch(0.94 0.004 90);
-    --muted: oklch(0.23 0.008 270);
-    --muted-foreground: oklch(0.72 0.01 270);
-    --accent: oklch(0.41 0.08 95);
-    --accent-foreground: oklch(0.94 0.004 90);
+    --background: #10131c;
+    --foreground: #eceef4;
+    --card: #1b2030;
+    --card-foreground: #eceef4;
+    --popover: #1b2030;
+    --popover-foreground: #eceef4;
+    --primary: #8ea4ff;
+    --primary-foreground: #0c1330;
+    --secondary: #161a26;
+    --secondary-foreground: #eceef4;
+    --muted: #161a26;
+    --muted-foreground: #aab1c4;
+    --accent: #5a4a0e;
+    --accent-foreground: #eceef4;
     --destructive: oklch(0.74 0.15 25);
-    --border: oklch(0.33 0.01 270);
-    --input: oklch(0.55 0.01 270);
-    --ring: oklch(0.55 0.01 270);
+    --border: #2f3546;
+    --input: #737b98;
+    --ring: #8ea4ff;
     --chart-1: oklch(0.488 0.243 264.376);
     --chart-2: oklch(0.696 0.17 162.48);
     --chart-3: oklch(0.769 0.188 70.08);
     --chart-4: oklch(0.627 0.265 303.9);
     --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: oklch(0.23 0.008 270);
-    --sidebar-foreground: oklch(0.94 0.004 90);
-    --sidebar-primary: oklch(0.74 0.13 265);
-    --sidebar-primary-foreground: oklch(0.17 0.008 270);
-    --sidebar-accent: oklch(0.41 0.08 95);
-    --sidebar-accent-foreground: oklch(0.94 0.004 90);
-    --sidebar-border: oklch(0.33 0.01 270);
-    --sidebar-ring: oklch(0.55 0.01 270);
+    --sidebar: #161a26;
+    --sidebar-foreground: #eceef4;
+    --sidebar-primary: #8ea4ff;
+    --sidebar-primary-foreground: #0c1330;
+    --sidebar-accent: #5a4a0e;
+    --sidebar-accent-foreground: #eceef4;
+    --sidebar-border: #2f3546;
+    --sidebar-ring: #8ea4ff;
+
+    --duel-a: #8ea4ff;
+    --duel-a-soft: #1f2a55;
+    --duel-b: #5fd3ab;
+    --duel-b-soft: #123d31;
+    --tag-accurate: #1f5a45;
+    --tag-unsupported: #6a2447;
+    --tag-vague: #5f4c12;
+    --note-accurate: #5fd3ab;
+    --note-unsupported: #ff8fbf;
+    --note-vague: #e6c25a;
+    --band: #0c1330;
   }
+}
+
+/*
+ * The landing page's Measure band is dark in both themes, so it carries its
+ * own text, rule and focus colors instead of the theme's. Band text is 15.4:1
+ * and secondary text 8.5:1 on the band (7.6:1 on a panel); the focus ring is
+ * 7.4:1. The heat steps are drawn behind text: light text on the three blue
+ * steps, #1a1300 on the two amber ones, each at least 4.5:1.
+ */
+.band {
+  --band-panel: #16214a;
+  --band-ink: #edf0fa;
+  --band-ink-2: #aab4d6;
+  --band-rule: #2b3a72;
+  --band-point: #f2b84b;
+  --heat-1: #233a8a;
+  --heat-2: #2f5bb5;
+  --heat-3: #3768b0;
+  --heat-4: #c9a24a;
+  --heat-5: #f2b84b;
+  --heat-ink-dark: #1a1300;
+  --ring: #8ea4ff;
+  background-color: var(--band);
+  color: var(--band-ink);
+}
+
+/* The wide display face: page titles, section titles and the wordmark. */
+@utility display-face {
+  font-family: var(--font-display);
+  font-stretch: 125%;
+  font-weight: 800;
+  letter-spacing: -0.03em;
 }
 
 @layer base {
