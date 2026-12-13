@@ -783,16 +783,16 @@ const expectedActualUsage = `"use client";
 import { ExpectedActual } from "@/components/evalcn/expected-actual";
 
 // Parse the JSON yourself. A parse error is yours to show, not the table's.
-const expected = JSON.parse('{"name":"set_quantity","arguments":{"quantity":1}}');
-const actual = JSON.parse('{"name":"set_quantity","arguments":{"quantity":"1"}}');
+const expected = JSON.parse('{"name":"score","arguments":{"accuracy":0.912}}');
+const actual = JSON.parse('{"name":"score","arguments":{"accuracy":0.915}}');
 
-export function ToolCallCheck() {
+export function ScoringCallCheck() {
   return (
     <ExpectedActual
-      label="Tool call"
+      label="Scoring call"
       expected={expected}
       actual={actual}
-      // Numbers within 0.01 of each other match. Defaults to 0.
+      // 0.912 and 0.915 are within 0.01, so they match. Defaults to 0.
       tolerance={0.01}
       // Start with the matching fields shown. Defaults to false.
       defaultShowMatches={false}
@@ -820,8 +820,23 @@ type ExpectedActualRow =
   | { pointer: string; path: string; status: "missing"; expected: JsonValue }
   | { pointer: string; path: string; status: "unexpected"; actual: JsonValue };
 
-// compareExpectedActual(expected, actual, { tolerance, limits }) returns one of.
-// describeExpectedActualIssue(issue) turns an issue into a sentence.
+// compareExpectedActual(expected, actual, { tolerance, limits }) returns one of
+// these. describeExpectedActualIssue(issue) turns an issue into a sentence.
+type JsonSide = "expected" | "actual";
+
+type ExpectedActualIssue =
+  | { type: "not-json"; side: JsonSide; path: string; found: "undefined" | "function" | "symbol" | "bigint" | "object" }
+  | { type: "non-finite-number"; side: JsonSide; path: string }
+  | { type: "cycle"; side: JsonSide; path: string }
+  | { type: "too-deep"; side: JsonSide; path: string }
+  | { type: "sparse-array"; side: JsonSide; path: string }
+  | { type: "array-extra-property"; side: JsonSide; path: string }
+  | { type: "symbol-key"; side: JsonSide; path: string }
+  | { type: "accessor-property"; side: JsonSide; path: string }
+  | { type: "hidden-property"; side: JsonSide; path: string }
+  | { type: "invalid-tolerance" }
+  | { type: "invalid-limit"; limit: "maxNodes" | "maxRows" | "maxValueLength" };
+
 type ExpectedActualResult =
   | { status: "invalid"; issues: readonly ExpectedActualIssue[] }
   | { status: "too-large"; nodes: "more-than"; maxNodes: number }
@@ -3734,9 +3749,9 @@ export const componentDocs = {
       </>,
       "Every result is a word as well as a symbol: Match, Different, Missing or Not expected. Differing rows also have a tinted background, but nothing depends on the tint. An absent value reads \"Not present\".",
       "The summary line is plain text above the table, so the verdict and the counts come before the rows. Rows and characters left out are announced in text too.",
-      "The matching-fields toggle is a button with aria-pressed. It has a visible focus ring and at least 44px of height in a narrow container.",
+      "The matching-fields toggle is a button with aria-pressed. It has a visible focus ring.",
       "A table wider than its container scrolls inside its own region. The region is a tab stop, so keyboard users can scroll it, and the field names stay in view on the left.",
-      "Rejected input is an alert that names the side, the path and the reason.",
+      "Rejected input is an alert that says what is wrong in words. For a problem inside a value, it names the side and the path too.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
