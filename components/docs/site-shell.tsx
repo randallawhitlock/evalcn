@@ -49,7 +49,7 @@ export function SiteShell({
 }) {
   // Docs pages carry a sidebar and an "On this page" column, so they get the
   // wider frame.
-  const frame = current === "docs" ? "max-w-[90rem]" : "max-w-[78rem]";
+  const frame = current === "docs" ? "max-w-[90rem]" : "max-w-[76rem]";
 
   return (
     <div className="@container/page relative flex min-h-dvh flex-col">
