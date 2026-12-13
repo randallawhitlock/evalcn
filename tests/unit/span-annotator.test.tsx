@@ -1796,6 +1796,93 @@ describe("SpanAnnotator when the source changes", () => {
     expect(statusLine("Selected: “museum”")).toBeInTheDocument();
     expect(tagButton("UNC Unclear")).toBeEnabled();
   });
+
+  /**
+   * Where focus is just before the change decides what happens: focus inside
+   * that the change takes away moves to the toggle, and focus anywhere else
+   * stays where it is.
+   */
+  describe("focus when only the text changes", () => {
+    // The same id and revision, with another text.
+    const corrected: SpanSource = { ...source, text: source.text.replace("1990", "1991") };
+
+    it("moves focus from a control the change turns off to the toggle", async () => {
+      const { container, rerender } = render(<PerSource current={source} />);
+      await selectMuseum(container);
+      act(() => tagButton("UNC Unclear").focus());
+
+      rerender(<PerSource current={corrected} />);
+      expectNothingPending();
+      expect(keyboardToggle()).toHaveFocus();
+    });
+
+    it("leaves focus that was outside, even when the host removes it in the same render", async () => {
+      function WithNext({ current, showNext }: { current: SpanSource; showNext: boolean }) {
+        return (
+          <>
+            <PerSource current={current} />
+            {showNext && <button type="button">Next response</button>}
+          </>
+        );
+      }
+
+      const { container, rerender } = render(<WithNext current={source} showNext />);
+      await selectMuseum(container);
+      const outside = screen.getByRole("button", { name: "Outside" });
+      act(() => outside.focus());
+      rerender(<WithNext current={corrected} showNext />);
+      expectNothingPending();
+      expect(outside).toHaveFocus();
+
+      act(() => screen.getByRole("button", { name: "Next response" }).focus());
+      rerender(<WithNext current={source} showNext={false} />);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("leaves focus that went from the annotator to the page before the change", () => {
+      const { rerender } = render(<PerSource current={source} />);
+      // As a click on empty page space does.
+      act(() => keyboardToggle().focus());
+      act(() => keyboardToggle().blur());
+      expect(document.activeElement).toBe(document.body);
+
+      rerender(<PerSource current={corrected} />);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("leaves focus that dropped to the page when an earlier render removed the focused textarea", () => {
+      const { rerender } = render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      expect(responseTextarea()).toHaveFocus();
+      // Disabling ends keyboard mode and removes the textarea. No blur event fires.
+      rerender(<Harness disabled />);
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(document.body);
+
+      rerender(<Harness source={corrected} />);
+      expect(keyboardToggle()).toBeEnabled();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("still moves focus that was inside when the window lost focus before the change", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<PerSource current={source} />);
+      await user.click(keyboardToggle());
+      const textarea = responseTextarea();
+      expect(textarea).toHaveFocus();
+
+      // Switching windows blurs the textarea, and it stays the page's active element.
+      act(() => {
+        textarea.dispatchEvent(new FocusEvent("blur"));
+        textarea.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      });
+      expect(textarea).toHaveFocus();
+
+      // The new text replaces the textarea. Keyboard mode stays on.
+      rerender(<PerSource current={{ ...source, text: "A corrected reply. It has two sentences." }} />);
+      expect(screen.getByRole("button", { name: "Done selecting" })).toHaveFocus();
+    });
+  });
 });
 
 describe("SpanAnnotator keyboard textarea", () => {
