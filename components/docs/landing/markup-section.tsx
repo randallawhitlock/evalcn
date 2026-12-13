@@ -67,7 +67,11 @@ const notes: ReadonlyArray<{ tag: Tag; label: string; text: string }> = [
     label: "Unsupported",
     text: "An engine detail, stated as fact.",
   },
-  { tag: "vague", label: "Vague", text: "Name the uses." },
+  {
+    tag: "vague",
+    label: "Vague",
+    text: "Filler: the examples that follow already say it.",
+  },
 ];
 
 // Scored on 1 to 5 with equal weights, Pass counting as 1:
