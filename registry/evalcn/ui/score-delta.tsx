@@ -1,0 +1,220 @@
+"use client";
+
+/**
+ * Score Delta, from evalcn
+ * https://github.com/randallawhitlock/evalcn
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 Randall Whitlock
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ *
+ * Keep this notice below "use client": the shadcn CLI drops comments above it.
+ */
+
+import { useId } from "react";
+
+import { cn } from "@/lib/utils";
+
+import {
+  describeScoreDeltaError,
+  formatShare,
+  getScoreDelta,
+  type ScoreDeltaDirection,
+  type ScoreDeltaRelative,
+  type ScoreDeltaVerdict,
+} from "./score-delta-state";
+
+export * from "./score-delta-state";
+
+interface ScoreDeltaCommonProps {
+  label: string;
+  /** The metric's number. Not a judgment: Score Delta has no mode and no onValueChange. */
+  value: number | null;
+  baseline: number | null;
+  direction: ScoreDeltaDirection;
+  /** In the value's own units (a fraction for shares). Default 0. */
+  tolerance?: number;
+  /** Default "baseline". */
+  baselineLabel?: string;
+  /** Default "inline". */
+  layout?: "inline" | "tile";
+  className?: string;
+}
+
+export type ScoreDeltaProps = ScoreDeltaCommonProps &
+  (
+    | {
+        kind: "share";
+        /** An integer from 0 to 4. Default 1. */
+        precision?: number;
+        format?: (value: number) => string;
+        formatChange?: never;
+        showRelative?: never;
+      }
+    | {
+        kind: "number";
+        format: (value: number) => string;
+        formatChange?: (delta: number) => string;
+        /** Display only: the relative change is always computed. */
+        showRelative?: boolean;
+        precision?: never;
+      }
+  );
+
+const MINUS = "−";
+const GLYPHS: Record<ScoreDeltaVerdict, string> = {
+  better: "▲",
+  worse: "▼",
+  higher: "▲",
+  lower: "▼",
+  unchanged: "=",
+};
+
+function sign(n: number): string {
+  return n < 0 ? MINUS : "+";
+}
+
+function describeRelative(relative: ScoreDeltaRelative): { inline: string; sentence: string | null } {
+  if (relative.status === "available") {
+    const percent = Math.abs(relative.value) * 100;
+    const shown = percent.toFixed(1) === "0.0" ? "<0.1" : percent.toFixed(1);
+    return { inline: ` (${sign(relative.value)}${shown}%)`, sentence: null };
+  }
+  if (relative.status === "unavailable") {
+    const why = relative.reason === "zero-baseline" ? "zero baseline" : "too large to show";
+    return { inline: "", sentence: `Relative change unavailable (${why})` };
+  }
+  return { inline: "", sentence: null };
+}
+
+export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
+  const { label, value, baseline, kind, direction, tolerance, className } = props;
+  const baselineLabel = props.baselineLabel ?? "baseline";
+  const layout = props.layout ?? "inline";
+  const precision = props.kind === "share" ? props.precision : undefined;
+  const labelId = useId();
+
+  const result = getScoreDelta({ label, value, baseline, kind, direction, tolerance, precision });
+  const name = typeof label === "string" && label.trim() !== "" ? label : "";
+
+  const formatValue = (n: number): string =>
+    props.kind === "share" ? (props.format ?? ((v: number) => formatShare(v, precision)))(n) : props.format(n);
+
+  if (result.status === "invalid") {
+    const messages = result.errors.map((e) => describeScoreDeltaError(e, name));
+    const heading = `Can't show ${name === "" ? "this metric" : name}:`;
+    if (layout === "tile") {
+      return (
+        <div role="alert" className={cn("@container rounded-lg border p-4 text-sm", className)}>
+          {messages.map((m, i) => (
+            <p key={i}>{i === 0 ? `${heading} ${m}` : m}</p>
+          ))}
+        </div>
+      );
+    }
+    return <span className={className}>{`${heading} ${messages[0]}`}</span>;
+  }
+
+  const baselineText =
+    result.status === "compared" ? formatValue(result.baseline) : baseline === null ? null : formatValue(baseline);
+
+  let changeText = "";
+  let relativeInline = "";
+  let relativeSentence: string | null = null;
+  let verdict: ScoreDeltaVerdict | null = null;
+  if (result.status === "compared") {
+    verdict = result.verdict;
+    if (verdict === "unchanged") {
+      changeText = "no change";
+    } else {
+      const { delta } = result;
+      if (props.kind === "share") {
+        const p = precision ?? 1;
+        const amount = result.belowPrecision
+          ? `<${(10 ** -p).toFixed(p)}`
+          : (Math.abs(delta) * 100).toFixed(p);
+        changeText = `${sign(delta)}${amount} pts`;
+      } else {
+        changeText = props.formatChange
+          ? props.formatChange(delta)
+          : `${sign(delta)}${props.format(Math.abs(delta))}`;
+      }
+      if (props.kind === "number" && props.showRelative) {
+        const r = describeRelative(result.relative);
+        relativeInline = r.inline;
+        relativeSentence = r.sentence;
+      }
+    }
+  }
+
+  const tint =
+    verdict === "better"
+      ? "text-[var(--evalcn-delta-better)]"
+      : verdict === "worse"
+        ? "text-[var(--evalcn-delta-worse)]"
+        : "";
+
+  if (layout === "inline") {
+    if (result.status === "no-value") {
+      return <span className={className}>{`${name}: No result`}</span>;
+    }
+    if (result.status === "no-baseline") {
+      return <span className={className}>{`${name} ${formatValue(result.value)}, No baseline`}</span>;
+    }
+    const compared = result as Extract<typeof result, { status: "compared" }>;
+    return (
+      <span className={cn(tint, className)}>
+        {`${name} ${formatValue(compared.value)}, ${changeText}${relativeInline} from ${baselineLabel} ${baselineText}, `}
+        <span aria-hidden="true">{GLYPHS[compared.verdict]}</span>
+        {` ${compared.verdict}`}
+        {relativeSentence ? `. ${relativeSentence}` : null}
+      </span>
+    );
+  }
+
+  const baselineLine =
+    result.status === "no-baseline"
+      ? "No baseline"
+      : baselineText === null
+        ? null
+        : `${baselineLabel.charAt(0).toUpperCase()}${baselineLabel.slice(1)} ${baselineText}`;
+
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className={cn("@container rounded-lg border bg-card p-4 text-card-foreground", className)}
+    >
+      <p id={labelId} className="text-sm font-medium text-muted-foreground">
+        {name}
+      </p>
+      <p className="text-2xl font-semibold tabular-nums @xs:text-3xl">
+        {result.status === "no-value" ? "No result" : formatValue(result.value)}
+      </p>
+      {result.status === "compared" && verdict !== null ? (
+        <p className={cn("text-sm font-medium", tint)}>
+          <span aria-hidden="true">{GLYPHS[verdict]}</span> {`${changeText}${relativeInline}, ${verdict}`}
+        </p>
+      ) : null}
+      {relativeSentence ? <p className="text-sm text-muted-foreground">{relativeSentence}</p> : null}
+      {baselineLine ? <p className="text-sm text-muted-foreground">{baselineLine}</p> : null}
+    </div>
+  );
+}
