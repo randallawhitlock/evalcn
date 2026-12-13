@@ -127,6 +127,19 @@ describe("ScoreDelta", () => {
     expect(within(group).getByText("82.0%")).toBeVisible();
     expect(group).toHaveTextContent("better");
     expect(screen.queryByRole("region")).toBeNull();
+    expect(screen.getByRole("heading", { level: 3, name: "Accuracy" })).toBeVisible();
+  });
+
+  it("pins the below-precision relative change text in both directions", () => {
+    const { container, rerender } = render(
+      <ScoreDelta label="R" kind="number" format={String} value={100.04} baseline={100} direction="neutral" showRelative />,
+    );
+    expect(container.textContent).toContain(" (+<0.1%)");
+    rerender(
+      <ScoreDelta label="R" kind="number" format={String} value={99.96} baseline={100} direction="neutral" showRelative />,
+    );
+    expect(container.textContent).toContain(` (${MINUS}<0.1%)`);
+    expect(container.textContent).not.toContain("0.0%");
   });
 
   it("tints better and worse on the change line, and nothing else", () => {

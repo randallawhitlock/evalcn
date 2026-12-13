@@ -24,6 +24,7 @@
  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
  *
  * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
@@ -178,12 +179,11 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
     if (result.status === "no-baseline") {
       return <span className={className}>{`${name} ${formatValue(result.value)}, No baseline`}</span>;
     }
-    const compared = result as Extract<typeof result, { status: "compared" }>;
     return (
       <span className={cn(tint, className)}>
-        {`${name} ${formatValue(compared.value)}, ${changeText}${relativeInline} from ${baselineLabel} ${baselineText}, `}
-        <span aria-hidden="true">{GLYPHS[compared.verdict]}</span>
-        {` ${compared.verdict}`}
+        {`${name} ${formatValue(result.value)}, ${changeText}${relativeInline} from ${baselineLabel} ${baselineText}, `}
+        <span aria-hidden="true">{GLYPHS[result.verdict]}</span>
+        {` ${result.verdict}`}
         {relativeSentence ? `. ${relativeSentence}` : null}
       </span>
     );
@@ -202,9 +202,9 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
       aria-labelledby={labelId}
       className={cn("@container rounded-lg border bg-card p-4 text-card-foreground", className)}
     >
-      <p id={labelId} className="text-sm font-medium text-muted-foreground">
+      <h3 id={labelId} className="text-sm font-medium text-muted-foreground">
         {name}
-      </p>
+      </h3>
       <p className="text-2xl font-semibold tabular-nums @xs:text-3xl">
         {result.status === "no-value" ? "No result" : formatValue(result.value)}
       </p>
