@@ -127,6 +127,33 @@ describe("span annotator state", () => {
     ]);
   });
 
+  it("reports a non-string id, revision, label or code from an untyped caller instead of throwing", () => {
+    for (const bad of [null, undefined, 5]) {
+      // An untyped caller, such as plain JavaScript or JSON, can pass anything.
+      const loose = bad as unknown as string;
+      expect(validateSpanConfig({ ...source, id: loose }, tags)).toEqual([{ code: "empty-source-id" }]);
+      expect(validateSpanConfig({ ...source, revision: loose }, tags)).toEqual([
+        { code: "empty-revision" },
+      ]);
+      expect(validateSpanConfig(source, [tags[0]!, { ...tags[1]!, id: loose }])).toEqual([
+        { code: "empty-tag-id", index: 1 },
+      ]);
+      expect(validateSpanConfig(source, [tags[0]!, { ...tags[1]!, label: loose }])).toEqual([
+        { code: "empty-tag-label", tagId: "note" },
+      ]);
+      expect(validateSpanConfig(source, [tags[0]!, { ...tags[1]!, code: loose }])).toEqual([
+        { code: "empty-tag-code", tagId: "note" },
+      ]);
+      expect(validateSpans(source, tags, [span(0, 3, { id: loose })])).toEqual([
+        { code: "empty-span-id", index: 0 },
+      ]);
+      expect(getSpanAnnotatorCompletion({ ...source, id: loose }, tags, [])).toEqual({
+        status: "invalid-config",
+        issues: [{ code: "empty-source-id" }],
+      });
+    }
+  });
+
   it("reports the first failing check per span, in input order", () => {
     const spans: Span[] = [
       span(0, 3, { id: "" }),

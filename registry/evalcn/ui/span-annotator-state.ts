@@ -95,8 +95,13 @@ export type SpanIssue =
   | { code: "unknown-tag"; spanId: string; tagId: string }
   | { code: "overlap"; spanId: string; otherSpanId: string };
 
-function isBlank(value: string): boolean {
-  return value.trim() === "";
+/**
+ * Empty, whitespace only, or not a string at all. The types allow only
+ * strings, but an untyped caller can pass anything, and a bad value is
+ * reported, never thrown on.
+ */
+function isBlank(value: unknown): boolean {
+  return typeof value !== "string" || value.trim() === "";
 }
 
 export function validateSpanConfig(
@@ -118,8 +123,8 @@ export function validateSpanConfig(
     }
     if (ids.has(tag.id)) issues.push({ code: "duplicate-tag-id", tagId: tag.id });
     ids.add(tag.id);
-    if (tag.label.trim() === "") issues.push({ code: "empty-tag-label", tagId: tag.id });
-    const code = tag.code.trim();
+    if (isBlank(tag.label)) issues.push({ code: "empty-tag-label", tagId: tag.id });
+    const code = typeof tag.code === "string" ? tag.code.trim() : "";
     if (code === "") {
       issues.push({ code: "empty-tag-code", tagId: tag.id });
     } else {
