@@ -65,6 +65,23 @@ test.describe("Eval Matrix", () => {
     expect(widths.document).toBeLessThanOrEqual(widths.viewport);
   });
 
+  test("doesn't make the page scroll sideways at 320px before the table scrolls", async ({
+    page,
+  }) => {
+    // Each cell button carries a visually hidden name. Positioned against the
+    // page instead of the scroll container, the names in the far columns
+    // widened the page even though the table itself scrolled. Sorting widens
+    // the header enough for the last column to start past 320px.
+    await page.setViewportSize({ width: 320, height: 800 });
+    await gotoExample(page, { select: "1", sort: "1", width: "320" });
+
+    const widths = await page.evaluate(() => ({
+      document: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+    }));
+    expect(widths.document).toBeLessThanOrEqual(widths.viewport);
+  });
+
   test("names cell buttons exactly, with the threshold label after a plain comma", async ({
     page,
   }) => {
