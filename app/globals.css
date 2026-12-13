@@ -108,18 +108,27 @@
   --sidebar-border: #dde1ea;
   --sidebar-ring: #2447d8;
 
-  /* Site-only colors for the landing page. Nothing in registry/ uses them. */
-  --duel-a: #2447d8;
-  --duel-a-soft: #e8edff;
-  --duel-b: #0b6e52;
-  --duel-b-soft: #e1f4ec;
+  /*
+   * Site-only colors for the landing page. Nothing in registry/ uses them.
+   * Tags are highlighter fills behind foreground text (at least 8:1). The
+   * heat scale is one blue: each step names its text color, at least 5.3:1.
+   */
   --tag-accurate: #b9f0d8;
   --tag-unsupported: #ffd2e6;
   --tag-vague: #ffe9a3;
   --note-accurate: #1f9b6c;
   --note-unsupported: #c5306f;
   --note-vague: #a37a00;
-  --band: #0f1834;
+  --heat-1: #eef1fd;
+  --heat-1-ink: #141826;
+  --heat-2: #d6defc;
+  --heat-2-ink: #141826;
+  --heat-3: #aebdf7;
+  --heat-3-ink: #141826;
+  --heat-4: #3f60e0;
+  --heat-4-ink: #ffffff;
+  --heat-5: #2447d8;
+  --heat-5-ink: #ffffff;
 }
 
 :root.light {
@@ -160,17 +169,22 @@
   --sidebar-border: #2f3546;
   --sidebar-ring: #8ea4ff;
 
-  --duel-a: #8ea4ff;
-  --duel-a-soft: #1f2a55;
-  --duel-b: #5fd3ab;
-  --duel-b-soft: #123d31;
-  --tag-accurate: #1f5a45;
-  --tag-unsupported: #6a2447;
-  --tag-vague: #5f4c12;
+  --tag-accurate: #2b4b4e;
+  --tag-unsupported: #523b52;
+  --tag-vague: #4c473a;
   --note-accurate: #5fd3ab;
   --note-unsupported: #ff8fbf;
   --note-vague: #e6c25a;
-  --band: #0c1330;
+  --heat-1: #1f2539;
+  --heat-1-ink: #eceef4;
+  --heat-2: #25315f;
+  --heat-2-ink: #eceef4;
+  --heat-3: #2e418f;
+  --heat-3-ink: #eceef4;
+  --heat-4: #6d87f5;
+  --heat-4-ink: #0c1330;
+  --heat-5: #8ea4ff;
+  --heat-5-ink: #0c1330;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -208,50 +222,33 @@
     --sidebar-border: #2f3546;
     --sidebar-ring: #8ea4ff;
 
-    --duel-a: #8ea4ff;
-    --duel-a-soft: #1f2a55;
-    --duel-b: #5fd3ab;
-    --duel-b-soft: #123d31;
-    --tag-accurate: #1f5a45;
-    --tag-unsupported: #6a2447;
-    --tag-vague: #5f4c12;
+    --tag-accurate: #2b4b4e;
+    --tag-unsupported: #523b52;
+    --tag-vague: #4c473a;
     --note-accurate: #5fd3ab;
     --note-unsupported: #ff8fbf;
     --note-vague: #e6c25a;
-    --band: #0c1330;
+    --heat-1: #1f2539;
+    --heat-1-ink: #eceef4;
+    --heat-2: #25315f;
+    --heat-2-ink: #eceef4;
+    --heat-3: #2e418f;
+    --heat-3-ink: #eceef4;
+    --heat-4: #6d87f5;
+    --heat-4-ink: #0c1330;
+    --heat-5: #8ea4ff;
+    --heat-5-ink: #0c1330;
   }
 }
 
 /*
- * The landing page's Measure band is dark in both themes, so it carries its
- * own text, rule and focus colors instead of the theme's. Band text is 15.4:1
- * and secondary text 8.5:1 on the band (7.6:1 on a panel); the focus ring is
- * 7.4:1. The heat steps are drawn behind text: light text on the three blue
- * steps, #1a1300 on the two amber ones, each at least 4.5:1.
+ * The display face: page titles, section titles and the wordmark. Archivo at
+ * its normal width; the expanded cut read as squashed at headline sizes.
  */
-.band {
-  --band-panel: #16214a;
-  --band-ink: #edf0fa;
-  --band-ink-2: #aab4d6;
-  --band-rule: #2b3a72;
-  --band-point: #f2b84b;
-  --heat-1: #233a8a;
-  --heat-2: #2f5bb5;
-  --heat-3: #3768b0;
-  --heat-4: #c9a24a;
-  --heat-5: #f2b84b;
-  --heat-ink-dark: #1a1300;
-  --ring: #8ea4ff;
-  background-color: var(--band);
-  color: var(--band-ink);
-}
-
-/* The wide display face: page titles, section titles and the wordmark. */
 @utility display-face {
   font-family: var(--font-display);
-  font-stretch: 125%;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.025em;
 }
 
 @layer base {
