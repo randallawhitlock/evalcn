@@ -742,6 +742,52 @@ describe("SpanAnnotator", () => {
     expect(screen.queryByText("Submitting annotations.")).not.toBeInTheDocument();
   });
 
+  it("announces a repeated message again, as a new node in the same live region", async () => {
+    const user = userEvent.setup();
+    render(<Harness source={{ ...source, text: "Paris is big. Paris is old." }} />);
+    const region = screen
+      .getAllByRole("status")
+      .find((element) => element.classList.contains("sr-only"));
+    if (!region) throw new Error("no announcement region");
+
+    // What a screen reader is handed: each node added to the live region.
+    const announced: string[] = [];
+    const collect = (records: MutationRecord[]) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) announced.push(node.textContent ?? "");
+      }
+    };
+    const observer = new MutationObserver(collect);
+    observer.observe(region, { childList: true, subtree: true, characterData: true });
+
+    // The same quote with the same tag, twice: "Paris" at 0-5 and at 14-19.
+    const message = "Tagged “Paris” as Factual error.";
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    selectInTextarea(textarea, 0, 5);
+    await user.click(tagButton("ERR Factual error"));
+    const first = screen.getByText(message);
+    selectInTextarea(textarea, 14, 19);
+    await user.click(tagButton("ERR Factual error"));
+    const second = screen.getByText(message);
+    expect(screen.getByText("2 spans tagged")).toBeInTheDocument();
+    collect(observer.takeRecords());
+    expect(announced).toEqual([message, message]);
+    expect(second).not.toBe(first);
+    expect(first).not.toBeInTheDocument();
+    expect(region).toContainElement(second);
+
+    // Two removals with the same label and quote are both announced too.
+    const removed = "Removed the Factual error span “Paris”.";
+    await user.click(screen.getByRole("button", { name: "Remove span 1, Factual error" }));
+    await user.click(screen.getByRole("button", { name: "Remove span 1, Factual error" }));
+    expect(screen.getByText("No spans tagged")).toBeInTheDocument();
+    collect(observer.takeRecords());
+    observer.disconnect();
+    expect(announced).toEqual([message, message, removed, removed]);
+    expect(region).toContainElement(screen.getByText(removed));
+  });
+
   it("has no axe violations with spans, with issues and empty", async () => {
     const withSpans = render(
       <Harness initial={[spanOver("1990", "error"), spanOver("meals", "unclear")]} />,

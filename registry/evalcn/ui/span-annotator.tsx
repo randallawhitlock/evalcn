@@ -407,6 +407,12 @@ interface Submission {
   value: SpanAnnotatorValue;
 }
 
+/** A new key makes a repeated message a new node, so it is read out again. */
+interface Announcement {
+  text: string;
+  key: number;
+}
+
 interface PendingSelection {
   /**
    * The source generation the range was made on. Another source, or another
@@ -478,7 +484,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
 
   const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingSelection | null>(null);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState<Announcement>({ text: "", key: 0 });
   const [keyboardMode, setKeyboardMode] = useState(false);
 
   // Each new source id or revision starts a new generation, so pending,
@@ -503,7 +509,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     setPending(null);
     if (newSource) {
       setKeyboardMode(false);
-      setAnnouncement("");
+      setAnnouncement({ text: "", key: announcement.key });
       keyboardEntry.current = null;
     }
   }
@@ -547,6 +553,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const showRequired =
     completion.status === "incomplete" &&
     (isForm ? attemptedFor === generation : showValidation);
+
+  function announce(text: string) {
+    setAnnouncement((latest) => ({ text, key: latest.key + 1 }));
+  }
 
   function updatePending(next: SpanRange | null) {
     setPending((latest) => nextPending(latest, generation, text, next));
@@ -814,7 +824,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     onValueChange(sortSpans([...value, span]));
     updatePending(null);
     doc.getSelection()?.removeAllRanges();
-    setAnnouncement(`Tagged “${shortQuote(span.quote)}” as ${tag.label}.`);
+    announce(`Tagged “${shortQuote(span.quote)}” as ${tag.label}.`);
 
     // Tagging clears the pending range, which disables the tag buttons, so
     // focus can't stay on one. In keyboard mode, go back to the textarea with
@@ -925,7 +935,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     focusAfterRemoval.current = { removedId: span.id, targetId: target?.id ?? null };
     clearError();
     onValueChange(value.filter((candidate) => candidate.id !== span.id));
-    setAnnouncement(`Removed the ${label} span “${shortQuote(span.quote)}”.`);
+    announce(`Removed the ${label} span “${shortQuote(span.quote)}”.`);
   }
 
   // tabIndex -1: the last place a source change can move focus, as in the
@@ -1130,9 +1140,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         </div>
       </div>
 
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
+      {/* A stable region, so each keyed message inside it is a new node to announce. */}
+      <div role="status" className="sr-only">
+        {announcement.text !== "" && <p key={announcement.key}>{announcement.text}</p>}
+      </div>
 
       <div className="space-y-2">
         <h3
