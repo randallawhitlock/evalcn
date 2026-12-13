@@ -195,11 +195,14 @@ export function matchReviewShortcut(
   event: Pick<
     KeyboardEvent,
     "key" | "ctrlKey" | "altKey" | "metaKey" | "isComposing" | "defaultPrevented" | "target"
-  >,
+  > &
+    // Optional so existing callers keep compiling. A held key is not a repeat press.
+    Partial<Pick<KeyboardEvent, "repeat">>,
   shortcuts: ResolvedReviewShortcuts
 ): ReviewShortcutAction | null {
   if (event.ctrlKey || event.altKey || event.metaKey) return null;
   if (event.isComposing || event.defaultPrevented) return null;
+  if (event.repeat === true) return null;
   if (isTextEntryTarget(event.target)) return null;
   const key = event.key.toLowerCase();
   for (const action of SHORTCUT_ACTIONS) {

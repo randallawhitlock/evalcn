@@ -2027,12 +2027,12 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Saves the active item when focus is inside the queue's form: in the item or on the save button. It works from a text field. It does nothing from the toolbar or the item list.",
+            "Saves the active item when focus is inside the queue's form: in the item or on the save button. It works from a text field. It does nothing from the toolbar or the item list. Holding the keys down saves once, and Ctrl+Alt+Enter and Ctrl+Shift+Enter do nothing.",
         },
         {
           keys: [["J"], ["K"], ["S"], ["F"], ["Z"]],
           action:
-            "Next, previous, skip, flag and undo. Only when shortcuts is on, only while focus is inside the queue, and never while typing in a text field.",
+            "Next, previous, skip, flag and undo. Only when shortcuts is on, only while focus is inside the queue, and never while typing in a text field. Holding a key down does not repeat the action.",
         },
       ],
       note: "Shortcuts are off by default and can be remapped or switched off per action. Input method (IME) composition and browser shortcuts are never intercepted.",

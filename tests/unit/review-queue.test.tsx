@@ -1498,6 +1498,106 @@ describe("ReviewQueue draft protection", () => {
   });
 });
 
+describe("ReviewQueue key guards", () => {
+  function saveButton() {
+    return screen.getByRole("button", { name: "Save and continue" });
+  }
+
+  it("saves exactly once on a plain Ctrl+Enter", () => {
+    const onComplete = vi.fn();
+    renderHarness({ initialActiveId: "a", onComplete });
+    fireEvent.keyDown(saveButton(), { key: "Enter", ctrlKey: true });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a repeated Ctrl+Enter, so a held key saves nothing more", async () => {
+    const onComplete = vi.fn();
+    renderHarness({ initialActiveId: "a", onComplete });
+    fireEvent.keyDown(saveButton(), { key: "Enter", ctrlKey: true });
+    // Let the save settle and the queue advance, as it does while a key is held.
+    await act(async () => {});
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.keyDown(saveButton(), { key: "Enter", ctrlKey: true, repeat: true });
+      await act(async () => {});
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["Ctrl+Alt+Enter", { ctrlKey: true, altKey: true }],
+    ["Ctrl+Shift+Enter", { ctrlKey: true, shiftKey: true }],
+    ["Cmd+Alt+Enter", { metaKey: true, altKey: true }],
+    ["Ctrl+Enter ending IME composition", { ctrlKey: true, keyCode: 229 }],
+    ["Ctrl+Enter during composition", { ctrlKey: true, isComposing: true }],
+  ])("does not save on %s", (_name, modifiers) => {
+    const onComplete = vi.fn();
+    renderHarness({ initialActiveId: "a", onComplete });
+    fireEvent.keyDown(saveButton(), { key: "Enter", ...modifiers });
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("toggles the flag once for one press and four repeats of f", () => {
+    const { recorder } = renderHarness({ initialActiveId: "a", shortcuts: true });
+    const target = screen.getByRole("button", { name: "Next item" });
+    target.focus();
+    fireEvent.keyDown(target, { key: "f" });
+    for (let i = 0; i < 4; i += 1) fireEvent.keyDown(target, { key: "f", repeat: true });
+    expect(recorder.flagChanges).toEqual([["a", true]]);
+  });
+
+  it("skips once for one press and four repeats of s", () => {
+    const { recorder } = renderHarness({ initialActiveId: "a", shortcuts: true });
+    const target = screen.getByRole("button", { name: "Next item" });
+    target.focus();
+    fireEvent.keyDown(target, { key: "s" });
+    for (let i = 0; i < 4; i += 1) fireEvent.keyDown(target, { key: "s", repeat: true });
+    expect(recorder.skips).toEqual(["a"]);
+  });
+
+  it("undoes once for one press and four repeats of z", async () => {
+    const { user, recorder } = renderHarness({ initialActiveId: "a", shortcuts: true });
+    const flag = screen.getByRole("button", { name: "Flag item" });
+    await user.click(flag);
+    await user.click(screen.getByRole("button", { name: /^(Flag|Unflag) item/ }));
+    const target = screen.getByRole("button", { name: "Next item" });
+    target.focus();
+    fireEvent.keyDown(target, { key: "z" });
+    for (let i = 0; i < 4; i += 1) fireEvent.keyDown(target, { key: "z", repeat: true });
+    expect(recorder.undos).toHaveLength(1);
+  });
+
+  describe("All items disclosure while the unsaved-changes dialog is open", () => {
+    async function openDialog() {
+      const view = renderHarness({ initialActiveId: "a", isDirty: () => true });
+      await view.user.click(screen.getByRole("button", { name: "Next item" }));
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      const summary = screen.getByText(/^All items/);
+      const details = summary.closest("details");
+      if (details === null) throw new Error("Missing details");
+      return { ...view, summary, details };
+    }
+
+    it("ignores a click and Enter on the summary", async () => {
+      const { user, summary, details } = await openDialog();
+      expect(summary).toHaveAttribute("aria-disabled", "true");
+      await user.click(summary);
+      expect(details.open).toBe(false);
+      summary.focus();
+      await user.keyboard("{Enter}");
+      await user.keyboard(" ");
+      expect(details.open).toBe(false);
+    });
+
+    it("works again once the dialog closes", async () => {
+      const { user, summary, details } = await openDialog();
+      await user.click(screen.getByRole("button", { name: "Keep editing" }));
+      expect(summary).not.toHaveAttribute("aria-disabled", "true");
+      await user.click(summary);
+      expect(details.open).toBe(true);
+    });
+  });
+});
+
 describe("ReviewQueue shortcuts", () => {
   it("ignores letters while shortcuts are off, which is the default", async () => {
     const { user, calls } = renderHarness({ initialActiveId: "a" });

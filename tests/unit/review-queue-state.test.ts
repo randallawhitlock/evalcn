@@ -108,6 +108,10 @@ describe("matchReviewShortcut", () => {
   it("matches case-insensitively", () => {
     expect(matchReviewShortcut({ ...base, key: "J" }, keys)).toBe("next");
   });
+  it("never matches an auto-repeated key", () => {
+    expect(matchReviewShortcut({ ...base, key: "f", repeat: true }, keys)).toBeNull();
+    expect(matchReviewShortcut({ ...base, key: "f", repeat: false }, keys)).toBe("flag");
+  });
   it("never matches with a modifier, during composition, after preventDefault or in a text field", () => {
     const textarea = document.createElement("textarea");
     expect(matchReviewShortcut({ ...base, key: "j", ctrlKey: true }, keys)).toBeNull();
