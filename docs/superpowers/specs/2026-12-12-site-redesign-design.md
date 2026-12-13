@@ -3,6 +3,24 @@
 Date: 2026-12-12. Status: the owner approved the combined landing mockup and the
 docs mockup in chat on 2026-12-12 ("no, please continue and go ahead").
 
+## Update, 2026-12-13
+
+After the build merged, the owner rejected the landing page as built: the
+spacing, content that did not fit the screen, blocky full-width bands, and no
+path for the eye. The landing page was reworked, and these parts of this spec
+no longer hold:
+
+- The display face is Archivo at its normal width, not width 125, which read
+  as squashed at headline sizes.
+- No split A/B stage and no giant decorative A and B: the live demo sits in one
+  frame with its synthetic-data note, reset button and install command inside.
+- No full-width bands. Every section sits on the page background and shares
+  one grid: title and text in a narrow column, figures in a wide one.
+- Every figure shares one frame with a header strip naming it and saying the
+  data is synthetic. The rubric result is a footer strip on its figure.
+- The Measure figures use one blue scale instead of amber and blue, and the
+  duel and band colors are gone.
+
 ## Goal
 
 Make the evalcn site look like something a developer or an LLM trainer wants
