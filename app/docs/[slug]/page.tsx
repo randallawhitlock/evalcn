@@ -60,7 +60,7 @@ function Section({ id, children }: { id: SectionId; children: ReactNode }) {
     <section id={id} className="scroll-mt-6 space-y-5">
       <h2
         id={`${id}-heading`}
-        className="display-face text-[1.625rem] leading-[1.1] @3xl/docs:text-[2rem]"
+        className="display-face text-[1.375rem] leading-[1.15] @3xl/docs:text-[1.625rem]"
       >
         {sectionTitle(id)}
       </h2>
@@ -260,7 +260,9 @@ export default async function ComponentPage({ params }: PageProps) {
     <SiteShell current="docs" skipTo="page-header">
       <div className="mx-auto max-w-[90rem] px-4 pb-20 @3xl/page:px-8 @5xl/page:grid @5xl/page:grid-cols-[14rem_minmax(0,1fr)] @5xl/page:gap-12">
         <aside className="hidden border-r pt-10 pr-6 @5xl/page:block">
-          <div className="sticky top-6 -mx-1 max-h-[calc(100dvh-3rem)] overflow-y-auto px-1 py-1">
+          {/* Sticks 1.5rem below the sticky site header, with 1.5rem to spare
+              at the bottom of the viewport. */}
+          <div className="sticky top-[calc(var(--site-header-height)+1.5rem)] -mx-1 max-h-[calc(100dvh-var(--site-header-height)-3rem)] overflow-y-auto px-1 py-1">
             <ComponentNav current={slug} idPrefix="sidebar" />
           </div>
         </aside>
@@ -275,10 +277,12 @@ export default async function ComponentPage({ params }: PageProps) {
             tabIndex={-1}
             className="max-w-[75ch] scroll-mt-6 space-y-4 outline-none"
           >
-            <h1 className="display-face text-[2rem] leading-[1.02] hyphens-auto @xl/page:text-[2.75rem] @3xl/page:text-[3.75rem]">
+            <h1 className="display-face text-[1.875rem] leading-[1.08] @3xl/page:text-[2.375rem]">
               {doc.title}
             </h1>
-            <p className="text-lg leading-relaxed">{doc.summary}</p>
+            <p className="text-base leading-relaxed text-muted-foreground @3xl/page:text-[1.0625rem]">
+              {doc.summary}
+            </p>
             <p className="text-sm text-muted-foreground">
               <span className="font-semibold text-foreground">Status:</span>{" "}
               {doc.status}
@@ -288,7 +292,7 @@ export default async function ComponentPage({ params }: PageProps) {
           <div className="mt-10 grid gap-10 @7xl/page:mt-12 @7xl/page:grid-cols-[minmax(0,1fr)_11rem] @7xl/page:gap-12">
             <nav
               aria-labelledby="on-this-page"
-              className="@7xl/page:sticky @7xl/page:top-6 @7xl/page:order-last @7xl/page:self-start"
+              className="@7xl/page:sticky @7xl/page:top-[calc(var(--site-header-height)+1.5rem)] @7xl/page:order-last @7xl/page:self-start"
             >
               <p id="on-this-page" className="mb-1 text-sm font-semibold">
                 On this page
@@ -312,7 +316,7 @@ export default async function ComponentPage({ params }: PageProps) {
             <div className="@container/docs min-w-0 space-y-16">
               <Section id="example">
                 {/* The live example sits on its own stage, apart from the docs. */}
-                <div className="rounded-2xl bg-muted p-3 @3xl/docs:p-6">
+                <div className="stage-grid rounded-2xl border p-3 @3xl/docs:p-6">
                   {doc.example}
                 </div>
               </Section>

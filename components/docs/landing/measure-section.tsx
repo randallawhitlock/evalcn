@@ -5,19 +5,19 @@ import {
   figureHeadClass,
   frameClass,
   inlineLinkClass,
-  sectionGridClass,
+  sectionEyebrowClass,
   sectionLedeClass,
-  sectionRuleClass,
-  sectionTextClass,
   sectionTitleClass,
+  sectionWrapClass,
 } from "./frame";
 
 const headClass =
-  "border-b px-2 py-2 text-left text-[0.8125rem] font-semibold text-muted-foreground";
+  "border-b px-2 py-2 text-left text-xs font-semibold text-muted-foreground";
 
-const cellClass = "border-b px-2 py-2.5";
+const cellClass = "border-b px-2 py-2.5 text-sm";
 
-const noteClass = "mt-1 px-4 pb-4 text-[0.8125rem] leading-relaxed text-muted-foreground @3xl/page:px-6";
+const noteClass =
+  "border-t bg-muted/30 px-4 py-3 text-xs leading-relaxed text-muted-foreground @3xl/page:px-5";
 
 type Interval = { low: number; high: number } | null;
 
@@ -86,16 +86,18 @@ function IntervalPlot({
   if (!interval) {
     return (
       <span className="text-sm text-muted-foreground">
-        <span className="text-foreground">{twoPlaces(winRate)}</span>, no
-        interval given
+        <span className="font-medium text-foreground">
+          {twoPlaces(winRate)}
+        </span>
+        , no interval given
       </span>
     );
   }
 
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-      <span className="w-9 shrink-0 text-sm">{twoPlaces(winRate)}</span>
-      <span aria-hidden="true" className="relative block h-5 min-w-16 flex-1">
+      <span className="w-8 shrink-0 font-medium">{twoPlaces(winRate)}</span>
+      <span aria-hidden="true" className="relative block h-5 min-w-14 flex-1">
         <span className="absolute inset-x-0 top-[9px] h-0.5 bg-border" />
         <span
           className="absolute top-1 h-3 border-x-2 border-muted-foreground after:absolute after:inset-x-0 after:top-[4px] after:h-0.5 after:bg-muted-foreground"
@@ -171,21 +173,24 @@ const matrix: ReadonlyArray<{
 
 /**
  * Measure: two static figures, a leaderboard and an eval matrix, drawn as
- * native tables.
+ * native tables side by side on wide screens.
  */
 export function MeasureSection() {
   return (
     <section aria-labelledby="measure-heading" className={frameClass}>
-      <div className={`${sectionRuleClass} ${sectionGridClass}`}>
-        <div className={sectionTextClass}>
-          <h2 id="measure-heading" className={sectionTitleClass}>
-            Show every score, and how sure it is.
-          </h2>
-          <p className={sectionLedeClass}>
-            Missing results say so, intervals are drawn, and every row shows its
-            sample count.
-          </p>
-          <p className="mt-5 text-muted-foreground">
+      <div className={sectionWrapClass}>
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+          <div className="max-w-[42rem]">
+            <p className={sectionEyebrowClass}>02 / Measure</p>
+            <h2 id="measure-heading" className={sectionTitleClass}>
+              Show every score, and how sure it is.
+            </h2>
+            <p className={sectionLedeClass}>
+              Missing results say so, intervals are drawn, and every row shows
+              its sample count.
+            </p>
+          </div>
+          <p className="text-sm text-muted-foreground">
             Built with{" "}
             <Link href="/docs/model-leaderboard" className={inlineLinkClass}>
               Model Leaderboard
@@ -198,21 +203,29 @@ export function MeasureSection() {
           </p>
         </div>
 
-        <div className="grid min-w-0 gap-6 tabular-nums">
-          <figure aria-labelledby="leaderboard-caption" className={figureClass}>
+        <div className="mt-8 grid min-w-0 gap-6 tabular-nums @5xl/page:grid-cols-2">
+          <figure
+            aria-labelledby="leaderboard-caption"
+            className={`${figureClass} flex flex-col`}
+          >
             <figcaption id="leaderboard-caption" className={figureHeadClass}>
               <span className="font-semibold">Model Leaderboard</span>
               <span className="text-muted-foreground">Synthetic data</span>
             </figcaption>
-            <div className="px-2 pt-2 @3xl/page:px-4">
-              <table className="w-full border-collapse">
+            <div
+              role="region"
+              aria-label="Synthetic Model Leaderboard table"
+              tabIndex={0}
+              className="flex-1 overflow-x-auto px-2 pt-2 @3xl/page:px-4"
+            >
+              <table className="w-full min-w-[26rem] border-collapse">
                 <caption className="sr-only">
                   Synthetic leaderboard: win rate with 95% intervals and sample
                   counts
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col" className={`${headClass} w-14`}>
+                    <th scope="col" className={`${headClass} w-12`}>
                       Rank
                     </th>
                     <th scope="col" className={headClass}>
@@ -229,17 +242,17 @@ export function MeasureSection() {
                 <tbody>
                   {leaderboard.map((row) => (
                     <tr key={row.model} className="last:[&>*]:border-b-0">
-                      <td className={`${cellClass} display-face text-lg`}>
+                      <td className={`${cellClass} display-face text-base`}>
                         {row.rank}
                       </td>
                       <th
                         scope="row"
-                        className={`${cellClass} text-left font-normal`}
+                        className={`${cellClass} text-left font-medium whitespace-nowrap`}
                       >
                         {row.model}
                         {row.tied && " "}
                         {row.tied && (
-                          <span className="ml-1 text-xs text-muted-foreground">
+                          <span className="ml-1 text-xs font-normal text-muted-foreground">
                             tied
                           </span>
                         )}
@@ -251,7 +264,7 @@ export function MeasureSection() {
                         />
                       </td>
                       <td
-                        className={`${cellClass} text-sm ${row.fewer ? "font-bold" : "text-muted-foreground"}`}
+                        className={`${cellClass} whitespace-nowrap ${row.fewer ? "font-semibold" : "text-muted-foreground"}`}
                       >
                         {row.samples}
                         {row.fewer && " (fewer)"}
@@ -267,13 +280,21 @@ export function MeasureSection() {
             </p>
           </figure>
 
-          <figure aria-labelledby="matrix-caption" className={figureClass}>
+          <figure
+            aria-labelledby="matrix-caption"
+            className={`${figureClass} flex flex-col`}
+          >
             <figcaption id="matrix-caption" className={figureHeadClass}>
               <span className="font-semibold">Eval Matrix</span>
               <span className="text-muted-foreground">Synthetic data</span>
             </figcaption>
-            <div className="px-2 pt-2 @3xl/page:px-4">
-              <table className="w-full border-collapse">
+            <div
+              role="region"
+              aria-label="Synthetic Eval Matrix table"
+              tabIndex={0}
+              className="flex-1 overflow-x-auto px-2 pt-2 @3xl/page:px-4"
+            >
+              <table className="w-full min-w-[24rem] border-collapse">
                 <caption className="sr-only">
                   Synthetic eval matrix: accuracy, latency and refusal rate by
                   model
@@ -299,7 +320,7 @@ export function MeasureSection() {
                     <tr key={row.model} className="last:[&>*]:border-b-0">
                       <th
                         scope="row"
-                        className={`${cellClass} text-left font-normal`}
+                        className={`${cellClass} text-left font-medium whitespace-nowrap`}
                       >
                         {row.model}
                       </th>
@@ -314,7 +335,7 @@ export function MeasureSection() {
                         ) : (
                           <td
                             key={index}
-                            className={`${cellClass} border-l-2 border-l-card font-bold ${heatClass[cell.heat]}`}
+                            className={`${cellClass} border-l-2 border-l-card font-semibold ${heatClass[cell.heat]}`}
                           >
                             {cell.value}
                             {cell.note && (

@@ -6,11 +6,10 @@ import {
   figureHeadClass,
   frameClass,
   inlineLinkClass,
-  sectionGridClass,
+  sectionEyebrowClass,
   sectionLedeClass,
-  sectionRuleClass,
-  sectionTextClass,
   sectionTitleClass,
+  sectionWrapClass,
 } from "./frame";
 
 type Tag = "accurate" | "unsupported" | "vague";
@@ -101,17 +100,20 @@ const scores: ReadonlyArray<[string, string]> = [
 export function MarkupSection() {
   return (
     <section aria-labelledby="markup-heading" className={frameClass}>
-      <div className={`${sectionRuleClass} ${sectionGridClass}`}>
-        <div className={sectionTextClass}>
-          <h2 id="markup-heading" className={sectionTitleClass}>
-            Mark up what your model wrote.
-          </h2>
-          <p className={sectionLedeClass}>
-            Tag the exact words that are right, wrong or vague, then score the
-            whole response against your rubric. Every tag keeps its quote and
-            its place in the text.
-          </p>
-          <p className="mt-5 text-muted-foreground">
+      <div className={sectionWrapClass}>
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+          <div className="max-w-[42rem]">
+            <p className={sectionEyebrowClass}>01 / Annotate &amp; Score</p>
+            <h2 id="markup-heading" className={sectionTitleClass}>
+              Mark up what your model wrote.
+            </h2>
+            <p className={sectionLedeClass}>
+              Tag the exact words that are right, wrong or vague, then score the
+              whole response against your rubric. Every tag keeps its quote and
+              its place in the text.
+            </p>
+          </div>
+          <p className="text-sm text-muted-foreground">
             Built with{" "}
             <Link href="/docs/span-annotator" className={inlineLinkClass}>
               Span Annotator
@@ -124,7 +126,10 @@ export function MarkupSection() {
           </p>
         </div>
 
-        <figure aria-labelledby="markup-caption" className={figureClass}>
+        <figure
+          aria-labelledby="markup-caption"
+          className={`${figureClass} mt-8`}
+        >
           <figcaption id="markup-caption" className={figureHeadClass}>
             <span className="font-semibold">Response under review</span>
             <span className="text-muted-foreground">Synthetic example</span>
@@ -134,13 +139,13 @@ export function MarkupSection() {
             </span>
           </figcaption>
 
-          <div className="@3xl/page:grid @3xl/page:grid-cols-[minmax(0,1fr)_15rem]">
-            <div className="border-b px-4 py-6 @3xl/page:border-r @3xl/page:border-b-0 @3xl/page:px-8 @3xl/page:py-8">
-              <p className="text-sm text-muted-foreground">Prompt</p>
-              <p className="mt-1 text-lg font-bold">
+          <div className="@3xl/page:grid @3xl/page:grid-cols-[minmax(0,1fr)_18rem]">
+            <div className="border-b px-4 py-5 @3xl/page:border-r @3xl/page:border-b-0 @3xl/page:px-7 @3xl/page:py-7">
+              <p className="font-mono text-xs text-muted-foreground">Prompt</p>
+              <p className="mt-1 text-base font-semibold">
                 Explain how closures work in JavaScript.
               </p>
-              <p className="mt-4 text-lg leading-[1.8]">
+              <p className="mt-4 max-w-[65ch] text-base leading-[1.8]">
                 A closure is a function that{" "}
                 <Tagged tag="accurate" note={1}>
                   keeps access to variables from the scope it was created in
@@ -151,52 +156,53 @@ export function MarkupSection() {
                 </Tagged>{" "}
                 when the closure is created.
               </p>
-              <p className="mt-3 text-lg leading-[1.8]">
+              <p className="mt-3 max-w-[65ch] text-base leading-[1.8]">
                 Closures are useful for{" "}
                 <Tagged tag="vague" note={3}>
                   lots of different things
                 </Tagged>
-                , such as private state and callbacks that remember their
-                setup.
+                , such as private state and callbacks that remember their setup.
               </p>
             </div>
 
             <ol
               aria-label="Notes"
-              className="space-y-4 px-4 py-6 text-sm @3xl/page:px-5 @3xl/page:py-8"
+              className="space-y-4 px-4 py-5 text-sm @3xl/page:px-6 @3xl/page:py-7"
             >
               {notes.map((note, index) => (
                 <li
                   key={note.tag}
-                  className={`border-l-[3px] pl-2.5 ${noteClass[note.tag]}`}
+                  className={`border-l-[3px] pl-3 ${noteClass[note.tag]}`}
                 >
-                  <span className="block font-bold">
-                    {index + 1} {note.label}
+                  <span className="block font-semibold">
+                    {index + 1}. {note.label}
                   </span>
-                  {note.text}
+                  <span className="text-muted-foreground">{note.text}</span>
                 </li>
               ))}
             </ol>
           </div>
 
-          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-t bg-muted px-4 py-5 @3xl/page:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-t bg-muted/50 px-4 py-4 @3xl/page:px-7">
             <div className="min-w-0">
-              <p className="mb-2 text-xs text-muted-foreground">
+              <p className="mb-2 font-mono text-xs text-muted-foreground">
                 Rubric: 1 to 5, equal weights
               </p>
               <dl className="flex flex-wrap gap-x-7 gap-y-2 text-sm tabular-nums">
                 {scores.map(([criterion, score]) => (
                   <div key={criterion}>
-                    <dt className="text-muted-foreground">{criterion}</dt>
-                    <dd className="font-bold">{score}</dd>
+                    <dt className="text-xs text-muted-foreground">
+                      {criterion}
+                    </dt>
+                    <dd className="font-semibold">{score}</dd>
                   </div>
                 ))}
               </dl>
             </div>
             <div className="text-sm">
-              <p className="flex items-baseline gap-2">
-                <span className="font-bold">Overall</span>
-                <strong className="display-face text-[2rem] leading-none">
+              <p className="flex items-baseline gap-2.5">
+                <span className="font-semibold">Overall</span>
+                <strong className="display-face text-[1.75rem] leading-none">
                   0.75
                 </strong>
               </p>

@@ -4,15 +4,12 @@ import { componentGroups } from "@/components/docs/component-nav";
 
 import {
   frameClass,
-  linkClass,
-  sectionGridClass,
+  sectionEyebrowClass,
   sectionLedeClass,
-  sectionRuleClass,
-  sectionTextClass,
   sectionTitleClass,
+  sectionWrapClass,
 } from "./frame";
 
-/** One line per component. A unit test checks that every component has one. */
 const blurbs: Readonly<Record<string, string>> = {
   "pairwise-compare": "Pick the better of two responses.",
   "rubric-scorer": "Score a response against weighted criteria.",
@@ -21,41 +18,51 @@ const blurbs: Readonly<Record<string, string>> = {
   "human-review-workbench": "Pairs and rubrics in one queue, with one save.",
   "eval-matrix": "Every model against every test case, in one table.",
   "model-leaderboard": "Your ranks, with intervals and sample counts.",
+  "score-delta": "One metric against its baseline, with the verdict in words.",
 };
 
-/** Index: every component, linked to its docs, in the sidebar's order. */
 export function ComponentIndex() {
-  const items = componentGroups.flatMap((group) => group.items);
-
   return (
     <section aria-labelledby="index-heading" className={frameClass}>
-      <div className={`${sectionRuleClass} ${sectionGridClass}`}>
-        <div className={sectionTextClass}>
+      <div className={sectionWrapClass}>
+        <div className="max-w-[42rem]">
+          <p className={sectionEyebrowClass}>03 / Registry</p>
           <h2 id="index-heading" className={sectionTitleClass}>
             Install only what you need.
           </h2>
           <p className={sectionLedeClass}>
-            Each one installs on its own with the shadcn CLI. Use one, or put
-            them together into a full review tool. Every component is in
-            preview, so its API may still change.
+            Each component installs on its own with the shadcn CLI. Use one, or
+            compose them into a full review workflow.
           </p>
         </div>
 
-        <ul className="grid content-start gap-x-10 @3xl/page:grid-cols-2">
-          {items.map((item) => (
-            <li key={item.slug} className="border-b py-4 first:pt-0 @3xl/page:[&:nth-child(2)]:pt-0">
-              <Link
-                href={`/docs/${item.slug}`}
-                className={`${linkClass} text-lg`}
-              >
-                {item.title}
-              </Link>
-              <p className="mt-0.5 text-[0.9375rem] text-muted-foreground">
-                {blurbs[item.slug]}
-              </p>
-            </li>
+        <div className="mt-10 grid gap-8 @5xl/page:grid-cols-3">
+          {componentGroups.map((group) => (
+            <div key={group.title} className="space-y-3">
+              <h3 className="font-mono text-xs font-semibold tracking-[0.08em] uppercase text-muted-foreground">
+                {group.title}
+              </h3>
+              <ul className="space-y-3">
+                {group.items.map((item) => (
+                  <li
+                    key={item.slug}
+                    className="group rounded-xl border bg-card p-4 shadow-2xs transition-colors hover:border-primary/50"
+                  >
+                    <Link
+                      href={`/docs/${item.slug}`}
+                      className="font-semibold text-foreground underline-offset-[0.2em] group-hover:text-primary group-hover:underline"
+                    >
+                      {item.title}
+                    </Link>
+                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                      {blurbs[item.slug]}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       </div>
     </section>
   );

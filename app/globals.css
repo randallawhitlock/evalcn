@@ -60,15 +60,21 @@
 }
 
 /*
- * Site palette. Contrast measured with the WCAG 2.x formula:
- *   foreground 17.7:1 light, 16.0:1 dark (14.0:1 on card)
- *   muted-foreground 7.5:1 light (6.9:1 on muted), 8.7:1 dark (7.6:1 on card)
- *   primary 7.1:1 light (6.5:1 on muted), 7.9:1 dark (6.9:1 on card);
- *   primary-foreground on primary 7.1:1 light, 7.7:1 dark
- *   input 3.8:1 light (3.5:1 on muted), 3.9:1 on card dark; ring is primary.
+ * Site palette, in three surface tiers: the page, cards on it, and muted
+ * strips and stages. Contrast measured with the WCAG 2.x formula, rounded
+ * down:
+ *   foreground 17.2:1 light (18.2:1 on card), 16.5:1 dark (15.2:1 on card)
+ *   muted-foreground 7.0:1 light (6.6:1 on muted), 7.9:1 dark (7.3:1 on card,
+ *     6.9:1 on muted)
+ *   primary 6.7:1 light (7.0:1 on card, 6.3:1 on muted), 8.0:1 dark (7.4:1 on
+ *     card); primary-foreground on primary 7.0:1 light, 7.7:1 dark
+ *   input 3.7:1 light (3.5:1 on muted), 3.9:1 on card dark (3.7:1 on muted);
+ *     ring is primary.
  *   Form-control boundaries and focus indicators must stay at or above 3:1.
- * Foreground on --accent (used to highlight differences) is 15.4:1 light and
- * 7.5:1 dark. --border is decorative and deliberately lighter.
+ * --accent highlights differences and fills hovered and selected controls.
+ * Foreground on it is 15.7:1 light and 12.2:1 dark, muted-foreground 6.3:1
+ * light and 5.8:1 dark, and input 3.4:1 light and 3.1:1 dark. --border and
+ * --stage-dot are decorative and deliberately lighter.
  *
  * The dark values appear twice: once for the `.dark` class and once for the
  * prefers-color-scheme query. Keep the two blocks identical.
@@ -76,23 +82,23 @@
 :root {
   color-scheme: light dark;
   --radius: 0.5rem;
-  --background: #ffffff;
-  --foreground: #141826;
+  --background: #f8f9fb;
+  --foreground: #111521;
   --card: #ffffff;
-  --card-foreground: #141826;
+  --card-foreground: #111521;
   --popover: #ffffff;
-  --popover-foreground: #141826;
+  --popover-foreground: #111521;
   --primary: #2447d8;
   --primary-foreground: #ffffff;
-  --secondary: #f3f5f9;
-  --secondary-foreground: #141826;
-  --muted: #f3f5f9;
-  --muted-foreground: #4c5470;
-  --accent: #fff0a8;
-  --accent-foreground: #141826;
+  --secondary: #eef1f6;
+  --secondary-foreground: #111521;
+  --muted: #f0f2f7;
+  --muted-foreground: #4c556e;
+  --accent: #e8eeff;
+  --accent-foreground: #111521;
   --destructive: oklch(0.5 0.19 27);
-  --border: #dde1ea;
-  --input: #7a8299;
+  --border: #dfe4ee;
+  --input: #768099;
   --ring: #2447d8;
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -100,35 +106,40 @@
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --sidebar: #f3f5f9;
-  --sidebar-foreground: #141826;
+  --sidebar-foreground: #111521;
   --sidebar-primary: #2447d8;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #fff0a8;
-  --sidebar-accent-foreground: #141826;
-  --sidebar-border: #dde1ea;
+  --sidebar-accent: #e8eeff;
+  --sidebar-accent-foreground: #111521;
+  --sidebar-border: #dfe4ee;
   --sidebar-ring: #2447d8;
 
   /*
-   * Site-only colors for the landing page. Nothing in registry/ uses them.
-   * Tags are highlighter fills behind foreground text (at least 8:1). The
-   * heat scale is one blue: each step names its text color, at least 5.3:1.
+   * Site-only colors. Nothing in registry/ uses them. The stage dots sit
+   * behind live examples. Tags are highlighter fills behind foreground text
+   * (at least 8:1). The heat scale is one blue: each step names its text
+   * color, at least 5.3:1.
    */
-  --tag-accurate: #b9f0d8;
-  --tag-unsupported: #ffd2e6;
-  --tag-vague: #ffe9a3;
-  --note-accurate: #1f9b6c;
-  --note-unsupported: #c5306f;
-  --note-vague: #a37a00;
+  --stage-dot: #cfd6e6;
+  --tag-accurate: #c7f2df;
+  --tag-unsupported: #fbd6e6;
+  --tag-vague: #fcecb8;
+  --note-accurate: #168057;
+  --note-unsupported: #be2b69;
+  --note-vague: #997100;
   --heat-1: #eef1fd;
-  --heat-1-ink: #141826;
+  --heat-1-ink: #111521;
   --heat-2: #d6defc;
-  --heat-2-ink: #141826;
+  --heat-2-ink: #111521;
   --heat-3: #aebdf7;
-  --heat-3-ink: #141826;
+  --heat-3-ink: #111521;
   --heat-4: #3f60e0;
   --heat-4-ink: #ffffff;
   --heat-5: #2447d8;
   --heat-5-ink: #ffffff;
+
+  --evalcn-delta-better: oklch(0.45 0.12 150);
+  --evalcn-delta-worse: oklch(0.5 0.17 27);
 }
 
 :root.light {
@@ -137,121 +148,153 @@
 
 .dark {
   color-scheme: dark;
-  --background: #10131c;
-  --foreground: #eceef4;
-  --card: #1b2030;
-  --card-foreground: #eceef4;
-  --popover: #1b2030;
-  --popover-foreground: #eceef4;
+  --background: #0d1017;
+  --foreground: #eceff6;
+  --card: #141925;
+  --card-foreground: #eceff6;
+  --popover: #141925;
+  --popover-foreground: #eceff6;
   --primary: #8ea4ff;
   --primary-foreground: #0c1330;
-  --secondary: #161a26;
-  --secondary-foreground: #eceef4;
-  --muted: #161a26;
-  --muted-foreground: #aab1c4;
-  --accent: #5a4a0e;
-  --accent-foreground: #eceef4;
+  --secondary: #1b2232;
+  --secondary-foreground: #eceff6;
+  --muted: #181e2c;
+  --muted-foreground: #9ea7be;
+  --accent: #1e2a4a;
+  --accent-foreground: #eceff6;
   --destructive: oklch(0.74 0.15 25);
-  --border: #2f3546;
-  --input: #737b98;
+  --border: #252e42;
+  --input: #6d7794;
   --ring: #8ea4ff;
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: #161a26;
-  --sidebar-foreground: #eceef4;
+  --sidebar: #111621;
+  --sidebar-foreground: #eceff6;
   --sidebar-primary: #8ea4ff;
   --sidebar-primary-foreground: #0c1330;
-  --sidebar-accent: #5a4a0e;
-  --sidebar-accent-foreground: #eceef4;
-  --sidebar-border: #2f3546;
+  --sidebar-accent: #1e2a4a;
+  --sidebar-accent-foreground: #eceff6;
+  --sidebar-border: #252e42;
   --sidebar-ring: #8ea4ff;
 
-  --tag-accurate: #2b4b4e;
-  --tag-unsupported: #523b52;
-  --tag-vague: #4c473a;
+  --stage-dot: #263047;
+  --tag-accurate: #1f473e;
+  --tag-unsupported: #542847;
+  --tag-vague: #4d421e;
   --note-accurate: #5fd3ab;
   --note-unsupported: #ff8fbf;
   --note-vague: #e6c25a;
-  --heat-1: #1f2539;
-  --heat-1-ink: #eceef4;
-  --heat-2: #25315f;
-  --heat-2-ink: #eceef4;
-  --heat-3: #2e418f;
-  --heat-3-ink: #eceef4;
+  --heat-1: #1a2033;
+  --heat-1-ink: #eceff6;
+  --heat-2: #222f59;
+  --heat-2-ink: #eceff6;
+  --heat-3: #2d428f;
+  --heat-3-ink: #eceff6;
   --heat-4: #6d87f5;
   --heat-4-ink: #0c1330;
   --heat-5: #8ea4ff;
   --heat-5-ink: #0c1330;
+
+  --evalcn-delta-better: oklch(0.78 0.13 150);
+  --evalcn-delta-worse: oklch(0.72 0.15 27);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
     color-scheme: dark;
-    --background: #10131c;
-    --foreground: #eceef4;
-    --card: #1b2030;
-    --card-foreground: #eceef4;
-    --popover: #1b2030;
-    --popover-foreground: #eceef4;
+    --background: #0d1017;
+    --foreground: #eceff6;
+    --card: #141925;
+    --card-foreground: #eceff6;
+    --popover: #141925;
+    --popover-foreground: #eceff6;
     --primary: #8ea4ff;
     --primary-foreground: #0c1330;
-    --secondary: #161a26;
-    --secondary-foreground: #eceef4;
-    --muted: #161a26;
-    --muted-foreground: #aab1c4;
-    --accent: #5a4a0e;
-    --accent-foreground: #eceef4;
+    --secondary: #1b2232;
+    --secondary-foreground: #eceff6;
+    --muted: #181e2c;
+    --muted-foreground: #9ea7be;
+    --accent: #1e2a4a;
+    --accent-foreground: #eceff6;
     --destructive: oklch(0.74 0.15 25);
-    --border: #2f3546;
-    --input: #737b98;
+    --border: #252e42;
+    --input: #6d7794;
     --ring: #8ea4ff;
     --chart-1: oklch(0.488 0.243 264.376);
     --chart-2: oklch(0.696 0.17 162.48);
     --chart-3: oklch(0.769 0.188 70.08);
     --chart-4: oklch(0.627 0.265 303.9);
     --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: #161a26;
-    --sidebar-foreground: #eceef4;
+    --sidebar: #111621;
+    --sidebar-foreground: #eceff6;
     --sidebar-primary: #8ea4ff;
     --sidebar-primary-foreground: #0c1330;
-    --sidebar-accent: #5a4a0e;
-    --sidebar-accent-foreground: #eceef4;
-    --sidebar-border: #2f3546;
+    --sidebar-accent: #1e2a4a;
+    --sidebar-accent-foreground: #eceff6;
+    --sidebar-border: #252e42;
     --sidebar-ring: #8ea4ff;
 
-    --tag-accurate: #2b4b4e;
-    --tag-unsupported: #523b52;
-    --tag-vague: #4c473a;
+    --stage-dot: #263047;
+    --tag-accurate: #1f473e;
+    --tag-unsupported: #542847;
+    --tag-vague: #4d421e;
     --note-accurate: #5fd3ab;
     --note-unsupported: #ff8fbf;
     --note-vague: #e6c25a;
-    --heat-1: #1f2539;
-    --heat-1-ink: #eceef4;
-    --heat-2: #25315f;
-    --heat-2-ink: #eceef4;
-    --heat-3: #2e418f;
-    --heat-3-ink: #eceef4;
+    --heat-1: #1a2033;
+    --heat-1-ink: #eceff6;
+    --heat-2: #222f59;
+    --heat-2-ink: #eceff6;
+    --heat-3: #2d428f;
+    --heat-3-ink: #eceff6;
     --heat-4: #6d87f5;
     --heat-4-ink: #0c1330;
     --heat-5: #8ea4ff;
     --heat-5-ink: #0c1330;
+
+    --evalcn-delta-better: oklch(0.78 0.13 150);
+    --evalcn-delta-worse: oklch(0.72 0.15 27);
   }
 }
 
 /*
  * The display face: page titles, section titles and the wordmark. Archivo at
- * its normal width; the expanded cut read as squashed at headline sizes.
+ * its normal width and bold, not extra bold, so titles sit with the UI.
  */
 @utility display-face {
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.025em;
 }
 
+/* The dotted stage behind a live example, on the landing page and the docs. */
+@utility stage-grid {
+  background-color: var(--muted);
+  background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
 @layer base {
+  :root {
+    /*
+     * The sticky site header: a 2.75rem link, 0.5rem of padding above and
+     * below it, and a 1px border.
+     */
+    --site-header-height: calc(3.75rem + 1px);
+  }
+
+  /*
+   * On pages with the sticky header, anchor jumps, the skip link and focus
+   * scrolling stop below it, never under it. Bare example pages have no
+   * header and keep their normal scrolling.
+   */
+  :root:has([data-site-header]) {
+    scroll-padding-top: var(--site-header-height);
+  }
+
   * {
     @apply border-border;
   }

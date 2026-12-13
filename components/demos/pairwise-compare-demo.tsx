@@ -157,9 +157,13 @@ function ComparisonRun({
         layout={layout}
       />
 
+      {/* Flush, the frame ends here: pad the submitted decision off its
+          bottom edge. */}
       <div
         className={
-          flush ? "space-y-2 px-4 @3xl/page:px-6" : "space-y-2"
+          flush
+            ? "space-y-2 px-4 has-[pre]:pb-5 @3xl/page:px-6"
+            : "space-y-2"
         }
       >
         {/* Always rendered, so screen readers announce the change. */}
@@ -184,26 +188,23 @@ function ComparisonRun({
 
 /**
  * The landing page demo: one synthetic case, blind, with differences, in one
- * frame. The header says the data is synthetic and holds the reset; the
- * footer holds whatever the page passes in, such as the install command.
+ * frame. The header says the data is synthetic and holds the reset.
  */
-export function PairwiseCompareHeroDemo({ footer }: { footer?: ReactNode }) {
+export function PairwiseCompareHeroDemo() {
   const [runCount, setRunCount] = useState(0);
   const demoCase = exampleCases[0];
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border-2 border-primary bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2.5 @3xl/page:px-6">
-        <p className="text-sm">
-          <strong className="font-semibold">Synthetic data.</strong>{" "}
-          <span className="text-muted-foreground">
-            Both responses were written for this site.
-          </span>
+    <div className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b bg-muted/40 px-4 py-2 @3xl/page:px-6">
+        <p className="text-xs text-muted-foreground">
+          <strong className="font-semibold text-foreground">Synthetic data.</strong>{" "}
+          Live interactive demo. Pick an answer and submit to inspect the decision payload.
         </p>
         <button
           type="button"
           onClick={() => setRunCount((count) => count + 1)}
-          className="-mr-2 inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-primary underline-offset-[0.2em] hover:underline"
+          className="-mr-2 inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-semibold text-primary underline-offset-[0.2em] hover:underline"
         >
           Reset comparison
         </button>
@@ -218,12 +219,6 @@ export function PairwiseCompareHeroDemo({ footer }: { footer?: ReactNode }) {
         layout="auto"
         flush
       />
-
-      {footer && (
-        <div className="mt-2 border-t bg-muted px-4 py-5 @3xl/page:px-6">
-          {footer}
-        </div>
-      )}
     </div>
   );
 }
