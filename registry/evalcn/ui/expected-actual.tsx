@@ -62,17 +62,21 @@ export interface ExpectedActualProps {
 const numberFormat = new Intl.NumberFormat("en-US");
 const formatCount = (n: number) => numberFormat.format(n);
 
+/** The invalid alert lists this many problems, then says how many it left out. */
+const MAX_SHOWN_ISSUES = 10;
+
 /**
  * Compact JSON for a validated value, read through own descriptors so no
  * getter or inherited toJSON (an Array subclass can have one) ever runs.
  * JSON.stringify only sees primitives and keys. The output matches
  * JSON.stringify for plain JSON.
  */
-function serializeJson(value: JsonValue): string {
+function serializeJson(value: unknown): string {
   if (typeof value !== "object" || value === null) return JSON.stringify(value);
-  const read = (key: string | number) => Object.getOwnPropertyDescriptor(value, key)?.value as JsonValue;
+  const read = (key: string | number): unknown => Object.getOwnPropertyDescriptor(value, key)?.value;
   if (Array.isArray(value)) {
-    const length = Object.getOwnPropertyDescriptor(value, "length")?.value as number;
+    const length = Object.getOwnPropertyDescriptor(value, "length")?.value;
+    if (typeof length !== "number") return "[]";
     const items: string[] = [];
     for (let index = 0; index < length; index += 1) items.push(serializeJson(read(index)));
     return "[" + items.join(",") + "]";
@@ -157,9 +161,15 @@ export function ExpectedActual({
         <div className="space-y-3 p-4 @min-[32rem]:p-6">
           {heading}
           <div role="alert" className="space-y-1 text-sm text-destructive">
-            {result.issues.map((issue, index) => (
+            {result.issues.slice(0, MAX_SHOWN_ISSUES).map((issue, index) => (
               <p key={index}>{describeExpectedActualIssue(issue)}</p>
             ))}
+            {result.issues.length > MAX_SHOWN_ISSUES ? (
+              <p>
+                And {formatCount(result.issues.length - MAX_SHOWN_ISSUES)} more{" "}
+                {result.issues.length - MAX_SHOWN_ISSUES === 1 ? "problem" : "problems"} not shown.
+              </p>
+            ) : null}
           </div>
         </div>
       </section>
@@ -202,7 +212,7 @@ export function ExpectedActual({
       <div className="space-y-3 p-4 @min-[32rem]:p-6">
         {heading}
         <p className="text-sm">
-          <strong className="font-semibold">{matches ? "Matches" : "Doesn't match"}</strong>{" "}
+          <strong className="font-semibold">{matches ? "Matches." : "Doesn't match."}</strong>{" "}
           <span className="text-muted-foreground">
             {differenceText} {matchText}
           </span>
@@ -214,6 +224,16 @@ export function ExpectedActual({
             onClick={() => setShowMatches((on) => !on)}
             className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:bg-muted"
           >
+            <span
+              aria-hidden="true"
+              className="mr-2 inline-flex size-4 items-center justify-center rounded-[3px] border border-current align-text-bottom"
+            >
+              {showMatches ? (
+                <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M2.5 6.5 5 9l4.5-6" />
+                </svg>
+              ) : null}
+            </span>
             Show matching fields ({formatCount(counts.match)})
           </button>
         ) : null}
@@ -234,7 +254,7 @@ export function ExpectedActual({
               </caption>
               <thead>
                 <tr className="border-y">
-                  <th scope="col" className="sticky left-0 z-10 bg-card px-3 py-2 text-left font-medium text-muted-foreground">
+                  <th scope="col" className="sticky left-0 z-10 min-w-[7rem] bg-card px-3 py-2 text-left font-medium [overflow-wrap:anywhere] text-muted-foreground">
                     Field
                   </th>
                   <th scope="col" className="px-3 py-2 text-left font-medium text-muted-foreground">
@@ -257,8 +277,8 @@ export function ExpectedActual({
                       <th
                         scope="row"
                         className={cn(
-                          "sticky left-0 z-10 px-3 py-2 text-left align-top font-mono text-xs font-medium break-words",
-                          differs ? "bg-muted" : "bg-card",
+                          "sticky left-0 z-10 px-3 py-2 text-left align-top font-mono text-xs font-medium min-w-[7rem] [overflow-wrap:anywhere]",
+                          differs ? "bg-[color-mix(in_oklab,var(--muted)_60%,var(--card))]" : "bg-card",
                         )}
                       >
                         {row.path}

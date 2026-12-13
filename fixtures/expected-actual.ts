@@ -93,8 +93,8 @@ export const expectedActualFixtures: readonly ExpectedActualFixture[] = [
   {
     id: "null-vs-missing",
     label: "Synthetic null and missing fields",
-    expected: { middleName: null, nickname: "Sam", suffix: null },
-    actual: { middleName: null, suffix: "Jr." },
+    expected: { middleName: null, nickname: null },
+    actual: { middleName: null, suffix: null },
   },
   {
     id: "long-text",
@@ -120,10 +120,13 @@ export const expectedActualFixtures: readonly ExpectedActualFixture[] = [
     expected: {
       attachmentDigest: hex(620, null),
       tokens: tokenIds(150, null),
+      // A 60-character path with no break opportunity.
+      deeply: { nested: { path: { with: { no: { break_opportunities_in_this_key_at_all_ever_123: "x" } } } } },
     },
     actual: {
       attachmentDigest: hex(620, 400),
       tokens: { ids: tokenIds(150, 80) },
+      deeply: { nested: { path: { with: { no: { break_opportunities_in_this_key_at_all_ever_123: "y" } } } } },
     },
   },
 ];

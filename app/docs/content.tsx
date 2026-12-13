@@ -794,7 +794,7 @@ export function ScoringCallCheck() {
       actual={actual}
       // 0.912 and 0.915 are within 0.01, so they match. Defaults to 0.
       tolerance={0.01}
-      // Start with the matching fields shown. Defaults to false.
+      // Set to true to start with the matching fields shown. Defaults to false.
       defaultShowMatches={false}
     />
   );
@@ -820,8 +820,6 @@ type ExpectedActualRow =
   | { pointer: string; path: string; status: "missing"; expected: JsonValue }
   | { pointer: string; path: string; status: "unexpected"; actual: JsonValue };
 
-// compareExpectedActual(expected, actual, { tolerance, limits }) returns one of
-// these. describeExpectedActualIssue(issue) turns an issue into a sentence.
 type JsonSide = "expected" | "actual";
 
 type ExpectedActualIssue =
@@ -837,6 +835,8 @@ type ExpectedActualIssue =
   | { type: "invalid-tolerance" }
   | { type: "invalid-limit"; limit: "maxNodes" | "maxRows" | "maxValueLength" };
 
+// compareExpectedActual(expected, actual, { tolerance, limits }) returns one of
+// these. describeExpectedActualIssue(issue) turns an issue into a sentence.
 type ExpectedActualResult =
   | { status: "invalid"; issues: readonly ExpectedActualIssue[] }
   | { status: "too-large"; nodes: "more-than"; maxNodes: number }
@@ -3669,9 +3669,9 @@ export const componentDocs = {
           action: "On the toggle, shows or hides the fields that match.",
         },
         {
-          keys: [["ArrowLeft"], ["ArrowRight"], ["ArrowUp"], ["ArrowDown"]],
+          keys: [["ArrowLeft"], ["ArrowRight"]],
           action:
-            "With the table region focused, scrolls it sideways or down, so a wide value can be read.",
+            "With the table region focused, scrolls it sideways, so a wide value can be read.",
         },
       ],
       note: "The table is read-only. Nothing in it is a control, so the only tab stops are the toggle and the scroll region.",
@@ -3709,7 +3709,7 @@ export const componentDocs = {
         id: "null-vs-missing",
         title: "Null against missing",
         description:
-          "A middle name that is null on both sides matches. A nickname that is only expected is Missing, and a suffix that is only in the actual value is Not expected. The absent side reads \"Not present\".",
+          "A middle name that is null on both sides matches. A nickname that is null in the expected value and absent from the actual one is Missing, and a suffix that is absent from the expected value but null in the actual one is Not expected. The absent side reads \"Not present\".",
         example: <ExpectedActualNullState />,
       },
       {
@@ -3748,7 +3748,7 @@ export const componentDocs = {
         announces the field for every value.
       </>,
       "Every result is a word as well as a symbol: Match, Different, Missing or Not expected. Differing rows also have a tinted background, but nothing depends on the tint. An absent value reads \"Not present\".",
-      "The summary line is plain text above the table, so the verdict and the counts come before the rows. Rows and characters left out are announced in text too.",
+      "The summary line is plain text above the table, so the verdict and the counts come before the rows. Rows and characters left out are stated in text too.",
       "The matching-fields toggle is a button with aria-pressed. It has a visible focus ring.",
       "A table wider than its container scrolls inside its own region. The region is a tab stop, so keyboard users can scroll it, and the field names stay in view on the left.",
       "Rejected input is an alert that says what is wrong in words. For a problem inside a value, it names the side and the path too.",
@@ -3761,8 +3761,10 @@ export const componentDocs = {
       "Decide what \"expected\" means for your task. It might be a reference answer, a schema example or the last good run. The table says what differs and not whether that is acceptable.",
       <>
         Raise <code>limits.maxNodes</code> deliberately if your values are
-        large, and only as far as you need. Every value up to the limit is
-        checked on each render.
+        large, and only as far as you need. The comparison reruns
+        whenever <code>expected</code>, <code>actual</code>,{" "}
+        <code>tolerance</code> or a limit changes identity, so pass stable
+        values: parse outside render, or memoize.
       </>,
       "Give each comparison its own label when several share a page, so each table and region has a distinct name.",
       "Treat model output as untrusted. Values are shown as plain text, and you shouldn't build markup from them.",
@@ -3778,7 +3780,9 @@ export const componentDocs = {
       "Inputs with more than limits.maxNodes values aren't compared at all.",
       "The table shows at most limits.maxRows rows, and each value up to limits.maxValueLength characters. The summary and the counts still cover everything.",
       "A Proxy can't be detected, and it's outside the supported contract. Its traps may run code when the value is read.",
-      "Objects from another realm, such as an iframe, are rejected as non-plain objects.",
+      "Plain objects from another realm, such as an iframe, are rejected as non-plain objects. Arrays from another realm are accepted.",
+      "Data typed with an interface doesn't satisfy JsonValue. Declare such shapes with a type alias, or pass parsed JSON.",
+      "Invisible and bidirectional characters, such as a zero-width space or a right-to-left override, are shown as they are. Two values can look the same and still be marked Different.",
       "Invalid input is rejected, not repaired: a value that isn't JSON, a cycle, a number that isn't finite, a bad tolerance or a bad limit each shows an alert that says why.",
       "No virtualization. The rows you allow are drawn in full.",
     ],

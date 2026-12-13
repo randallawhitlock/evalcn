@@ -109,6 +109,31 @@ test.describe("Expected / Actual", () => {
     expect(widths.document).toBeLessThanOrEqual(widths.viewport);
   });
 
+  test("keeps the Field column bounded when a path has no break opportunity", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await gotoExample(page, { fixture: "long-compact", width: "320" });
+    // A 60-character path with no break opportunity must not push every value
+    // out of view: the Field column stays inside the scroll region and a value
+    // cell still shows beside it.
+    const region = page.getByRole("region", { name: "Synthetic long compact values" });
+    const box = await region.boundingBox();
+    if (!box) throw new Error("The region has no layout.");
+    const fieldCells = page.locator("thead th:first-child, tbody th");
+    const fieldCount = await fieldCells.count();
+    expect(fieldCount).toBeGreaterThan(1);
+    for (let index = 0; index < fieldCount; index += 1) {
+      const cell = await fieldCells.nth(index).boundingBox();
+      if (!cell) throw new Error("A Field cell has no layout.");
+      expect(cell.x).toBeGreaterThanOrEqual(box.x - 0.5);
+      expect(cell.x + cell.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
+    }
+    const column = await page.locator("tbody th").first().boundingBox();
+    const value = await page.locator("tbody tr").first().locator("td").first().boundingBox();
+    if (!column || !value) throw new Error("A cell has no layout.");
+    const visibleWidth = Math.min(value.x + value.width, box.x + box.width) - Math.max(value.x, column.x + column.width);
+    expect(visibleWidth).toBeGreaterThan(0);
+  });
+
   test("caps rows and truncates values, and says so in text", async ({ page }) => {
     await gotoExample(page, { fixture: "many-rows" });
     await expect(page.locator("tbody tr")).toHaveCount(500);

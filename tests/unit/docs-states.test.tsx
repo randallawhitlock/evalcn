@@ -422,8 +422,17 @@ describe("component docs content", () => {
 
   it("separates null from an absent key in the null state", () => {
     render(<ExpectedActualNullState />);
-    expect(screen.getAllByText("Missing").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Not present").length).toBeGreaterThan(0);
+    const cells = (name: RegExp) =>
+      within(screen.getByRole("row", { name }))
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent?.replace(/\s+/g, " ").trim());
+    // The result cell leads with an aria-hidden glyph, so match its word at the end.
+    const [nicknameExpected, nicknameActual, nicknameResult] = cells(/nickname/);
+    expect([nicknameExpected, nicknameActual]).toEqual(["null", "Not present"]);
+    expect(nicknameResult).toMatch(/Missing$/);
+    const [suffixExpected, suffixActual, suffixResult] = cells(/suffix/);
+    expect([suffixExpected, suffixActual]).toEqual(["Not present", "null"]);
+    expect(suffixResult).toMatch(/Not expected$/);
   });
 
   it("explains a cycle, NaN and a getter in the invalid state", () => {

@@ -700,6 +700,25 @@ describe("expected / actual comparison", () => {
     });
   });
 
+  it("reports too-large even when the expected side already has an issue", () => {
+    expect(compareExpectedActual({ f: () => 1 }, [1, 2, 3, 4, 5], { limits: { maxNodes: 3 } })).toEqual(tooLarge(3));
+  });
+
+  it("leaves row values whole, since maxValueLength is a display limit", () => {
+    const long = "x".repeat(50);
+    const r = compareExpectedActual(long, "y", { limits: { maxValueLength: 5 } });
+    expect(rows(r)[0]).toMatchObject({ status: "different", expected: long, actual: "y" });
+  });
+
+  it("rejects an untyped null or string tolerance", () => {
+    for (const tolerance of [null, "0.5"]) {
+      expect(compareExpectedActual(1, 1, { tolerance: tolerance as unknown as number })).toEqual({
+        status: "invalid",
+        issues: [{ type: "invalid-tolerance" }],
+      });
+    }
+  });
+
   it("returns every row whatever maxRows says", () => {
     const r = compareExpectedActual([1, 2, 3], [4, 5, 6], { limits: { maxRows: 1 } });
     expect(rows(r)).toHaveLength(3);

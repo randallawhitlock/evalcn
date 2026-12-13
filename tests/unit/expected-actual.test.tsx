@@ -22,7 +22,7 @@ describe("ExpectedActual", () => {
         actual={{ a: 1, b: 9, d: 4, e: 5 }}
       />,
     );
-    expect(screen.getByText("Doesn't match")).toBeInTheDocument();
+    expect(screen.getByText("Doesn't match.")).toBeInTheDocument();
     expect(
       screen.getByText("3 differences: 1 different, 1 missing, 1 not expected. 2 fields match.", { exact: false }),
     ).toBeInTheDocument();
@@ -35,7 +35,8 @@ describe("ExpectedActual", () => {
 
   it("says Matches when everything matches", () => {
     render(<ExpectedActual label="Demo" expected={{ a: 1 }} actual={{ a: 1 }} />);
-    expect(screen.getByText("Matches")).toBeInTheDocument();
+    expect(screen.getByText("Matches.")).toBeInTheDocument();
+    expect(screen.getByText("No differences.", { exact: false })).toBeInTheDocument();
   });
 
   it("hides matching rows until the toggle is pressed", () => {
@@ -181,6 +182,47 @@ describe("ExpectedActual", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The actual value at x is a getter or setter, so it wasn't read.");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(getter).not.toHaveBeenCalled();
+  });
+
+  it("bounds the invalid alert at 10 problems and counts the rest", () => {
+    const bad = Array.from({ length: 1_244 }, () => Number.NaN);
+    render(<ExpectedActual label="Demo" expected={bad} actual={[]} />);
+    const alert = screen.getByRole("alert");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    const lines = within(alert).getAllByText(/./);
+    expect(lines.filter((line) => /isn't finite/.test(line.textContent ?? ""))).toHaveLength(10);
+    expect(within(alert).getByText("And 1,234 more problems not shown.")).toBeInTheDocument();
+  });
+
+  it("says problem, not problems, for one left out", () => {
+    render(<ExpectedActual label="Demo" expected={new Array<number>(11).fill(Number.NaN)} actual={[]} />);
+    expect(screen.getByText("And 1 more problem not shown.")).toBeInTheDocument();
+  });
+
+  it("shows an invalid limit as an alert", () => {
+    render(<ExpectedActual label="Demo" expected={[1]} actual={[2]} limits={{ maxRows: 0 }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("The maxRows limit has to be a whole number of 1 or more.");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("applies maxRows with the toggle on", () => {
+    render(
+      <ExpectedActual label="Demo" expected={[1, 2, 3, 4]} actual={[1, 2, 3, 5]} limits={{ maxRows: 2 }} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show matching fields (3)" }));
+    expect(bodyRows()).toHaveLength(2);
+    expect(screen.getByText("Showing the first 2 of 4 rows.")).toBeInTheDocument();
+  });
+
+  it("marks the toggle's state with a check that isn't read out", () => {
+    render(<ExpectedActual label="Demo" expected={mixedExpected} actual={mixedActual} />);
+    const toggle = screen.getByRole("button", { name: "Show matching fields (2)" });
+    expect(toggle.querySelector("svg")).toBeNull();
+    fireEvent.click(toggle);
+    const check = toggle.querySelector("svg");
+    expect(check).not.toBeNull();
+    expect(check?.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Show matching fields (2)" })).toBe(toggle);
   });
 
   it("has no axe violations, toggled and untoggled", async () => {
