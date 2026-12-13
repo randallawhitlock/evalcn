@@ -8,6 +8,7 @@
  */
 
 import type { CompareResponse } from "../registry/evalcn/ui/pairwise-compare";
+import type { ScoreDeltaProps } from "../registry/evalcn/ui/score-delta";
 
 export type EvaluatorType = "human" | "llm" | "code";
 
@@ -90,4 +91,10 @@ export interface LeaderboardEntry {
   label: string;
   sampleSize?: number;
   metrics: Readonly<Record<string, number | null>>;
+}
+
+/** One entry in the Score Delta fixtures: a stable id and the component's props. */
+export interface ScoreDeltaFixture {
+  id: string;
+  props: ScoreDeltaProps;
 }
