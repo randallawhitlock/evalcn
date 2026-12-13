@@ -52,7 +52,9 @@ Span Annotator constitutes the third release wave.
 
 Releases: v0.1 preview (Pairwise Compare), v0.2 Rubric Scorer, v0.3 public launch (Review Queue and a Human Review Workbench block), v0.4 Eval Matrix and Model Leaderboard, v0.5 Span Annotator.
 
-Do not implement future components prematurely. Backlog components (Score Delta, Confidence Rating, Expected / Actual, Rubric Builder and others in the project packet) are not started without the owner's go-ahead.
+Backlog wave, approved 2026-12-12: 7. score-delta, 8. expected-actual, 9. rubric-builder (block), 10. confidence-rating, 11. eval-run-summary (block). Releases: v0.6 Score Delta and Expected / Actual, v0.7 Rubric Builder and Confidence Rating, v0.8 Eval Run Summary.
+
+Do not implement future components prematurely. Backlog components (Response Feedback, Multi-response Compare and others in the project packet) are not started without the owner's go-ahead.
 
 ### Shared API conventions
 
@@ -97,6 +99,7 @@ Missing data is `null`, never `0`, `""` or `NaN`, in every component. Missing va
   - Numeric criteria declare `min`, `max` and a direction. `min` and `max` must be finite, with `max > min`.
   - Boolean and categorical criteria join the aggregate only through an explicit numeric mapping that covers every option.
 - Weights must be finite and nonnegative. Rubric ids must be unique and non-empty.
+- Criterion, anchor, option and boolean labels, when given, are non-empty. Issues carry optional `criterionIndex`, `field` and `index` locations.
 - Reject an invalid rubric explicitly, and say why. Never repair it silently.
 - Aggregation:
   - Score each eligible criterion as `s = (x - min) / (max - min)`. When lower is better, use `1 - s`.
@@ -142,6 +145,61 @@ Missing data is `null`, never `0`, `""` or `NaN`, in every component. Missing va
 - Selections snap to grapheme boundaries.
 - Overlapping spans are rejected in the first release, and that policy is documented.
 
+**Score Delta.** A display component that shows one metric's value against a baseline, with the change and a verdict in words. It has a `value` prop (the metric's number). It has no `mode`, no `onValueChange` and no completion or decision helper, because it collects no judgment. Its docs say why, as Eval Matrix's do.
+
+- `kind` is `"share"` or `"number"`. A share is a fraction in [0, 1]. A number needs a `format`, and omitting it must fail to compile.
+- `tolerance` is in the value's own units (a fraction for shares), finite and >= 0. Verdict: `|delta| <= tolerance` is `unchanged`. Otherwise the metric's direction decides: better or worse, or higher or lower for a neutral metric. The verdict is a visible word in every layout, never color or a glyph alone.
+- A share's change is in percentage points, never a relative percentage. A share's change that rounds to zero at `precision` decimal places of points, while the verdict isn't `unchanged`, shows as less than the smallest step at that precision (0.1 points by default), with the delta's sign. It is never shown as a signed zero. Number changes get no such rule.
+- A number's relative change is `delta / |baseline|`. It is computed for every number, shown only on request, and is a discriminated state, never a nullable number: available, unavailable because the baseline is 0, unavailable because the ratio, as a percentage, isn't finite or is 1e21 or more in magnitude, or not applicable for a share. An unavailable relative change reads as text, never `Infinity`, `NaN` or exponent form.
+- A `null` value reads "No result". A `null` baseline shows the value and "No baseline". Neither has a change or a verdict.
+- Reject with a reason in words, in place of the delta: a non-finite value or baseline, a share outside [0, 1], an invalid tolerance or precision, an empty label, or a change (`value - baseline`) that isn't finite. Derived values are validated, not just the inputs. Never clamp or coerce.
+
+**Expected / Actual.** A display component that compares an expected JSON value with an actual one, field by field, in a native table. It has no `mode`, no `value` or `onValueChange`, and no completion or decision helper, because it collects no judgment. Its docs say why.
+
+- JSON `null` is a value. Missing means an absent key. The docs say so, because `null` means missing elsewhere in evalcn.
+- Object key order is ignored. Arrays compare by index.
+- Leaves compare strictly: same type, and `===` (so `0` and `-0` match). Numbers match within a finite, nonnegative `tolerance`. Strings compare exactly, with no trimming, case folding or Unicode normalization.
+- Statuses are `match`, `different`, `missing` (in expected only) and `unexpected` (in actual only). Each is a word, not color.
+- Two empty containers of the same kind match. A structural mismatch (object against array, or a container against a primitive) is one `different` row. A missing or unexpected subtree is one row at its root. The comparison does not descend into either.
+- Row identity is the RFC 6901 JSON Pointer, with `~0` and `~1` escaping. Keys such as `__proto__` and `constructor` are ordinary keys.
+- Input is read only through `Reflect.ownKeys` and own property descriptors, never `obj[key]`, so a getter never runs. Reject, with the path where it breaks, before any comparison runs: `undefined`, functions, symbols, bigints, `NaN` and infinities, non-plain objects, cycles, nesting deeper than 100, sparse arrays, arrays with extra properties, symbol keys, getters and setters, non-enumerable keys on plain objects, an invalid tolerance or limit. A cycle never overflows the stack. A `Proxy` can't be detected and is outside the supported contract.
+- Size limits are explicit and configurable. `maxNodes` (default 10,000, counted across both values) bounds validation and comparison: past it the result is `too-large` and no rows are built. `maxRows` (default 500) and `maxValueLength` (default 2,000 characters) limit display only, and say in text what isn't shown. The verdict, the counts and matching always cover every row and full values.
+- The verdict ("Matches" or "Doesn't match") and the counts are in text.
+
+**Rubric Builder.** A block for writing or revising a `Rubric`, the type Rubric Scorer consumes. It installs Rubric Scorer's files unchanged. It has form and embedded modes.
+
+- The controlled `value` is a draft whose numeric fields are strings, so a half-typed number is representable. `getRubricBuilderDecision` returns a real `Rubric`, or `null` when the draft is incomplete. Completion stays pure.
+- There is one validator. Completion parses the draft, then runs Rubric Scorer's `validateRubric`. The builder never accepts a rubric the scorer rejects, or the reverse. Each issue maps back to its criterion and field.
+- A criterion that came from an existing rubric keeps its id, and each existing categorical option keeps its value. They are read-only, unless they were empty or duplicated when the rubric was loaded, so a person can fix them. The lock is decided at load time, so a new id that copies a locked one is the duplicate, and never unlocks it. The rubric id stays editable. Versioning is the consumer's job.
+- A boolean or categorical criterion that is not scored has no mapping, so it stays out of the aggregate. When it is scored, every option needs a score.
+- Weights show as shares of the total over the numeric criteria and the boolean or categorical ones with a mapping, whatever their weight. The others say they don't count toward the score, and a total of 0 says so in text.
+- An optional test run renders Rubric Scorer's own result, so the aggregate comes from the scorer's code. One test at a time. A result for an earlier draft is labeled. Nothing updates after unmount.
+- Removing a non-blank item, or changing a criterion's kind, needs an inline, non-modal confirmation. When a saved score may reference the item, the confirmation says so. Ordering uses buttons, not drag and drop.
+- A rejected save keeps the draft.
+- `compareRubricRevisions(previous, next)` validates both rubrics and classifies each change by the scorer's own math. A change is breaking when an answer valid under `previous` becomes invalid or normalizes to a different `s`, or when the weighted, eligible criteria or their weights change. `comparable` means no breaking change. Given a `publishedRubric`, the builder reports the breaking changes under a polite status summary without blocking saving, and form-mode `onSubmit` receives the comparison. Issuing a new rubric id or version stays the consumer's job.
+
+**Confidence Rating.** A judgment component for a reviewer's confidence in their own judgment. It is not a marker of model uncertainty.
+
+- The scale is ordinal, ordered least to most confident, with 2 to 7 levels. The decision is `{ level, position, size, scaleId?, reason? }`: the level's `value`, its 1-based `position` and the scale's `size`. It never carries an invented interval number.
+- Reject: fewer than 2 or more than 7 levels, an empty or duplicate level value, an empty label, a blank `scaleId`, a reason rule that names no level, a `value.level` that is not in the scale.
+- The reason rule is `"off"`, `"optional"`, `"required"`, or required at or below a named level. The reason field is never trimmed or rewritten. The decision carries the trimmed reason, and only when it is non-empty and the rule isn't `"off"`.
+- Reason rules apply only once a level is chosen. When `required` is false and no level is chosen, completion is complete whatever the reason rule says, and the decision is `{ level: null }` (with `scaleId` when given). It never carries a reason.
+- An optional `scaleId`, non-empty when given, is copied into every decision. Positions from differently configured scales aren't comparable, and `scaleId` is how a consumer tells them apart.
+- Native radios, no shortcuts.
+
+**Eval Run Summary.** A display block that summarizes one run, optionally against a baseline run. It installs Score Delta's files unchanged. It has no `mode`.
+
+- It computes exactly one figure, the pass rate. Duration, cost and mean score appear only as metrics the consumer supplies.
+- `erroredCases` is required (`"count-as-failed"` or `"exclude"`), because either default would invent a methodology. The formula is stated in text next to the figure.
+- Pass rate is `passed / (passed + failed + errored)` with `"count-as-failed"` and `passed / (passed + failed)` with `"exclude"`. Skipped cases are never in the denominator. It is `null` when its denominator is 0. `counts: null` reads as text.
+- Counts must be nonnegative safe integers, and their total and the pass-rate denominator must be safe integers too. Otherwise the counts are rejected.
+- Metrics pair with the baseline's by `id`. A pair whose `kind` or `direction` differs is a configuration error. A metric the baseline lacks shows "No baseline", unless the runs' datasets differ, when it reads as not compared like every other metric. A baseline-only metric is listed.
+- A `number` metric declares a non-empty `unit`, and any metric may declare a non-empty `methodId`. A pair whose unit or method differs, including a method given on one side only, is shown but not compared, with the reason in text. A kind or direction mismatch contradicts the consumer's own metric definition. A unit or method change can be real history.
+- A run may declare a non-empty `datasetId`. With a baseline, the summary says in text whether the datasets are the same, different or not confirmed. When both are given and differ, nothing is compared: no metric delta and no pass-rate delta.
+- Run ids and metric ids are non-empty, metric ids are unique within a run, and a run and its baseline must not share an id. Anything Score Delta rejects is rejected too.
+- When the total cases differ between run and baseline, a visible note says the figures cover different cases.
+- Verdict words describe direction only. The block makes no significance claim.
+
 ## Architecture
 
 Installable component source belongs in registry/evalcn/.
@@ -178,6 +236,11 @@ Approved additional component dependencies:
 - Evaluation Matrix: none initially
 - Model Leaderboard: none initially
 - Span Annotator: none initially
+- Score Delta: none
+- Expected / Actual: none
+- Rubric Builder: none
+- Confidence Rating: none
+- Eval Run Summary: none
 
 Use native HTML tables before introducing TanStack Table.
 
