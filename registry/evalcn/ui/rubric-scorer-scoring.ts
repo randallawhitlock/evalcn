@@ -205,8 +205,9 @@ export interface RubricScorerDecisionOptions {
 export const DEFAULT_WEIGHT = 1;
 
 // ── Validation ──────────────────────────────────────────────────────
-function isBlank(text: string): boolean {
-  return text.trim() === "";
+function isBlank(text: unknown): boolean {
+  // Untyped callers can pass null or a number: report them, never throw.
+  return typeof text !== "string" || text.trim() === "";
 }
 
 function isUnitInterval(n: number): boolean {
@@ -323,6 +324,16 @@ function validateCategoricalCriterion(
       );
     }
   }
+}
+
+/** Reads a criterion's entry by own key, so "constructor" is not inherited. */
+function entryOf(
+  value: RubricScorerValue,
+  criterionId: string,
+): RubricScorerValue[string] | undefined {
+  return Object.prototype.hasOwnProperty.call(value, criterionId)
+    ? value[criterionId]
+    : undefined;
 }
 
 export function validateRubric(rubric: Rubric): RubricValidation {
@@ -468,7 +479,7 @@ export function scoreRubric(
   const criteria: CriterionScore[] = [];
   let provisional = false;
   for (const criterion of rubric.criteria) {
-    const answer = value[criterion.id]?.answer ?? UNSCORED;
+    const answer = entryOf(value, criterion.id)?.answer ?? UNSCORED;
     const weight = criterion.weight ?? DEFAULT_WEIGHT;
     let normalized: number | null = null;
     if (answer.status === "unscored") {
@@ -519,11 +530,16 @@ export function scoreRubric(
   };
 }
 
-export function getRubricScorerCompletion(
+/**
+ * Completion from a score already computed for the same rubric and value.
+ * Internal: not re-exported by rubric-scorer.tsx, so it is not public API.
+ * Shared by getRubricScorerCompletion and the components, so one render
+ * scores once and both use the same logic.
+ */
+export function completionFromScore(
   rubric: Rubric,
-  value: RubricScorerValue,
+  score: RubricScore,
 ): RubricScorerCompletion {
-  const score = scoreRubric(rubric, value);
   if (score.status !== "scored") return score;
   const unscored = rubric.criteria
     .filter(
@@ -534,6 +550,13 @@ export function getRubricScorerCompletion(
   return unscored.length > 0
     ? { status: "incomplete", unscored }
     : { status: "complete" };
+}
+
+export function getRubricScorerCompletion(
+  rubric: Rubric,
+  value: RubricScorerValue,
+): RubricScorerCompletion {
+  return completionFromScore(rubric, scoreRubric(rubric, value));
 }
 
 export function getRubricScorerDecision(
@@ -550,7 +573,7 @@ export function getRubricScorerDecision(
     responseId: options?.responseId ?? null,
     rubricId: rubric.id,
     criteria: score.criteria.map((c) => {
-      const rationale = (value[c.criterionId]?.rationale ?? "").trim();
+      const rationale = (entryOf(value, c.criterionId)?.rationale ?? "").trim();
       return {
         criterionId: c.criterionId,
         answer: c.answer,

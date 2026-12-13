@@ -1614,7 +1614,7 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         description:
-          "Form mode only. Shows a pending state from outside and disables the controls.",
+          "Form mode only. Shows a pending state from outside and disables the controls. While it is true, a failed submit's error message stays hidden until it clears.",
       },
       {
         name: "showValidation",
@@ -1717,7 +1717,8 @@ export const componentDocs = {
         native number input, with anchor descriptions as visible text.
       </>,
       "Aggregate, provisional state, missing results and unmapped criteria are all stated in words. A missing aggregate reads as \"No result\", never as a number.",
-      "Submission errors and rubric problems appear in an alert.",
+      "Submission errors and rubric problems appear in an alert. While a submit is pending, the error is hidden, so it never shares the screen with \"Submitting...\".",
+      "Each optional criterion has its own Clear answer button, and the criterion's label is part of its accessible name, such as \"Clear answer for Tone\".",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],

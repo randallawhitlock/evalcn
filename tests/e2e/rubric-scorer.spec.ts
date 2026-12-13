@@ -238,6 +238,37 @@ test.describe("Rubric Scorer", () => {
     await expect(notes.getByRole("radio", { checked: true })).toHaveCount(0);
   });
 
+  test("stores typed decimals and negatives exactly in the number input", async ({
+    page,
+  }) => {
+    await gotoExample(page, { fixture: "decimal" });
+
+    const input = page.getByRole("spinbutton", { name: /Score from -50 to 50/ });
+    const submit = page.getByRole("button", { name: "Submit scores" });
+    const submitted = page.getByTestId("submitted");
+    const typeAndSubmit = async (text: string) => {
+      await input.clear();
+      await input.pressSequentially(text);
+      await submit.focus();
+      await page.keyboard.press("Control+Enter");
+    };
+    const storedValue = async () => {
+      const decision = JSON.parse((await submitted.textContent()) ?? "null") as {
+        criteria: { answer: { value: number } }[];
+      } | null;
+      return decision?.criteria[0].answer.value ?? null;
+    };
+
+    // "1.05" used to be stored as 15 and "-0.5" as 0.5.
+    await typeAndSubmit("1.05");
+    await expect.poll(storedValue).toBe(1.05);
+    await expect(input).toHaveValue("1.05");
+
+    await typeAndSubmit("-0.5");
+    await expect.poll(storedValue).toBe(-0.5);
+    await expect(input).toHaveValue("-0.5");
+  });
+
   test("submits with Enter on the focused button and announces success", async ({
     page,
   }) => {
