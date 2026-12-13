@@ -4,15 +4,17 @@
 
 **Goal:** Give Rubric Scorer's issues exact locations and reject empty labels (WP-11a). Then ship the Rubric Builder block (WP-11) and the Confidence Rating component (WP-12).
 
-**Architecture:** WP-11a changes one published file, `rubric-scorer-scoring.ts`, additively except for the new `empty-label` rejection. Rubric Builder is a `registry:block` that installs its own two files plus Rubric Scorer's two files unchanged, the way the Human Review Workbench does. Its controlled value is a string-typed draft, and `getRubricBuilderDecision` turns that draft into a real `Rubric`. Confidence Rating is a standard judgment component with form and embedded modes. WP-12 is independent of WP-11a and WP-11.
+**Architecture:** WP-11a changes one published file, `rubric-scorer-scoring.ts`, additively except for the new `empty-label` rejection. Rubric Builder is a `registry:block` that installs its own two files plus Rubric Scorer's two files unchanged, the way the Human Review Workbench does. Its controlled value is a string-typed draft, and `getRubricBuilderDecision` turns that draft into a real `Rubric`. It also compares a revised rubric with the published one, using the scorer's own math to say which changes affect saved scores. Confidence Rating is a standard judgment component with form and embedded modes. WP-12 is independent of WP-11a and WP-11.
 
 **Tech Stack:** React 19, strict TypeScript, Next.js 15 App Router, Tailwind CSS v4 with shadcn tokens, Vitest with Testing Library and jest-axe, Playwright with @axe-core/playwright, shadcn CLI 4.24, pnpm.
 
-**Spec:** `docs/superpowers/specs/2026-12-12-backlog-wave-design.md`, sections 3 and 4, "Rubric Scorer changes (WP-11a)" and the owner decisions at the top. AGENTS.md (after WP-8) wins any disagreement.
+**Spec:** `docs/superpowers/specs/2026-12-12-backlog-wave-design.md`, sections 3 and 4, "Rubric Scorer changes (WP-11a)" and the owner decisions at the top, including the parts marked "(revised 2026-12-13)". AGENTS.md (after WP-8) wins any disagreement.
+
+**Revised 2026-12-13.** This plan follows the owner's rulings on the first external review. The WP-11 tasks gained number syntax, overflow-safe weight shares, revision comparison and sample identity for test results. The WP-12 tasks gained the reason-rule timing and `scaleId`. Two tasks were split so that each stays one implementer's work: Task 2 is now 2a (draft model) and 2b (revision comparison), and Task 3 is now 3a (editor) and 3b (changes from the published rubric). Tasks 4 to 11 keep their numbers.
 
 ## Global Constraints
 
-- Everything in the v0.6 plan's Global Constraints applies here too (`docs/superpowers/plans/2026-12-13-v06-score-delta-expected-actual.md`): file headers, no dependencies, `null` for missing, explicit rejection, visible words, `@container`, Playwright rules, smoke, generated registry JSON, synthetic fixtures, docs navigation, clean room, copy.
+- Everything in the v0.6 plan's Global Constraints applies here too (`docs/superpowers/plans/2026-12-13-v06-score-delta-expected-actual.md`): file headers, no dependencies, `null` for missing, explicit rejection, visible words, `@container`, Playwright rules, smoke, generated registry JSON, synthetic fixtures, en-US number grouping in copy, docs navigation, clean room, copy.
 - Shared judgment props are exactly `mode?: "form" | "embedded"`, `value`, `onValueChange`, `disabled`, `submitting` (form), `showValidation` (embedded), `onSubmit` (form), `onError` (form). Mode-only props are `never` in the other mode. Model the union on `RubricScorerFormProps` / `RubricScorerEmbeddedProps` in `registry/evalcn/ui/rubric-scorer.tsx`.
 - Decision helpers return `null` when the value isn't complete, as `getRubricScorerDecision` does.
 - `onError` is called after the component has settled its own submit state. If it throws, report with `globalThis.reportError` (falling back to `console.error`), as Rubric Scorer does.
@@ -23,11 +25,14 @@
 
 ## Review Focus
 
-1. A rubric whose two criteria both have blank ids. Expected: the scorer reports each issue with its own `criterionIndex`, and the builder marks each criterion's own id field, not just the first. Pinned in Tasks 1 and 2.
-2. A numeric field left as "-" or "" while other fields are valid. Expected: one `not-a-number` issue on that field only. There's no duplicate `non-finite-bound` issue for it, the decision is `null`, and Save is blocked with the summary. Pinned in Task 2.
-3. A test result that resolves after the draft changed, or after the builder unmounted. Expected: shown with "This result is for an earlier version of the rubric." in the first case, with no state update and no console error in the second. Pinned in Task 5.
-4. `rubricToBuilderValue` on an incoming rubric with duplicate criterion ids or a duplicate option value. Expected: those ids and values come in editable (not locked), so the person can fix them, while valid existing ones stay locked. Pinned in Task 2.
+1. A rubric whose two criteria both have blank ids. Expected: the scorer reports each issue with its own `criterionIndex`, and the builder marks each criterion's own id field, not just the first. Pinned in Tasks 1 and 2a.
+2. A numeric field left as "-" or "" while other fields are valid. Expected: one `not-a-number` issue on that field only. There's no duplicate `non-finite-bound` issue for it, the decision is `null`, and Save is blocked with the summary. Pinned in Task 2a.
+3. A test result that resolves after the draft changed, after the picked sample changed, or after the builder unmounted. Expected: the result says "Tested on: {label}", with "This result is for an earlier version of the rubric." or "This result is for {label}, not the sample now selected." as they apply, and after unmount no state update and no console error. Pinned in Task 5.
+4. `rubricToBuilderValue` on an incoming rubric with duplicate criterion ids or a duplicate option value. Expected: those ids and values come in editable (not locked), so the person can fix them, while valid existing ones stay locked. Pinned in Task 2a.
 5. Confidence Rating with `reason: { requiredAtOrBelow: "fair" }` when the level changes from "fair" to "very" after a reason was typed. Expected: the reason is kept in the value, it's no longer required, completion becomes complete, and the decision includes it. Pinned in Task 8.
+6. A published rubric with Accuracy on 1-5, against a draft with 1-10, against one whose only change is the step, and against one that adds a categorical option. Expected: the first is a breaking `criterion-score` change, "Accuracy's range changed from 1-5 to 1-10.". The other two are `presentation` changes, because the scorer neither rejects off-step values nor normalizes an option against the others. Pinned in Task 2b.
+7. Number fields holding "0x10", "1,000", "1e999" and " 4 ". Expected: the first three are `not-a-number` with "Enter a decimal number, such as 4, -1 or 0.5.", and the last parses to 4 while the field still shows " 4 ". Pinned in Task 2a.
+8. Confidence Rating with `required: false`, `reason: "required"` and the value `{ level: null, reason: "" }`. Expected: complete, with the decision `{ level: null }`. Pinned in Task 8.
 
 ---
 
@@ -107,15 +112,15 @@ it("emits the same number of issues per existing code as before", () => {
 
 | File | Responsibility |
 | --- | --- |
-| `registry/evalcn/ui/rubric-builder-state.ts` (create) | Draft types, keys, conversion, completion, decision, issue mapping, weight shares, id slug, locking. No React. |
+| `registry/evalcn/ui/rubric-builder-state.ts` (create) | Draft types, keys, number parsing, conversion, completion, decision, issue mapping, weight shares, id slug, locking, revision comparison. No React. |
 | `registry/evalcn/ui/rubric-builder.tsx` (create) | `RubricBuilder`. Re-exports the state module. Imports `validateRubric`, `scoreRubric` and types from `./rubric-scorer-scoring`, and `RubricScorerResult` from `./rubric-scorer`. |
-| `tests/unit/rubric-builder-state.test.ts`, `tests/unit/rubric-builder.test.tsx`, `tests/unit/rubric-builder.types.test.tsx` (create) | Tests. |
+| `tests/unit/rubric-builder-state.test.ts`, `tests/unit/rubric-builder-revisions.test.ts`, `tests/unit/rubric-builder.test.tsx`, `tests/unit/rubric-builder.types.test.tsx` (create) | Tests. |
 | `fixtures/rubric-builder.ts` (create) | A synthetic existing rubric (one of each kind, one locked categorical option), test samples, and a deterministic fake `onTest`. |
 | `app/examples/rubric-builder-example.tsx`, `tests/e2e/rubric-builder.spec.ts` (create), `app/examples/[slug]/page.tsx` (modify) | Harness and spec. |
 | `components/demos/rubric-builder-demo.tsx`, `components/demos/states/rubric-builder-states.tsx` (create) | Docs. |
 | `registry.json`, `scripts/smoke/rubric-builder.tsx`, `tests/unit/registry-items.test.ts`, `app/docs/content.tsx`, docs nav, `README.md`, `tests/unit/docs-states.test.tsx` | As usual. The item lists four files, and `meta.since` is "0.7.0". |
 
-### Task 2: Rubric Builder state module
+### Task 2a: Rubric Builder draft model
 
 **Files:**
 - Create: `registry/evalcn/ui/rubric-builder-state.ts`
@@ -160,6 +165,8 @@ export function createDraftKey(): string;
 export function emptyRubricBuilderValue(): RubricBuilderValue;          // id "", label "", one new numeric criterion
 export function newCriterionDraft(kind: CriterionDraft["kind"]): CriterionDraft;
 export function rubricToBuilderValue(rubric: Rubric): RubricBuilderValue;
+/** The number a draft field holds, or null when it doesn't match the decimal syntax or isn't finite. */
+export function parseDraftNumber(text: string): number | null;
 export function getRubricBuilderCompletion(value: RubricBuilderValue): RubricBuilderCompletion;
 export function getRubricBuilderDecision(value: RubricBuilderValue): Rubric | null;
 /** Per criterion key, the weight's share of the total, or null when its weight doesn't parse or the total is 0. */
@@ -175,7 +182,12 @@ Rules the tests pin:
   - Numeric: `min: "1"`, `max: "5"`, `step: ""`, `direction: "higher-is-better"`, no anchors.
   - Boolean: empty labels and descriptions, `scored: false`, `trueScore: "1"`, `falseScore: "0"`.
   - Categorical: two blank new options, `scored: false`.
-- Parsing: a numeric string field parses with `Number(text)` only when `text.trim() !== ""` and the result is finite. A blank required number (`min`, `max`, `weight`, an anchor's value, or a score when `scored`) fails as `not-a-number` with copy "{Field name} has to be a number." A blank `step` means no step. A failed field is passed to `validateRubric` as `NaN`, and any `validateRubric` issue on a field that already has a `not-a-number` issue is dropped.
+- Number syntax (`parseDraftNumber`). The syntax is defined here, not inherited from `Number()`.
+  - Trim surrounding whitespace, then accept only `/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/`. Parse the trimmed text with `Number`, and the result must be finite.
+  - Accepted: "4", "-1", "+2", "0.5", ".5", "5.", "1e3", and " 4 " (as 4).
+  - Rejected (`null`): "0x10", "0b1", "0o7", "Infinity", "-Infinity", "NaN", "", " ", "-", ".", "1e", "1,000", "1_000", "1e999".
+  - The draft field keeps exactly what was typed. Only the parse ignores surrounding whitespace.
+- Parsing the draft. A required number (`min`, `max`, `weight`, an anchor's value, or a score when `scored`) that `parseDraftNumber` rejects fails as `not-a-number` on that field, with the message "Enter a decimal number, such as 4, -1 or 0.5." A blank `step` means no step, and a non-blank `step` that doesn't parse is `not-a-number` too. A failed field is passed to `validateRubric` as `NaN`, and any `validateRubric` issue on a field that already has a `not-a-number` issue is dropped.
 - Conversion:
   - Empty `description` is omitted. `step` is omitted when blank.
   - A boolean with both labels blank omits `labels`, and the same goes for `descriptions`. Otherwise `labels` is passed with both strings as typed, so a single blank label reaches `validateRubric`'s `empty-label`.
@@ -186,10 +198,10 @@ Rules the tests pin:
 - `rubricToBuilderValue`:
   - Every criterion and option is `origin: "existing"`, and every number becomes `String(n)`.
   - Boolean `scored` is `scores !== undefined`. Categorical `scored` is whether every option has a `score`.
-  - The round trip `getRubricBuilderDecision(rubricToBuilderValue(r))` deep-equals `r` for every valid rubric in `fixtures/rubrics.ts`, apart from optional fields that were `undefined`.
+  - The round trip `getRubricBuilderDecision(rubricToBuilderValue(r))` deep-equals `r` for every valid rubric in `fixtures/rubrics.ts`, apart from optional fields that were `undefined`. `String(n)` always matches the decimal syntax for a finite `n`, including exponent forms such as "1e+21".
 - Locking: `isIdLocked` is true when the criterion is `existing`, its id is non-blank, and no other criterion in `value` has the same id. `isOptionValueLocked` is the same, within the criterion's options.
 - `slugFromLabel`: lowercase it, replace each run of characters outside `[a-z0-9]` with "-", trim leading and trailing "-", and cut it to 64 characters. So "Factual accuracy (strict)" becomes "factual-accuracy-strict", and "" stays "".
-- `getWeightShares`: the denominator is the sum of the weights that parse and are at least 0.
+- `getWeightShares` is overflow-safe. A valid weight is one that `parseDraftNumber` accepts and that is at least 0. Divide every valid weight by the largest valid weight before summing, the same way `scoreRubric` does. Each valid weight's share is its scaled weight over the scaled sum. When there is no valid weight, or the largest is 0, every share is `null`. An invalid weight's share is `null`.
 
 - [ ] **Step 1: Write the failing tests**, one `it` per rule above, with the exact values given. Add:
 
@@ -197,28 +209,211 @@ Rules the tests pin:
 it("reports a blank min once, as not-a-number, and no non-finite-bound", () => {
   const value = withCriterion(numericDraft({ min: "" }));
   const issues = invalid(getRubricBuilderCompletion(value));
-  expect(issues.filter((i) => i.criterionKey === value.criteria[0].key).map((i) => [i.code, i.field]))
-    .toEqual([["not-a-number", "min"]]);
+  expect(issues.filter((i) => i.criterionKey === value.criteria[0].key).map((i) => [i.code, i.field, i.message]))
+    .toEqual([["not-a-number", "min", "Enter a decimal number, such as 4, -1 or 0.5."]]);
   expect(getRubricBuilderDecision(value)).toBeNull();
+});
+it("accepts only decimal numbers", () => {
+  for (const [text, n] of [["4", 4], ["-1", -1], ["+2", 2], ["0.5", 0.5], [".5", 0.5], ["5.", 5], ["1e3", 1000], [" 4 ", 4]] as const) {
+    expect(parseDraftNumber(text)).toBe(n);
+  }
+  for (const text of ["0x10", "0b1", "0o7", "Infinity", "-Infinity", "NaN", "", " ", "-", ".", "1e", "1,000", "1_000", "1e999"]) {
+    expect(parseDraftNumber(text)).toBeNull();
+  }
+});
+it("reports a hex weight as not-a-number and keeps the typed text", () => {
+  const value = withCriterion(numericDraft({ weight: "0x10" }));
+  expect(invalid(getRubricBuilderCompletion(value)).map((i) => [i.code, i.field])).toEqual([["not-a-number", "weight"]]);
+  expect(value.criteria[0].weight).toBe("0x10");
+});
+it("computes weight shares without overflow", () => {
+  const max = String(Number.MAX_VALUE);
+  expect([...getWeightShares(withWeights([max, max])).values()]).toEqual([0.5, 0.5]);
+  expect([...getWeightShares(withWeights([max, "0"])).values()]).toEqual([1, 0]);
+  expect([...getWeightShares(withWeights(["1", "1", "2"])).values()]).toEqual([0.25, 0.25, 0.5]);
+  expect([...getWeightShares(withWeights(["0", "0"])).values()]).toEqual([null, null]);
+  expect([...getWeightShares(withWeights(["2", "-1"])).values()]).toEqual([1, null]);
 });
 it("marks both criteria when two share an id", () => {});
 it("leaves duplicate incoming ids unlocked and unique ones locked", () => {});
 it("round-trips every valid fixture rubric", () => {});
 ```
 
-- [ ] **Step 2: Run them and see them fail.**
+  `withCriterion`, `numericDraft` and `withWeights` are local helpers that build drafts from `newCriterionDraft`. `invalid(...)` returns an `invalid` completion's issues.
+- [ ] **Step 2: Run them and see them fail.** `pnpm vitest run tests/unit/rubric-builder-state.test.ts`
 - [ ] **Step 3: Implement the module.** `createDraftKey` uses `globalThis.crypto?.randomUUID?.()` and falls back to a module counter (`"draft-" + n`). Keys never reach the decision.
 - [ ] **Step 4: Run the tests.** Expect PASS.
-- [ ] **Step 5: Commit.** `feat(rubric-builder): add draft model, conversion, validation mapping and locking`
+- [ ] **Step 5: Commit.** `feat(rubric-builder): add draft model, number syntax, conversion, validation mapping and locking`
 
-### Task 3: Rubric Builder editor (fields, add, move, validation, submit)
+### Task 2b: Rubric revision comparison
+
+**Files:**
+- Modify: `registry/evalcn/ui/rubric-builder-state.ts`
+- Test: `tests/unit/rubric-builder-revisions.test.ts`
+
+**Interfaces:**
+- Consumes: `Rubric`, `RubricCriterion`, `RubricIssue`, `validateRubric` and `DEFAULT_WEIGHT` from `./rubric-scorer-scoring`.
+- Produces:
+
+```ts
+export type RubricRevisionScope = "criterion-score" | "aggregate" | "presentation";
+export type RubricRevisionChangeCode =
+  // scope "criterion-score"
+  | "criterion-removed" | "kind-changed" | "range-changed" | "direction-changed"
+  | "mapping-added" | "mapping-removed" | "score-changed" | "option-removed" | "not-applicable-removed"
+  // scope "aggregate"
+  | "weight-changed" | "scored-criterion-added"
+  // scope "presentation"
+  | "criterion-added" | "option-added" | "not-applicable-added" | "required-changed" | "step-changed"
+  | "anchors-changed" | "wording-changed" | "criteria-reordered" | "options-reordered"
+  | "rubric-label-changed" | "rubric-id-changed";
+export interface RubricRevisionChange {
+  code: RubricRevisionChangeCode;
+  /** Absent for rubric-level changes and for criteria-reordered. */
+  criterionId?: string;
+  /** The categorical option's value, or "true" / "false" for a boolean criterion's side. */
+  optionValue?: string;
+  scope: RubricRevisionScope;
+  message: string;
+}
+export type RubricRevisionComparison =
+  | { status: "invalid"; side: "previous" | "next"; issues: readonly RubricIssue[] }
+  | { status: "compared"; comparable: boolean;
+      breakingChanges: readonly RubricRevisionChange[];     // scope criterion-score or aggregate
+      nonBreakingChanges: readonly RubricRevisionChange[] }; // scope presentation
+export function compareRubricRevisions(previous: Rubric, next: Rubric): RubricRevisionComparison;
+```
+
+Why each change is classified the way it is (from the spec, which cites `rubric-scorer-scoring.ts`): a change is breaking when an answer valid under `previous` becomes invalid or normalizes to a different `s`, or when the weighted, eligible criteria or their weights change. Two classifications depend on the scorer's code, and the code decides them:
+- `normalizeScoredAnswer` never checks `step` (the type says "UI only, never validates an answer"), so a step change is `presentation`.
+- A categorical answer normalizes to its own option's `score` (`option.score ?? null`), independent of the other options, so an added option is `presentation`.
+
+Rules:
+- Validate `previous`, then `next`, with `validateRubric`. If `previous` is invalid, return `{ status: "invalid", side: "previous", issues }`, whether or not `next` is too. Otherwise, if `next` is invalid, return side `"next"`.
+- Match criteria by `id` and options by `value`. A changed id or value is a removal plus an addition.
+- Compare effective values: weight `?? DEFAULT_WEIGHT` (1), `required ?? true`, `allowNotApplicable ?? false`, `step ?? 1`, boolean labels `?? "Yes"` / `?? "No"`. So `weight: undefined` against `weight: 1` is no change.
+- A criterion "can join the aggregate" when its effective weight is above 0 and it is numeric, or boolean with `scores`, or categorical with scores on its options.
+- When a criterion's kind changes, report `kind-changed` and the common-field changes (weight, `required`, `allowNotApplicable`, wording), and skip the kind-specific checks.
+- Order: `rubric-id-changed`, `rubric-label-changed`, then each criterion of `previous` in its order (`criterion-removed`, or its changes in the table's order, with options in `previous`'s order and then the added ones in `next`'s order), then each criterion only in `next`, in `next`'s order, then `criteria-reordered`. Split the list by scope into the two arrays, keeping that order.
+- `comparable` is `breakingChanges.length === 0`.
+- Criteria order and option order count as changed when the ids (or values) present in both, taken in `previous`'s order, aren't in the same order in `next`.
+
+The changes (exact message copy; `{label}` is the criterion's label in `next`, or in `previous` when it was removed; `{option}` is the option's label, or the boolean side's effective label; numbers are `String(n)`):
+
+| Code | Scope | When | Message |
+| --- | --- | --- | --- |
+| `criterion-removed` | criterion-score | an id in `previous` isn't in `next` | "{label} was removed." |
+| `kind-changed` | criterion-score | same id, different `kind` | "{label}'s type changed from {Number scale\|Yes / No\|Choice} to {Number scale\|Yes / No\|Choice}." |
+| `range-changed` | criterion-score | numeric `min` or `max` differs | "{label}'s range changed from {min}-{max} to {min}-{max}." |
+| `direction-changed` | criterion-score | numeric `direction` differs | "{label}'s direction changed: {higher\|lower} is now better." |
+| `mapping-added` | criterion-score | boolean gains `scores`, or categorical options gain scores | "{label} now counts toward the score." |
+| `mapping-removed` | criterion-score | the reverse | "{label} no longer counts toward the score." |
+| `score-changed` | criterion-score | both mapped, and `scores.true`, `scores.false` or a common option's `score` differs; one change per side or option | "{label}'s score for {option} changed from {s} to {s}." |
+| `option-removed` | criterion-score | an option value in `previous` isn't in `next` | "{label}'s option {option} was removed." |
+| `not-applicable-removed` | criterion-score | `allowNotApplicable` true to false | "{label} no longer allows not applicable." |
+| `weight-changed` | aggregate | effective weight differs | "{label}'s weight changed from {w} to {w}." |
+| `scored-criterion-added` | aggregate | an id only in `next` that can join the aggregate | "{label} was added, and it counts toward the score." |
+| `criterion-added` | presentation | an id only in `next` that can't | "{label} was added. It doesn't count toward the score." |
+| `option-added` | presentation | an option value only in `next` | "{label} has a new option, {option}." |
+| `not-applicable-added` | presentation | `allowNotApplicable` false to true | "{label} now allows not applicable." |
+| `required-changed` | presentation | effective `required` differs | "{label} is now {required\|optional}." |
+| `step-changed` | presentation | effective `step` differs | "{label}'s step changed from {step} to {step}." |
+| `anchors-changed` | presentation | the anchors' values, labels or descriptions, in order, differ | "{label}'s anchors changed." |
+| `wording-changed` | presentation | the criterion's label or description, or its Yes / No labels or descriptions, differ; or, with `optionValue`, a common option's label or description differs | "{label}'s wording changed." / "The wording of {label}'s option {option} changed." |
+| `options-reordered` | presentation | common options are in a different order | "{label}'s options are in a new order." |
+| `criteria-reordered` | presentation | common criteria are in a different order | "The criteria are in a new order." |
+| `rubric-label-changed` | presentation | the rubric's `label` differs | "The rubric's name changed." |
+| `rubric-id-changed` | presentation | the rubric's `id` differs, for information only | "The rubric id changed from {id} to {id}." |
+
+A weight change counts as breaking even on a criterion that can't join the aggregate, and even when every weight was scaled by the same factor. That over-reports on the safe side. Task 7's docs say so.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+const accuracy = { id: "accuracy", label: "Accuracy", kind: "numeric", min: 1, max: 5, direction: "higher-is-better" } as const;
+const tone = {
+  id: "tone", label: "Tone", kind: "categorical",
+  options: [{ value: "warm", label: "Warm", score: 1 }, { value: "flat", label: "Flat", score: 0 }],
+} as const;
+const previous: Rubric = { id: "helpfulness-v1", criteria: [accuracy, tone] };
+const revise = (criteria: Rubric["criteria"]): Rubric => ({ ...previous, criteria });
+
+it("calls a widened range a breaking criterion-score change", () => {
+  expect(compareRubricRevisions(previous, revise([{ ...accuracy, max: 10 }, tone]))).toEqual({
+    status: "compared", comparable: false,
+    breakingChanges: [{ code: "range-changed", criterionId: "accuracy", scope: "criterion-score",
+      message: "Accuracy's range changed from 1-5 to 1-10." }],
+    nonBreakingChanges: [],
+  });
+});
+it("calls a direction flip breaking", () => {
+  expect(breaking(compareRubricRevisions(previous, revise([{ ...accuracy, direction: "lower-is-better" }, tone]))))
+    .toEqual([{ code: "direction-changed", criterionId: "accuracy", scope: "criterion-score",
+      message: "Accuracy's direction changed: lower is now better." }]);
+});
+it("scopes a weight change to the aggregate, with the default weight applied", () => {
+  expect(breaking(compareRubricRevisions(previous, revise([{ ...accuracy, weight: 2 }, tone]))))
+    .toEqual([{ code: "weight-changed", criterionId: "accuracy", scope: "aggregate",
+      message: "Accuracy's weight changed from 1 to 2." }]);
+  expect(compareRubricRevisions(previous, revise([{ ...accuracy, weight: 1 }, tone])))
+    .toEqual({ status: "compared", comparable: true, breakingChanges: [], nonBreakingChanges: [] });
+});
+it("keeps a label-only change comparable", () => {
+  expect(compareRubricRevisions(previous, revise([{ ...accuracy, label: "Factual accuracy" }, tone]))).toEqual({
+    status: "compared", comparable: true, breakingChanges: [],
+    nonBreakingChanges: [{ code: "wording-changed", criterionId: "accuracy", scope: "presentation",
+      message: "Factual accuracy's wording changed." }],
+  });
+});
+it("reports the invalid side, previous first", () => {
+  const blank: Rubric = { ...previous, id: "" };
+  expect(compareRubricRevisions(blank, previous)).toMatchObject({ status: "invalid", side: "previous" });
+  expect(compareRubricRevisions(blank, blank)).toMatchObject({ status: "invalid", side: "previous" });
+  expect(compareRubricRevisions(previous, blank)).toEqual({
+    status: "invalid", side: "next", issues: invalidIssues(validateRubric(blank)),
+  });
+});
+it("doesn't break on a step change, because the scorer never checks the step", () => {
+  const r = compareRubricRevisions(previous, revise([{ ...accuracy, step: 0.5 }, tone]));
+  expect(r).toMatchObject({ comparable: true });
+  expect(nonBreaking(r)).toEqual([{ code: "step-changed", criterionId: "accuracy", scope: "presentation",
+    message: "Accuracy's step changed from 1 to 0.5." }]);
+});
+it("doesn't break on an added option, because each option's score stands alone", () => {
+  const withNeutral = { ...tone, options: [...tone.options, { value: "neutral", label: "Neutral", score: 0.5 }] };
+  expect(nonBreaking(compareRubricRevisions(previous, revise([accuracy, withNeutral]))))
+    .toEqual([{ code: "option-added", criterionId: "tone", optionValue: "neutral", scope: "presentation",
+      message: "Tone has a new option, Neutral." }]);
+});
+it("breaks on a removed option, a changed option score and a disallowed not-applicable", () => {
+  // tone without "flat" → option-removed "Tone's option Flat was removed.", criterion-score.
+  // flat score 0 → 0.25 → score-changed, optionValue "flat", "Tone's score for Flat changed from 0 to 0.25."
+  // accuracy allowNotApplicable true in previous, false in next → not-applicable-removed; the reverse is
+  // not-applicable-added, presentation.
+});
+it("classifies added criteria by whether they can join the aggregate", () => {
+  // a numeric criterion with default weight → scored-criterion-added, aggregate.
+  // a boolean without scores, or any criterion with weight 0 → criterion-added, presentation.
+});
+it("treats required and order changes as presentation", () => {
+  // accuracy required false → required-changed "Accuracy is now optional."; [tone, accuracy] → criteria-reordered.
+});
+```
+
+  `breaking(...)` and `nonBreaking(...)` are local helpers that return a `compared` result's two lists. `invalidIssues(...)` returns an invalid validation's issues, like the helper in Task 1's tests.
+- [ ] **Step 2: Run them and see them fail.** `pnpm vitest run tests/unit/rubric-builder-revisions.test.ts`
+- [ ] **Step 3: Implement `compareRubricRevisions`.** It is pure and reads only the two rubrics. It never imports from `rubric-builder.tsx`.
+- [ ] **Step 4: Run the tests.** Expect PASS.
+- [ ] **Step 5: Commit.** `feat(rubric-builder): compare rubric revisions by the scorer's own math`
+
+### Task 3a: Rubric Builder editor (fields, add, move, validation, submit)
 
 **Files:**
 - Create: `registry/evalcn/ui/rubric-builder.tsx`
 - Test: `tests/unit/rubric-builder.test.tsx`, `tests/unit/rubric-builder.types.test.tsx`
 
 **Interfaces:**
-- Consumes: Task 2.
+- Consumes: Tasks 2a and 2b.
 - Produces:
 
 ```ts
@@ -232,14 +427,18 @@ interface RubricBuilderBaseProps {
   onValueChange: (value: RubricBuilderValue) => void;
   /** Heading. Default "Rubric". */
   label?: string;
+  /** The version saved scores were made against. Task 3b shows the changes from it. */
+  publishedRubric?: Rubric;
   disabled?: boolean;
   className?: string;
 }
 type RubricBuilderTestProps =
-  | { onTest: (rubric: Rubric, sampleId: string) => Promise<RubricTestResult>; testSamples: readonly RubricTestSample[] }
+  | { onTest: (rubric: Rubric, sample: RubricTestSample) => Promise<RubricTestResult>; testSamples: readonly RubricTestSample[] }
   | { onTest?: never; testSamples?: never };
 export type RubricBuilderFormProps = RubricBuilderBaseProps & RubricBuilderTestProps & {
-  mode?: "form"; onSubmit: (rubric: Rubric) => void | Promise<void>;
+  mode?: "form";
+  /** revision is compareRubricRevisions(publishedRubric, rubric), or null without a publishedRubric. */
+  onSubmit: (rubric: Rubric, revision: RubricRevisionComparison | null) => void | Promise<void>;
   onError?: (error: unknown) => void; submitting?: boolean; showValidation?: never;
 };
 export type RubricBuilderEmbeddedProps = RubricBuilderBaseProps & RubricBuilderTestProps & {
@@ -258,14 +457,17 @@ Structure (exact copy in quotes):
   - Number scale: "Lowest", "Highest", "Step (optional)", "Better is" (radios "Higher", "Lower"), and the anchor rows.
   - Yes / No: "Yes label", "No label", the two descriptions, the checkbox "Counts toward the score", then "Score for yes" and "Score for no".
   - Choice: the option rows, each with "Value", "Label", "Description" and "Score" (shown when "Counts toward the score" is checked). A locked option value is read-only with the hint "Saved scores use this value, so it can't change."
+- Number fields are `<input type="text" inputMode="decimal">`, so the browser never rewrites what was typed, and Task 2a's syntax decides what parses.
 - The weight line under Weight reads "{p}% of the total" from `getWeightShares`, with one decimal and trailing ".0" dropped. When the share is null it reads "No share yet". When every weight parses and the total is 0, a note at the top reads "No criterion has weight, so the score will be empty."
 - Per criterion: the buttons "Move up", "Move down" (disabled at the ends) and "Remove criterion". Anchors and options get the same buttons, named for them. Below the last criterion: "Add criterion", a `<select>` for the type plus a button. Focus goes to the new criterion's Label field.
 - After a move, focus stays on the same button of the moved criterion. If that button is now disabled because the criterion is at an end, focus goes to the other move button. A polite live region says "Moved {label or "Untitled"} to position {n} of {total}."
 - Validation shows after the first submit attempt (form) or while `showValidation` is set (embedded). Each issue goes on its field: `aria-invalid="true"` and `aria-describedby` pointing at the message under the field. A summary `role="alert"` at the top reads "{n} problems to fix before saving" and lists rubric-level issues, plus one link-style button per criterion with issues, which focuses that criterion's first invalid field.
-- Form submit: "Save rubric", or "Saving…" while pending or while `submitting`. A second submit while pending does nothing. A rejected `onSubmit` keeps the draft and shows "Couldn't save the rubric. Your changes are still here." in an alert, then calls `onError`.
+- Form submit: "Save rubric", or "Saving…" while pending or while `submitting`. It calls `onSubmit(rubric, publishedRubric === undefined ? null : compareRubricRevisions(publishedRubric, rubric))`. A second submit while pending does nothing. A rejected `onSubmit` keeps the draft and shows "Couldn't save the rubric. Your changes are still here." in an alert, then calls `onError`.
 - `disabled` disables every control. Nothing is removed from the DOM.
 
-Removal and kind change in this task go straight through. Task 4 puts them behind confirmation.
+Removal and kind change in this task go straight through. Task 4 puts them behind confirmation. The "Changes from the published rubric" section is Task 3b's.
+
+**Props table** (for Task 7's docs): `value`, `onValueChange`, `label`, `publishedRubric`, `mode`, `onSubmit` (with its `revision` argument), `onError`, `submitting`, `showValidation`, `onTest` (receives the whole sample), `testSamples`, `disabled`, `className`.
 
 - [ ] **Step 1: Write the failing behavior tests**
 
@@ -281,21 +483,62 @@ it("shows each weight's share of the total", () => {
 it("adds a criterion of the chosen type and focuses its label", async () => {});
 it("moves a criterion, keeps focus on the moved criterion, and announces it", async () => {});
 it("shows no issues until submit, then marks each invalid field and summarizes", async () => {
-  // blank Highest: after clicking Save, that input has aria-invalid and its message; alert counts problems;
-  // onSubmit not called.
+  // blank Highest: after clicking Save, that input has aria-invalid and the message
+  // "Enter a decimal number, such as 4, -1 or 0.5."; alert counts problems; onSubmit not called.
 });
-it("submits the converted rubric once, even on a double submit", async () => {});
+it("keeps a typed hex value as typed and marks it invalid", async () => {
+  // type "0x10" into Weight: the input shows "0x10"; after Save, aria-invalid with the decimal-number message.
+});
+it("submits the converted rubric once, with a null revision, even on a double submit", async () => {
+  // no publishedRubric: onSubmit called once with (rubric, null).
+});
+it("passes the revision comparison when a published rubric is given", async () => {
+  // publishedRubric with Accuracy 1-5, draft 1-10: onSubmit's second argument has status "compared",
+  // comparable false, and the range-changed change.
+});
 it("keeps the draft after a rejected save and calls onError", async () => {});
 it("submits with Ctrl+Enter from a field", async () => {});
 it("renders no form and no submit button in embedded mode, and shows issues with showValidation", () => {});
 it("has no axe violations, valid and invalid", async () => {});
 ```
 
-- [ ] **Step 2: Write the type contract.** Use `@ts-expect-error` for: `onTest` without `testSamples` and the reverse; `showValidation` in form mode; `onSubmit` in embedded mode; `submitting` in embedded mode; a missing `onValueChange`; form mode without `onSubmit`.
+- [ ] **Step 2: Write the type contract.** Use `@ts-expect-error` for: `onTest` without `testSamples` and the reverse; an `onTest` whose second parameter is a `string`; `showValidation` in form mode; `onSubmit` in embedded mode; `submitting` in embedded mode; a missing `onValueChange`; form mode without `onSubmit`. Add a valid form render whose `onSubmit` takes only `(rubric)`, since a one-parameter function is assignable.
 - [ ] **Step 3: Run both and see them fail.**
 - [ ] **Step 4: Implement `RubricBuilder`.** Updates replace one criterion (or one anchor or option) by key, and keep the other objects' references. Kind changes build the new criterion with `newCriterionDraft(kind)` and copy the common fields over.
 - [ ] **Step 5: Run the tests and `pnpm check`.** Expect PASS.
-- [ ] **Step 6: Commit.** `feat(rubric-builder): add editor with locked ids, weight shares, moves and validation`
+- [ ] **Step 6: Commit.** `feat(rubric-builder): add editor with locked ids, weight shares, moves, validation and revision-aware submit`
+
+### Task 3b: Rubric Builder changes from the published rubric
+
+**Files:**
+- Modify: `registry/evalcn/ui/rubric-builder.tsx`
+- Test: `tests/unit/rubric-builder.test.tsx`
+
+**Interfaces:**
+- Consumes: Task 2b's `compareRubricRevisions` and Task 3a's `publishedRubric` prop.
+
+Rules (exact copy):
+- With `publishedRubric`, a `<section aria-labelledby>` sits after the criteria (and after the test group, when there is one), before the submit button. Its heading is an `<h3>`, "Changes from the published rubric". Its body is a `<div role="status">`, which is polite. It is never `role="alert"`.
+- The body, by case:
+  - The draft isn't complete: "Fix the problems above to compare with the published rubric."
+  - The comparison is `invalid` with side `previous`: "The published rubric isn't valid, so the changes can't be listed." Then a list of its issue messages. (Side `next` can't happen here, because the draft is complete.)
+  - No changes at all: "No changes from the published rubric."
+  - Breaking changes: "{k} changes affect scores saved against the published rubric:" ("1 change affects …"), then a `<ul>` with each breaking change's `message`, then "{n} other changes don't affect saved scores." ("1 other change doesn't …"), left out when `n` is 0.
+  - Only non-breaking changes: "{n} changes don't affect scores saved against the published rubric." ("1 change doesn't …").
+- The section never blocks saving. It adds no `aria-invalid`, no entry in the validation summary, and no disabled state. Save works whatever it says.
+- Without `publishedRubric`, nothing renders.
+
+- [ ] **Step 1: Write the failing tests.** One `it` per rule. They include:
+  - Published Accuracy 1-5 and a draft with 1-10: the status region holds "1 change affects scores saved against the published rubric:" and "Accuracy's range changed from 1-5 to 1-10.". No alert role is in the section. Clicking Save calls `onSubmit` with a `compared`, `comparable: false` revision.
+  - A label-only change: "1 change doesn't affect scores saved against the published rubric."
+  - An incomplete draft: the hint, and no list.
+  - An invalid published rubric: the sentence and its issue messages.
+  - No `publishedRubric`: no "Changes from the published rubric" heading.
+  - axe passes with breaking changes listed.
+- [ ] **Step 2: Run them and see them fail.**
+- [ ] **Step 3: Implement.** Compute the comparison from `getRubricBuilderDecision(value)`, memoized on `publishedRubric` and `value`. Never compare drafts, which hold keys.
+- [ ] **Step 4: Run the tests and `pnpm check`.** Expect PASS.
+- [ ] **Step 5: Commit.** `feat(rubric-builder): list changes from the published rubric in a polite status region`
 
 ### Task 4: Rubric Builder confirmations for destructive edits
 
@@ -304,7 +547,7 @@ it("has no axe violations, valid and invalid", async () => {});
 - Test: `tests/unit/rubric-builder.test.tsx`
 
 **Interfaces:**
-- Consumes: Task 3.
+- Consumes: Task 3a.
 
 Rules:
 - A criterion is blank when its label, id and description are empty and its kind-specific fields still equal `newCriterionDraft(kind)`'s, ignoring keys. An anchor or option is blank when all of its text fields are empty. Removing a blank item needs no confirmation.
@@ -316,6 +559,7 @@ Rules:
 - Escape is the same as Keep. On Keep, focus goes back to the control that opened the confirmation. While it's open, the Type `<select>` shows the new type only after confirming. It shows the old value until then.
 - After a removal, focus goes to the next criterion's legend region (its first field), then the previous one, then "Add criterion". The live region says "Removed {label}."
 - One confirmation at a time. Opening another one replaces it.
+- These confirmations are owner decision 3, and the revision comparison doesn't replace them. Task 3b's section reports the same removal or type change as a breaking change once it is confirmed.
 
 - [ ] **Step 1: Write the failing tests.** One `it` per rule. They include:
   - Removing a blank criterion is immediate.
@@ -336,7 +580,8 @@ Rules:
 - Test: `tests/unit/rubric-builder.test.tsx`
 
 **Interfaces:**
-- Consumes: Task 3's `RubricTestSample` and `RubricTestResult`, plus `scoreRubric`, `RubricScorerValue` and `RubricScorerResult`.
+- Consumes: Task 3a's `RubricTestSample` and `RubricTestResult`, plus `scoreRubric`, `RubricScorerValue` and `RubricScorerResult`.
+- Internal state, not exported: `interface TestRecord { requestId: number; rubric: Rubric; sample: RubricTestSample; response: RubricTestResult }`.
 
 Rules (exact copy):
 - With `onTest`, a "Test the rubric" group sits under the criteria:
@@ -344,21 +589,33 @@ Rules (exact copy):
   - "Run test", a `type="button"` button.
   - With no samples it reads "Add a sample to test with." and the button is disabled.
   - The button is also disabled while the draft is incomplete, with the hint "Fix the problems above to run a test." in `aria-describedby`.
-- One test at a time. While it runs, the button reads "Testing…" and is disabled.
-- The snapshot is the decision `Rubric` when the test started, compared with the current decision by structural equality. Each test also carries a counter, so only the newest result is kept.
-- On success: map the result to a `RubricScorerValue`. A `criterionId` that appears twice is an error: "The test returned two answers for "{id}"." Run `scoreRubric(snapshot, value)`.
+- One test at a time. While it runs, the button reads "Testing…" and is disabled. A ref guard backs this up, so two activations before React re-renders start one request. The Sample select stays enabled while a test is pending.
+- Starting a test: copy the decision `Rubric` and the picked sample's `{ id, label, content }` into snapshots, take the next value of an internal request counter, and call `onTest(rubricSnapshot, sampleSnapshot)`.
+- A response, or a rejection, is applied only when its `requestId` is the latest and the builder is still mounted. Anything else is ignored.
+- On success: map the response to a `RubricScorerValue`. A `criterionId` that appears twice is an error: "The test returned two answers for "{id}"." Run `scoreRubric(record.rubric, value)`.
   - When it's `invalid-answers`, show each issue's message in an alert under "The test answers don't fit the rubric."
-  - Otherwise render `<RubricScorerResult rubric={snapshot} value={value} response={sample} />`.
+  - Otherwise render "Tested on: {record.sample.label}", a `<details>` whose `<summary>` reads "Tested content" and which holds `record.sample.content` as plain text (`whitespace-pre-wrap`), and then `<RubricScorerResult rubric={record.rubric} value={value} />`. Don't pass `response`, because `RubricScorerResult` would show the content a second time.
   - Announce politely: "Test finished. Score {aggregate formatted to 2 decimals, or "No score"}{", provisional" when provisional}."
-- When the current decision differs from the snapshot, a line above the result reads "This result is for an earlier version of the rubric."
+- Labels above the result, each its own line, in this order, any that apply:
+  - The current decision isn't structurally equal to `record.rubric` (an incomplete draft counts as different): "This result is for an earlier version of the rubric."
+  - A current sample with `record.sample.id` exists and its `content` differs from the snapshot's: "This result is for an earlier version of this sample."
+  - The picked sample's id isn't `record.sample.id`: "This result is for {record.sample.label}, not the sample now selected."
 - On rejection: an alert reading "The test failed: {error.message, or "no reason given"}". The draft is untouched.
 - After unmount: no state update, and no announcement.
 
-- [ ] **Step 1: Write the failing tests.** One `it` per rule. They use a deferred promise for `onTest` to cover a result arriving after an edit, a rejection, and resolving after unmount (spy on `console.error` and expect no calls). They also check that the aggregate shown equals `scoreRubric`'s.
+- [ ] **Step 1: Write the failing tests.** One `it` per rule. They use a deferred promise for `onTest`. They include:
+  - `onTest` receives the sample object `{ id, label, content }`, not an id.
+  - Changing the sample while a test is pending: pick "Sample A", run, pick "Sample B" (the select is enabled), resolve. The result says "Tested on: Sample A" and "This result is for Sample A, not the sample now selected.", and the `<details>` holds A's content.
+  - Changing the sample's content after a result: rerender with A's content edited. The result says "This result is for an earlier version of this sample.", and the `<details>` still holds the old content.
+  - A result arriving after an edit to the draft says "This result is for an earlier version of the rubric."
+  - A late response from a superseded request. While a test is pending, the button is disabled and the ref guard holds, so a second request can only start after the first settles. Fire two `click()` calls on "Run test" inside one `act` and expect `onTest` to have been called once. Then resolve it, and expect exactly one result and one announcement. Then unmount with a second request pending, resolve it, and expect no update.
+  - A rejection shows "The test failed: …".
+  - Resolving after unmount: spy on `console.error` and expect no calls.
+  - The aggregate shown equals `scoreRubric`'s.
 - [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Implement.** Use a mounted ref and a request counter. Never compare by `JSON.stringify` of the draft, because it holds keys.
+- [ ] **Step 3: Implement.** Use a mounted ref, a pending ref and the request counter. Never compare by `JSON.stringify` of the draft, because it holds keys.
 - [ ] **Step 4: Run the tests and `pnpm check`.** Expect PASS.
-- [ ] **Step 5: Commit.** `feat(rubric-builder): add optional test run scored by Rubric Scorer's own code`
+- [ ] **Step 5: Commit.** `feat(rubric-builder): add optional test run scored by Rubric Scorer's own code, tied to its sample`
 
 ### Task 6: Rubric Builder registry block, fixtures, harness and Playwright spec
 
@@ -369,8 +626,8 @@ Rules (exact copy):
   - `rubricBuilderMetadata`.
   - `existingRubricFixture`, a valid `Rubric` with one criterion of each kind, a scored categorical criterion with three options, and two anchors.
   - `rubricTestSamples`, three synthetic responses.
-  - `fakeRubricTest(rubric, sampleId)`, which resolves after 300 ms with deterministic answers for each criterion and rejects for the sample id `"fails"`.
-  - Route `/examples/rubric-builder` with `start=empty|existing`, `mode=form|embedded`, `test=1`, `width`, `theme`. The harness shows the last saved rubric as JSON in `data-testid="saved-rubric"`.
+  - `fakeRubricTest(rubric, sample)`, which resolves after 300 ms with deterministic answers for each criterion and rejects for the sample id `"fails"`.
+  - Route `/examples/rubric-builder` with `start=empty|existing`, `mode=form|embedded`, `test=1`, `published=1` (passes `publishedRubric={existingRubricFixture}`), `width`, `theme`. The harness shows the last saved rubric as JSON in `data-testid="saved-rubric"`, and the revision it was saved with in `data-testid="saved-revision"`.
 
 - [ ] **Step 1: Add the registry block.** `name` is "rubric-builder", `type` is `registry:block`, and `files` lists `rubric-builder.tsx`, `rubric-builder-state.ts`, `rubric-scorer.tsx` and `rubric-scorer-scoring.ts`, each at its `@components/evalcn/<file>` target. Use `meta.since` "0.7.0". Add it to `tests/unit/registry-items.test.ts`.
 - [ ] **Step 2: Write the smoke template, fixtures and harness.**
@@ -380,10 +637,15 @@ Rules (exact copy):
 test("writes a two-criterion rubric and saves it from the keyboard alone at 320px", async ({ page }) => {
   // start=empty, width=320: fill rubric id; fill criterion 1 (number scale 1 to 5, label); add a Yes / No criterion
   // with the type select and button; move it up; Ctrl+Enter; saved-rubric JSON has both criteria in the new order
-  // with ids slugged from their labels. No sideways page scroll.
+  // with ids slugged from their labels, and saved-revision is null. No sideways page scroll.
 });
-test("confirms a type change on an existing criterion and names the saved-score impact", async ({ page }) => {});
-test("runs a test and marks the result stale after an edit", async ({ page }) => {});
+test("confirms a type change on an existing criterion, names the saved-score impact, and lists it as breaking", async ({ page }) => {
+  // start=existing&published=1: change a criterion's type, confirm; the "Changes from the published rubric" status
+  // lists "{label}'s type changed from … to …."; Save still works and saved-revision has comparable false.
+});
+test("runs a test, names the sample, and marks the result stale after an edit", async ({ page }) => {
+  // test=1: "Tested on: {label}"; edit a label → "This result is for an earlier version of the rubric."
+});
 test("has no axe violations in light and dark themes, with issues showing", async ({ page }) => {});
 ```
 
@@ -397,19 +659,31 @@ test("has no axe violations in light and dark themes, with issues showing", asyn
 **Interfaces:**
 - Produces:
   - `RubricBuilderDemo`, which shows the builder and, beside it, the saved rubric rendered in a `RubricScorer` so the reader can see the result in use.
-  - The states `RubricBuilderEmptyState`, `RubricBuilderExistingState`, `RubricBuilderInvalidState`, `RubricBuilderConfirmState`, `RubricBuilderTestResultState`, `RubricBuilderStaleTestState`, `RubricBuilderRejectedTestState`, `RubricBuilderRejectedSaveState` and `RubricBuilderNarrowState`.
+  - The states `RubricBuilderEmptyState`, `RubricBuilderExistingState`, `RubricBuilderInvalidState`, `RubricBuilderConfirmState`, `RubricBuilderPublishedChangesState`, `RubricBuilderTestResultState`, `RubricBuilderStaleTestState`, `RubricBuilderRejectedTestState`, `RubricBuilderRejectedSaveState` and `RubricBuilderNarrowState`.
   - A `"rubric-builder"` entry in `componentDocs`.
 
-- [ ] **Step 1: Write the failing state tests.** Each state's promise is asserted inside its container. Each passes axe, and each state has its own `label`, so headings and landmarks are unique.
+- [ ] **Step 1: Write the failing state tests.** Each state's promise is asserted inside its container. The published-changes state shows a breaking change and the count of the others. The stale-test state shows both "This result is for an earlier version of the rubric." and "This result is for an earlier version of this sample.". Each passes axe, and each state has its own `label`, so headings and landmarks are unique.
 - [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Write the demo and the states.** The builder keeps its pending confirmation as internal state, so the confirm state needs a small wrapper. After mount, the wrapper clicks an existing criterion's "Remove criterion" button through a ref, so the confirmation is already open on first view.
+- [ ] **Step 3: Write the demo and the states.** The builder keeps its pending confirmation and its test record as internal state, so the confirm and stale-test states need small wrappers. After mount, the confirm wrapper clicks an existing criterion's "Remove criterion" button through a ref, so the confirmation is already open on first view. The stale-test wrapper runs a test against an instant fake `onTest`, then edits the draft and the sample's content.
 - [ ] **Step 4: Add the docs entry.**
+  - Props: the rows listed under Task 3a's props table.
   - Install note: the block installs Rubric Scorer's two files too, so if you edited your copy of them, merge by hand.
-  - Usage notes: why the value is a draft; `rubricToBuilderValue` and `getRubricBuilderDecision`; locked ids and option values; weight shares assume every criterion is scored.
+  - Usage notes:
+    - Why the value is a draft.
+    - `rubricToBuilderValue` and `getRubricBuilderDecision`.
+    - Number fields accept decimal numbers only ("Enter a decimal number, such as 4, -1 or 0.5."), and keep what was typed.
+    - Locked ids and option values.
+    - Weight shares assume every criterion is scored.
+    - `publishedRubric` and `compareRubricRevisions`: what counts as breaking, and that `comparable: false` (in the section, or in `onSubmit`'s `revision`) is the cue to issue a new rubric id or version.
+    - `onTest` receives the whole sample, and the result says which sample and which version it was for.
   - Keyboard rows: Tab order, Ctrl+Enter, Escape in a confirmation.
   - Motion: "This component doesn't animate."
-  - What your app still has to do: version your rubrics (change the id when old scores stop being comparable), store drafts, and run the test against your own judge.
-  - Known limitations: no drag and drop, no undo history, and one test at a time.
+  - What your app still has to do: version your rubrics (when the comparison says `comparable: false`, issue a new id or version, because old scores stop being comparable), store drafts, and run the test against your own judge.
+  - Known limitations:
+    - No drag and drop, no undo history, and one test at a time.
+    - The comparison matches criteria by id and options by value, so a changed id reads as a removal and an addition.
+    - A weight change is reported as breaking even on a criterion that can't join the aggregate, and even when every weight is scaled by the same factor, which leaves the aggregate unchanged.
+    - A step change isn't breaking, because the scorer never checks the step. It can change which values Rubric Scorer offers as radios, so a saved off-step answer may have no matching radio when it is reopened. Its score doesn't change.
 - [ ] **Step 5: Docs navigation and README.**
 - [ ] **Step 6: Run `pnpm check`, the docs-page unit test and the docs-page e2e.** Commit `docs(rubric-builder): add docs page, demo, states and navigation entry`, push, and open the PR.
 
@@ -450,19 +724,21 @@ export const EMPTY_CONFIDENCE_VALUE: ConfidenceRatingValue;              // { le
 export type ConfidenceConfigIssue =
   | { type: "too-few-levels" } | { type: "too-many-levels" }
   | { type: "empty-level-value"; index: number } | { type: "duplicate-level-value"; value: string }
-  | { type: "empty-level-label"; index: number } | { type: "unknown-reason-level"; value: string }
-  | { type: "unknown-level"; value: string };
+  | { type: "empty-level-label"; index: number } | { type: "empty-scale-id" }
+  | { type: "unknown-reason-level"; value: string } | { type: "unknown-level"; value: string };
 export interface ConfidenceRatingInput {
   scale?: readonly ConfidenceLevel[]; value: ConfidenceRatingValue;
   required?: boolean; reason?: ConfidenceReasonRule;
+  /** Names the scale's configuration. Non-empty when given. Copied into every decision. */
+  scaleId?: string;
 }
 export type ConfidenceRatingCompletion =
   | { status: "complete" }
   | { status: "incomplete"; missing: readonly ("level" | "reason")[] }
   | { status: "invalid"; issues: readonly ConfidenceConfigIssue[] };
 export type ConfidenceRatingDecision =
-  | { level: string; position: number; size: number; reason?: string }
-  | { level: null };
+  | { level: string; position: number; size: number; scaleId?: string; reason?: string }
+  | { level: null; scaleId?: string };
 export function validateConfidenceRating(input: ConfidenceRatingInput): readonly ConfidenceConfigIssue[];
 export function describeConfidenceIssue(issue: ConfidenceConfigIssue): string;
 export function isReasonRequired(input: ConfidenceRatingInput): boolean;
@@ -474,7 +750,17 @@ Default labels (exact):
 - Five levels: "Not confident", "Slightly confident", "Fairly confident", "Very confident", "Certain".
 - Three levels: "Low", "Medium", "High".
 
-The scale has 2 to 7 levels. A reason counts as given when `reason.trim() !== ""`. `{ requiredAtOrBelow: v }` requires a reason when the chosen level's position is at or below `v`'s, and never when no level is chosen. `"off"` means the decision never includes a reason, even if the value holds one. The decision's `reason` is the trimmed text, included only when non-empty and the rule isn't `"off"`. `{ level: null }` is returned only when `required` is false and no level is chosen. The value is never rewritten.
+Rules:
+- The scale has 2 to 7 levels. A reason counts as given when `reason.trim() !== ""`.
+- Reason rules apply only once a level is chosen. While `level` is `null`, `isReasonRequired` is false for every rule. So an unrated value with `required: true` is missing only `"level"`, and `missing` never lists both.
+- Once a level is chosen: `"required"` requires a reason. `{ requiredAtOrBelow: v }` requires one when the chosen level's position is at or below `v`'s. `"optional"` and `"off"` never do.
+- With `required: false` and `level: null`, completion is `complete` whatever the reason rule says, and the decision is `{ level: null }`, plus `scaleId` when given. It never carries a reason, even when one was typed.
+- With a level, the decision is `{ level, position, size }`, plus `scaleId` when given, plus `reason` (the trimmed text) only when it is non-empty and the rule isn't `"off"`.
+- `scaleId`, when given, must not be blank (`trim() === ""` is `empty-scale-id`). It is copied into every decision exactly as given.
+- Validation order: the scale's issues, then `empty-scale-id`, then `unknown-reason-level`, then `unknown-level`.
+- The value is never rewritten.
+
+Issue copy for the new issue (exact): "The scale id can't be empty."
 
 - [ ] **Step 1: Write the failing tests**, covering each rule, with these among them:
 
@@ -484,9 +770,28 @@ it("keeps a typed reason when the level rises above the threshold, and stops req
   expect(isReasonRequired(input)).toBe(false);
   expect(getConfidenceRatingDecision(input)).toEqual({ level: "very", position: 4, size: 5, reason: "unsure about dates" });
 });
-it("asks for both level and reason in order when nothing is filled and both are required", () => {
+it("asks only for the level while none is chosen, even when the rule requires a reason", () => {
   expect(getConfidenceRatingCompletion({ value: EMPTY_CONFIDENCE_VALUE, reason: "required" }))
-    .toEqual({ status: "incomplete", missing: ["level", "reason"] });
+    .toEqual({ status: "incomplete", missing: ["level"] });
+  expect(getConfidenceRatingCompletion({ value: { level: "fair", reason: "" }, reason: "required" }))
+    .toEqual({ status: "incomplete", missing: ["reason"] });
+});
+it("is complete when optional and cleared, whatever the reason rule", () => {
+  const input = { required: false, reason: "required", value: { level: null, reason: "" } } as const;
+  expect(isReasonRequired(input)).toBe(false);
+  expect(getConfidenceRatingCompletion(input)).toEqual({ status: "complete" });
+  expect(getConfidenceRatingDecision(input)).toEqual({ level: null });
+});
+it("never puts a reason in a null decision", () => {
+  expect(getConfidenceRatingDecision({ required: false, value: { level: null, reason: "typed anyway" } }))
+    .toEqual({ level: null });
+});
+it("copies scaleId into every decision, and rejects a blank one", () => {
+  expect(getConfidenceRatingDecision({ scaleId: "confidence-5@1", value: { level: "very", reason: "" } }))
+    .toEqual({ level: "very", position: 4, size: 5, scaleId: "confidence-5@1" });
+  expect(getConfidenceRatingDecision({ scaleId: "confidence-5@1", required: false, value: EMPTY_CONFIDENCE_VALUE }))
+    .toEqual({ level: null, scaleId: "confidence-5@1" });
+  expect(validateConfidenceRating({ scaleId: " ", value: EMPTY_CONFIDENCE_VALUE })).toEqual([{ type: "empty-scale-id" }]);
 });
 it("rejects a level that isn't on the scale instead of treating it as unrated", () => {});
 it("rejects 1 or 8 levels, blank and duplicate values, blank labels and an unknown threshold", () => {});
@@ -495,7 +800,7 @@ it("rejects 1 or 8 levels, blank and duplicate values, blank labels and an unkno
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the tests.** Expect PASS.
-- [ ] **Step 5: Commit.** `feat(confidence-rating): add scales, validation, completion and ordinal decision`
+- [ ] **Step 5: Commit.** `feat(confidence-rating): add scales, validation, completion and ordinal decision with scale identity`
 
 ### Task 9: Confidence Rating component
 
@@ -516,6 +821,8 @@ interface ConfidenceRatingBaseProps {
   label?: string;     // default "How confident are you in this judgment?"
   required?: boolean; // default true
   reason?: ConfidenceReasonRule; // default "optional"
+  /** Non-empty when given. Copied into every decision. */
+  scaleId?: string;
   disabled?: boolean;
   className?: string;
 }
@@ -534,22 +841,26 @@ Rendering (exact copy):
 - A `<fieldset>` with a `<legend>` holding `label`, plus " (required)" when `required`. One native radio per level, all with the same `name` from `useId`, each label showing the level label and its description.
 - Segments sit in a row that wraps, and become a single column below `@xs`. The chosen segment has a 2px border and a check glyph, as well as a background.
 - When `required` is false and a level is chosen, there's a "Clear" button after the radios. It sets `level` to `null`, keeps `reason`, and moves focus to the first radio.
-- Reason: a `<textarea>` labelled "Why?" or "Why? (required)", hidden when the rule is "off". When it becomes required, a polite live region says "A reason is needed for this level."
-- Validation messages: "Pick a level." and "Add a reason." under the fieldset and the textarea, with `aria-invalid` and `aria-describedby`. They show after the first submit (form) or while `showValidation` is set (embedded).
+- Reason: a `<textarea>` labelled "Why?" or "Why? (required)". It is hidden only when the rule is "off", and stays visible with no level chosen. The "(required)" marker follows `isReasonRequired`, so it reflects the current level: with `reason="required"` and no level, the label is "Why?". When it becomes required, a polite live region says "A reason is needed for this level."
+- Validation messages: "Pick a level." and "Add a reason." under the fieldset and the textarea, with `aria-invalid` and `aria-describedby`. They show after the first submit (form) or while `showValidation` is set (embedded). "Add a reason." can only show once a level is chosen.
 - Invalid config: an alert with each issue's text, and no radios.
 - Form mode: `<form noValidate>`, a "Save" button ("Saving…" while pending), and one submit at a time. A rejection keeps the value, shows "Couldn't save. Your rating is still here." in an alert, then calls `onError`.
 
+**Props table** (for Task 11's docs): `scale`, `value`, `onValueChange`, `label`, `required`, `reason`, `scaleId`, `mode`, `onSubmit`, `onError`, `submitting`, `showValidation`, `disabled`, `className`.
+
 - [ ] **Step 1: Write the failing behavior tests.** Cover:
   - The radios are a group named by the legend, and arrow keys move between them (native behavior, checked with `user.keyboard("{ArrowRight}")`).
-  - The reason is labelled "Why? (required)" only at or below the threshold.
+  - The reason is labelled "Why? (required)" only once a level that needs a reason is chosen, at or below the threshold. With `reason="required"`, it reads "Why?" with no level and "Why? (required)" after one is picked.
   - Clear sets the level to `null` and keeps the reason.
+  - With `required={false}` and `reason="required"`, picking a level and pressing Clear lets Save submit `{ level: null }`, with no "Add a reason." message, even with a reason typed.
+  - With `scaleId="confidence-5@1"`, the submitted decision carries it.
   - Validation timing in both modes.
   - The double-submit guard.
   - Ctrl+Enter submits.
   - A rejected save keeps the value.
   - Embedded mode has no form element.
   - axe passes in each state.
-- [ ] **Step 2: Write the type contract.** Use `@ts-expect-error` for the mode-only props in the wrong mode, `value={{ level: null }}` (no `reason`), and `reason={{ requiredAtOrBelow: 3 }}`.
+- [ ] **Step 2: Write the type contract.** Use `@ts-expect-error` for the mode-only props in the wrong mode, `value={{ level: null }}` (no `reason`), `reason={{ requiredAtOrBelow: 3 }}` and `scaleId={1}`.
 - [ ] **Step 3: Run both and see them fail.**
 - [ ] **Step 4: Implement `ConfidenceRating`.**
 - [ ] **Step 5: Run the tests and `pnpm check`.** Expect PASS.
@@ -563,7 +874,7 @@ Rendering (exact copy):
 - Produces:
   - `confidenceMetadata` and `confidenceQueueItems`: three synthetic responses, each with a two-criterion rubric.
   - Route `/examples/confidence-rating`:
-    - `layout=alone` renders form mode with `reason={{ requiredAtOrBelow: "fair" }}`.
+    - `layout=alone` renders form mode with `reason={{ requiredAtOrBelow: "fair" }}` and `scaleId="evalcn-confidence-5"`.
     - `layout=queue` renders a `ReviewQueue` whose `renderItem` shows an embedded `RubricScorer` and an embedded `ConfidenceRating`. Its `getCompletion` needs both to be complete, and its saves are shown in `data-testid="saved"`.
     - Also `width` and `theme`.
 
@@ -574,7 +885,7 @@ Rendering (exact copy):
 ```ts
 test("rates confidence with a required reason from the keyboard alone at 320px", async ({ page }) => {
   // layout=alone: Tab to the radios, ArrowRight to "Slightly confident", reason label says required,
-  // type a reason, Ctrl+Enter; saved decision shows level slight, position 2, size 5.
+  // type a reason, Ctrl+Enter; saved decision shows level slight, position 2, size 5, scaleId evalcn-confidence-5.
 });
 test("completes a queue item only when the rubric and the confidence are both done", async ({ page }) => {
   // layout=queue: Save with only the rubric answered shows the queue's incomplete message; after rating, it saves and advances.
@@ -590,16 +901,21 @@ test("has no axe violations in light and dark themes", async ({ page }) => {});
 **Files:** the docs rows of the WP-12 file structure.
 
 **Interfaces:**
-- Produces: `ConfidenceRatingDemo` (the queue layout from Task 10), `ConfidenceUnratedState`, `ConfidenceReasonRequiredState`, `ConfidenceOptionalClearedState`, `ConfidenceInvalidScaleState`, `ConfidenceThreeLevelState`, `ConfidenceNarrowState`, and a `"confidence-rating"` entry in `componentDocs`.
+- Produces: `ConfidenceRatingDemo` (the queue layout from Task 10), `ConfidenceUnratedState`, `ConfidenceReasonRequiredState`, `ConfidenceOptionalClearedState`, `ConfidenceClearedRequiredReasonState`, `ConfidenceInvalidScaleState`, `ConfidenceThreeLevelState`, `ConfidenceNarrowState`, and a `"confidence-rating"` entry in `componentDocs`.
 
-- [ ] **Step 1: Write the failing state tests**, each asserting its promise in its own container, plus axe.
+- [ ] **Step 1: Write the failing state tests**, each asserting its promise in its own container, plus axe. `ConfidenceClearedRequiredReasonState` is optional, cleared, with `reason="required"`: the textarea is labelled "Why?" (no "(required)"), and its completion is `complete`.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Write the demo and the states.**
 - [ ] **Step 4: Add the docs entry.**
-  - Usage notes: it rates the reviewer's own confidence, not the model's; the decision is ordinal, so don't average positions across scales of different sizes; composing it in a Review Queue item with `getCompletion` combining both helpers.
+  - Props: the rows listed under Task 9's props table.
+  - Usage notes:
+    - It rates the reviewer's own confidence, not the model's.
+    - The decision is ordinal, so don't average positions across scales of different sizes. Positions from differently configured scales aren't comparable, and `scaleId` is how you tell them apart.
+    - Reason rules apply only once a level is chosen, so an optional rating that's cleared is complete whatever the rule says, and its decision carries no reason.
+    - Composing it in a Review Queue item with `getCompletion` combining both helpers.
   - Keyboard: Tab into the group, the arrow keys, Space, Ctrl+Enter.
   - Motion: "This component doesn't animate."
-  - What your app still has to do: keep one scale across a study so the ratings can be compared.
+  - What your app still has to do: keep one scale across a study so the ratings can be compared, and give each scale configuration its own `scaleId`.
   - Known limitations: no numeric mapping, and the Workbench doesn't include it yet.
 - [ ] **Step 5: Docs navigation and README.**
 - [ ] **Step 6: Run `pnpm check`, the docs-page unit test and the docs-page e2e.** Commit `docs(confidence-rating): add docs page, demo, states and navigation entry`, push, and open the PR.
