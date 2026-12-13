@@ -25,6 +25,18 @@ import {
   validateSpans,
 } from "../../registry/evalcn/ui/span-annotator-state";
 import { spanSources, staleSpanValue, spanTags } from "../../fixtures/spans";
+import { ExpectedActualDemo } from "../../components/demos/expected-actual-demo";
+import {
+  ExpectedActualCappedState,
+  ExpectedActualInvalidState,
+  ExpectedActualMatchesState,
+  ExpectedActualMixedState,
+  ExpectedActualNarrowState,
+  ExpectedActualNullState,
+  ExpectedActualSubtreeState,
+  ExpectedActualTooLargeState,
+  ExpectedActualTypeMismatchState,
+} from "../../components/demos/states/expected-actual-states";
 import { EvalMatrixDemo } from "../../components/demos/eval-matrix-demo";
 import {
   EvalMatrixEmptyState,
@@ -91,6 +103,15 @@ const stateComponents: Record<string, ComponentType> = {
   SpanAnnotatorOverlapState,
   SpanAnnotatorUnicodeState,
   SpanAnnotatorNarrowState,
+  ExpectedActualMatchesState,
+  ExpectedActualMixedState,
+  ExpectedActualTypeMismatchState,
+  ExpectedActualSubtreeState,
+  ExpectedActualNullState,
+  ExpectedActualInvalidState,
+  ExpectedActualTooLargeState,
+  ExpectedActualCappedState,
+  ExpectedActualNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -107,6 +128,8 @@ describe("docs state demos", () => {
     ["EvalMatrixEmptyState", /No results to show yet\./],
     ["EvalMatrixInvalidState", /Two rows share the id "model-a"\./],
     ["LeaderboardEmptyState", /No models to show yet\./],
+    ["ExpectedActualMatchesState", /Every field matches\./],
+    ["ExpectedActualTooLargeState", /Too large to compare here/],
   ])("%s renders its state", (name, text) => {
     const State = stateComponents[name];
     render(<State />);
@@ -278,6 +301,7 @@ describe("docs state demos", () => {
     ["EvalMatrixNarrowState"],
     ["LeaderboardNarrowState"],
     ["SpanAnnotatorNarrowState"],
+    ["ExpectedActualNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -360,6 +384,69 @@ describe("component docs content", () => {
     const states = componentDocs["span-annotator"].states ?? [];
     expect(states).toHaveLength(5);
     expect(new Set(states.map((state) => state.id)).size).toBe(5);
+  });
+
+  it("says the Expected / Actual demo's values are invented, and starts on the invoice", () => {
+    render(<ExpectedActualDemo />);
+    expect(screen.getByText(/not real model output or benchmark results/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Synthetic invoice" })).toBeChecked();
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
+    expect(screen.getByRole("group", { name: "Example" })).toBeInTheDocument();
+  });
+
+  it("switches the Expected / Actual demo's case with the radio buttons", async () => {
+    const user = userEvent.setup();
+    render(<ExpectedActualDemo />);
+    await user.click(screen.getByRole("radio", { name: "Synthetic label" }));
+    expect(screen.getByText("Every field matches.")).toBeInTheDocument();
+  });
+
+  it("shows the Expected / Actual mixed state's summary line", () => {
+    render(<ExpectedActualMixedState />);
+    expect(screen.getByText(/3 differences: 1 different, 1 missing, 1 not expected\./)).toBeInTheDocument();
+  });
+
+  it("shows 1 and \"1\" as a different pair in the type mismatch state", () => {
+    render(<ExpectedActualTypeMismatchState />);
+    const row = screen.getByRole("row", { name: /arguments\.quantity/ });
+    expect(within(row).getByText("1")).toBeInTheDocument();
+    expect(within(row).getByText('"1"')).toBeInTheDocument();
+    expect(within(row).getByText("Different")).toBeInTheDocument();
+  });
+
+  it("gives a changed subtree one row in the subtree state", () => {
+    render(<ExpectedActualSubtreeState />);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+    expect(screen.getByRole("row", { name: /customer/ })).toHaveTextContent("Different");
+  });
+
+  it("separates null from an absent key in the null state", () => {
+    render(<ExpectedActualNullState />);
+    expect(screen.getAllByText("Missing").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Not present").length).toBeGreaterThan(0);
+  });
+
+  it("explains a cycle, NaN and a getter in the invalid state", () => {
+    render(<ExpectedActualInvalidState />);
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(3);
+    expect(alerts[0]).toHaveTextContent(/refers back to itself/);
+    expect(alerts[1]).toHaveTextContent(/a number that isn't finite/);
+    expect(alerts[2]).toHaveTextContent(/getter or setter, so it wasn't read/);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("says rows and characters were left out in the capped state", () => {
+    render(<ExpectedActualCappedState />);
+    expect(screen.getByText(/Showing the first 3 of/)).toBeInTheDocument();
+    expect(screen.getAllByText(/more characters not shown/).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+  });
+
+  it("lists nine states for Expected / Actual, with unique ids", () => {
+    const states = componentDocs["expected-actual"].states ?? [];
+    expect(states).toHaveLength(9);
+    expect(new Set(states.map((state) => state.id)).size).toBe(9);
   });
 
   it("lists four states for Eval Matrix, with unique ids", () => {

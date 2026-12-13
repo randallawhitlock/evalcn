@@ -152,3 +152,25 @@ test.describe("Expected / Actual", () => {
     }
   });
 });
+
+test.describe("Expected / Actual docs page", () => {
+  test("shows the states and says the values are invented", async ({ page }) => {
+    await page.goto("/docs/expected-actual");
+    await expect(page.getByText(/not real model output or benchmark results/).first()).toBeVisible();
+    await expect(page.getByText("Every field matches.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Too large to compare here" })).toBeVisible();
+    await expect(page.getByText(/Showing the first 3 of/)).toBeVisible();
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
+      test.skip(browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1", FIREFOX_AXE_CRASH);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/docs/expected-actual");
+      await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations).toEqual([]);
+    });
+  }
+});

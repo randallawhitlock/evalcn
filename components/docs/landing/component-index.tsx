@@ -13,6 +13,7 @@ const blurbs: Readonly<Record<string, string>> = {
   "human-review-workbench": "Pairs and rubrics in one queue, with one save.",
   "eval-matrix": "Every model against every test case, in one table.",
   "model-leaderboard": "Your ranks, with intervals and sample counts.",
+  "expected-actual": "Two JSON values, field by field, in words.",
 };
 
 /** Index: every component, linked to its docs, in the sidebar's order. */
