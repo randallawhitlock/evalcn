@@ -234,6 +234,29 @@
       ],
       "categories": ["evaluation", "ai"],
       "meta": { "since": "0.6.0" }
+    },
+    {
+      "name": "confidence-rating",
+      "type": "registry:component",
+      "title": "Confidence Rating",
+      "author": "evalcn",
+      "description": "A reviewer's confidence in their own judgment, picked from a short scale of labeled levels, with an optional or required reason and a decision that carries the level, its position and the scale size.",
+      "dependencies": [],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "registry/evalcn/ui/confidence-rating.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/confidence-rating.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/confidence-rating-state.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/confidence-rating-state.ts"
+        }
+      ],
+      "categories": ["evaluation", "ai"],
+      "meta": { "since": "0.7.0" }
     }
   ]
 }
