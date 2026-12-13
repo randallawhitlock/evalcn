@@ -306,6 +306,53 @@ describe("span annotator state", () => {
     expect(typeof Intl.Segmenter).toBe("function");
   });
 
+  it("makes one grapheme and one sentence segmenter, and new ones when Intl.Segmenter is replaced", () => {
+    const original = Object.getOwnPropertyDescriptor(Intl, "Segmenter");
+    const Real = Intl.Segmenter;
+    /** A real Segmenter that records the granularity of each one made. */
+    function counting() {
+      const made: (string | undefined)[] = [];
+      class Counting extends Real {
+        constructor(...args: ConstructorParameters<typeof Intl.Segmenter>) {
+          super(...args);
+          made.push(args[1]?.granularity);
+        }
+      }
+      return { Counting, made };
+    }
+    const install = (value: unknown) =>
+      Object.defineProperty(Intl, "Segmenter", { value, configurable: true, writable: true });
+
+    const text = "a\u{1F600}b. Two.";
+    const first = counting();
+    install(first.Counting);
+    try {
+      for (let round = 0; round < 3; round += 1) {
+        expect(snapToGraphemes(text, { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
+        expect(isGraphemeBoundary(text, 2)).toBe(false);
+        expect(sentenceRangeAt(text, 0)).toEqual({ start: 0, end: 6 });
+      }
+      expect(first.made).toEqual(["grapheme", "sentence"]);
+
+      // A polyfill or a test can replace the constructor: the next call uses the new one.
+      const second = counting();
+      install(second.Counting);
+      expect(snapToGraphemes(text, { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
+      expect(sentenceRangeAt(text, 8)).toEqual({ start: 6, end: 10 });
+      expect(second.made).toEqual(["grapheme", "sentence"]);
+      expect(first.made).toHaveLength(2);
+
+      // Removing it still gives the documented fallback and TypeError.
+      install(undefined);
+      expect(snapToGraphemes("éx", { start: 0, end: 1 })).toEqual({ start: 0, end: 1 });
+      expect(() => sentenceRangeAt(text, 0)).toThrow(TypeError);
+    } finally {
+      if (original) Object.defineProperty(Intl, "Segmenter", original);
+    }
+    expect(Intl.Segmenter).toBe(Real);
+    expect(snapToGraphemes("éx", { start: 0, end: 1 })).toEqual({ start: 0, end: 2 });
+  });
+
   it("finds the sentence around an offset", () => {
     const text = "One. Two two. Three";
     expect(sentenceRangeAt(text, 7)).toEqual({ start: 5, end: 14 });

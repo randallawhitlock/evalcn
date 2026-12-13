@@ -371,6 +371,35 @@ describe("SpanAnnotator", () => {
     expect(onChange).toHaveBeenLastCalledWith([first, last]);
   });
 
+  it("doesn't make a new Intl.Segmenter for each selection", async () => {
+    const original = Object.getOwnPropertyDescriptor(Intl, "Segmenter");
+    const Real = Intl.Segmenter;
+    let made = 0;
+    class Counting extends Real {
+      constructor(...args: ConstructorParameters<typeof Intl.Segmenter>) {
+        super(...args);
+        made += 1;
+      }
+    }
+    Object.defineProperty(Intl, "Segmenter", { value: Counting, configurable: true, writable: true });
+    try {
+      const { container } = render(<Harness />);
+      const block = textBlock(container);
+      await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+      expect(statusLine("Selected: “museum”")).toBeInTheDocument();
+      const afterFirst = made;
+
+      // Each selection snaps to graphemes and shortens its quote for the status line.
+      await select(pointAt(block, "opened"), pointAt(block, "opened", 6));
+      await select(pointAt(block, "Tickets"), pointAt(block, "Tickets", 7));
+      expect(statusLine("Selected: “Tickets”")).toBeInTheDocument();
+      expect(made).toBe(afterFirst);
+    } finally {
+      if (original) Object.defineProperty(Intl, "Segmenter", original);
+    }
+    expect(Intl.Segmenter).toBe(Real);
+  });
+
   it("refuses a selection that overlaps a span, and allows one that touches it", async () => {
     const user = userEvent.setup();
     const existing = spanOver("1990", "error");

@@ -159,10 +159,24 @@ function leaveKeyAlone(event: KeyboardEvent<HTMLElement>): boolean {
   );
 }
 
+/**
+ * The grapheme segmenter for shortQuote, made on first use and again only if
+ * Intl.Segmenter is replaced. span-annotator-state.ts keeps its own: sharing
+ * one would mean exporting it, and everything that file exports is public.
+ */
+let quoteSegmenter: { from: typeof Intl.Segmenter; segmenter: Intl.Segmenter } | null = null;
+
 /** Graphemes, lazily, or code points where Intl.Segmenter is missing. */
 function* graphemesOf(text: string): Generator<string> {
   if (getGraphemeSegmentation() === "grapheme") {
-    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+    const Segmenter = Intl.Segmenter;
+    if (quoteSegmenter === null || quoteSegmenter.from !== Segmenter) {
+      quoteSegmenter = {
+        from: Segmenter,
+        segmenter: new Segmenter(undefined, { granularity: "grapheme" }),
+      };
+    }
+    for (const { segment } of quoteSegmenter.segmenter.segment(text)) {
       yield segment;
     }
   } else {

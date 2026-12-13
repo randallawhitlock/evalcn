@@ -307,6 +307,32 @@ export function getGraphemeSegmentation(): "grapheme" | "code-point" {
     : "code-point";
 }
 
+interface SegmenterCache {
+  /** The Intl.Segmenter these were made with. */
+  from: typeof Intl.Segmenter;
+  grapheme: Intl.Segmenter | null;
+  sentence: Intl.Segmenter | null;
+}
+
+let segmenters: SegmenterCache | null = null;
+
+/**
+ * One segmenter per granularity, made on first use and then reused, since
+ * snapToGraphemes runs on every selectionchange. If Intl.Segmenter has been
+ * replaced since, as a polyfill or a test can do, new ones are made from it.
+ * Where it is missing, this throws a TypeError, so check
+ * getGraphemeSegmentation() first.
+ */
+function segmenterFor(granularity: "grapheme" | "sentence"): Intl.Segmenter {
+  const Segmenter = Intl.Segmenter;
+  if (segmenters === null || segmenters.from !== Segmenter) {
+    segmenters = { from: Segmenter, grapheme: null, sentence: null };
+  }
+  const made = segmenters[granularity] ?? new Segmenter(undefined, { granularity });
+  segmenters[granularity] = made;
+  return made;
+}
+
 /**
  * Whether `offset` falls between two graphemes of `text`. 0 and `text.length`
  * always do. An offset outside the text, or not a whole number, doesn't.
@@ -320,8 +346,7 @@ export function isGraphemeBoundary(text: string, offset: number): boolean {
   if (!Number.isInteger(offset) || offset < 0 || offset > text.length) return false;
   if (offset === 0 || offset === text.length) return true;
   if (getGraphemeSegmentation() === "code-point") return !splitsSurrogatePair(text, offset);
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
-  return segments.containing(offset)?.index === offset;
+  return segmenterFor("grapheme").segment(text).containing(offset)?.index === offset;
 }
 
 /**
@@ -348,7 +373,7 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
 
   // containing() looks up one grapheme without walking the text from the start,
   // which matters during a drag over a long text. It returns undefined at the end.
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+  const segments = segmenterFor("grapheme").segment(text);
   const atStart = segments.containing(start);
   const atEnd = segments.containing(end);
   return {
@@ -367,7 +392,7 @@ export function snapToGraphemes(text: string, range: SpanRange): SpanRange {
  */
 export function sentenceRangeAt(text: string, offset: number): SpanRange | null {
   if (text.length === 0) return null;
-  const segments = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);
+  const segments = segmenterFor("sentence").segment(text);
   const inside = offset >= 0 && offset < text.length;
   const sentence = segments.containing(inside ? offset : text.length - 1);
   if (sentence === undefined) return null;
