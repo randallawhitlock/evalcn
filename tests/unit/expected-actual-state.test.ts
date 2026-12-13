@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -5,8 +7,10 @@ import {
   MAX_JSON_DEPTH,
   describeExpectedActualIssue,
   formatJsonPath,
+  compareExpectedActual,
   validateJsonValue,
   type ExpectedActualIssue,
+  type ExpectedActualResult,
   type JsonValidation,
 } from "@/registry/evalcn/ui/expected-actual-state";
 
@@ -347,8 +351,11 @@ describe("expected / actual validation", () => {
 
   it("rejects an array whose length alone passes the limit without listing its keys", () => {
     const ownKeys = vi.spyOn(Reflect, "ownKeys");
-    expect(validateJsonValue(new Array(1_000_000_000), "expected")).toEqual(tooLarge(10_000));
-    expect(ownKeys).not.toHaveBeenCalled();
+    const result = validateJsonValue(new Array(1_000_000_000), "expected");
+    const calls = ownKeys.mock.calls.length;
+    ownKeys.mockRestore();
+    expect(result).toEqual(tooLarge(10_000));
+    expect(calls).toBe(0);
   });
 
   it("returns too-large as soon as the count passes maxNodes, whatever it had found", () => {
@@ -385,14 +392,17 @@ describe("expected / actual validation", () => {
 
   it("rejects a limit an untyped caller got wrong, before walking", () => {
     const ownKeys = vi.spyOn(Reflect, "ownKeys");
+    const results: JsonValidation[] = [];
     for (const maxNodes of [null, "10", true]) {
       // @ts-expect-error deliberately not a number
-      expect(validateJsonValue({ a: NaN }, "expected", { maxNodes })).toEqual({
-        status: "invalid",
-        issues: [{ type: "invalid-limit", limit: "maxNodes" }],
-      });
+      results.push(validateJsonValue({ a: NaN }, "expected", { maxNodes }));
     }
-    expect(ownKeys).not.toHaveBeenCalled();
+    const calls = ownKeys.mock.calls.length;
+    ownKeys.mockRestore();
+    for (const result of results) {
+      expect(result).toEqual({ status: "invalid", issues: [{ type: "invalid-limit", limit: "maxNodes" }] });
+    }
+    expect(calls).toBe(0);
   });
 
   it("uses the default limit when maxNodes is left out", () => {
@@ -400,6 +410,32 @@ describe("expected / actual validation", () => {
     expect(validateJsonValue(big, "expected", {})).toEqual(tooLarge(10_000));
     expect(validateJsonValue(big, "expected", { maxNodes: undefined })).toEqual(tooLarge(10_000));
     expect(validateJsonValue(big, "expected", { maxNodes: Number.MAX_SAFE_INTEGER })).toEqual({ status: "valid" });
+  });
+
+  it("pins the depth decision: 100 nested arrays are valid, and keys at path length 101 are too-deep", () => {
+    expect(validateJsonValue(nest(100), "expected")).toEqual({ status: "valid" });
+    // The object sits at path length 100, so its two keys sit at 101.
+    let value: unknown = { a: 1, b: 2 };
+    for (let i = 0; i < 100; i += 1) value = [value];
+    const path = (key: string) => `${"[0]".repeat(100)}.${key}`;
+    expect(issues(validateJsonValue(value, "actual"))).toEqual([
+      { type: "too-deep", side: "actual", path: path("a") },
+      { type: "too-deep", side: "actual", path: path("b") },
+    ]);
+  });
+
+  it("accepts an Array subclass holding valid items", () => {
+    class List extends Array {}
+    const list = new List();
+    list.push(1, "two", null);
+    expect(validateJsonValue(list, "expected")).toEqual({ status: "valid" });
+  });
+
+  it("rejects a plain object from another realm as not-json", () => {
+    const foreign: unknown = runInNewContext("({ a: 1 })");
+    expect(issues(validateJsonValue(foreign, "expected"))).toEqual([
+      { type: "not-json", side: "expected", path: "(root)", found: "object" },
+    ]);
   });
 
   it("formats paths for people", () => {
@@ -485,5 +521,197 @@ describe("expected / actual validation", () => {
 
   it.each(descriptions)("describes %o", (issue, text) => {
     expect(describeExpectedActualIssue(issue)).toBe(text);
+  });
+});
+
+const rows = (result: ExpectedActualResult) => {
+  if (result.status !== "compared") throw new Error(`Expected a compared result, got "${result.status}".`);
+  return result.rows;
+};
+
+describe("expected / actual comparison", () => {
+  it("ignores key order", () => {
+    expect(compareExpectedActual({ a: 1, b: 2 }, { b: 2, a: 1 })).toMatchObject({ matches: true, counts: { match: 2 } });
+  });
+
+  it("compares arrays by index and reports the extra items", () => {
+    const r = compareExpectedActual([1, 2], [2, 1, 3]);
+    expect(rows(r)).toEqual([
+      { pointer: "/0", path: "[0]", status: "different", expected: 1, actual: 2 },
+      { pointer: "/1", path: "[1]", status: "different", expected: 2, actual: 1 },
+      { pointer: "/2", path: "[2]", status: "unexpected", actual: 3 },
+    ]);
+    expect(r).toMatchObject({ matches: false, counts: { match: 0, different: 2, missing: 0, unexpected: 1 } });
+    expect(rows(compareExpectedActual([1, 2, 3], [1])).map((row) => [row.pointer, row.status])).toEqual([
+      ["/0", "match"],
+      ["/1", "missing"],
+      ["/2", "missing"],
+    ]);
+  });
+
+  it("lists expected's keys first, then the keys only actual has", () => {
+    const r = compareExpectedActual({ b: 1, a: 1 }, { z: 1, a: 1, b: 1, y: 1 });
+    expect(rows(r).map((row) => [row.pointer, row.status])).toEqual([
+      ["/b", "match"],
+      ["/a", "match"],
+      ["/z", "unexpected"],
+      ["/y", "unexpected"],
+    ]);
+  });
+
+  it("treats JSON null as a value and a missing key as missing", () => {
+    expect(rows(compareExpectedActual({ a: null }, {}))).toEqual([
+      { pointer: "/a", path: "a", status: "missing", expected: null },
+    ]);
+    expect(rows(compareExpectedActual({ a: null }, { a: null }))[0].status).toBe("match");
+    expect(rows(compareExpectedActual({ a: null }, { a: 0 }))[0].status).toBe("different");
+  });
+
+  it('never matches 1 and "1"', () => {
+    expect(rows(compareExpectedActual(1, "1"))[0].status).toBe("different");
+    expect(rows(compareExpectedActual(true, 1))[0].status).toBe("different");
+    expect(rows(compareExpectedActual(null, false))[0].status).toBe("different");
+  });
+
+  it("matches 0 and -0, and numbers within tolerance", () => {
+    expect(rows(compareExpectedActual(0, -0))[0].status).toBe("match");
+    expect(rows(compareExpectedActual(1, 1.05))[0].status).toBe("different");
+    expect(rows(compareExpectedActual(1, 1.5, { tolerance: 0.5 }))[0].status).toBe("match");
+    expect(rows(compareExpectedActual(1, 1.5001, { tolerance: 0.5 }))[0].status).toBe("different");
+    expect(rows(compareExpectedActual("1", "1.1", { tolerance: 5 }))[0].status).toBe("different");
+  });
+
+  it("compares strings exactly, with no trimming or normalization", () => {
+    expect(rows(compareExpectedActual("caf\u00e9", "cafe\u0301"))[0].status).toBe("different");
+    expect(rows(compareExpectedActual("a ", "a"))[0].status).toBe("different");
+    expect(rows(compareExpectedActual("a", "a"))[0].status).toBe("match");
+  });
+
+  it("matches two empty containers of the same kind, and not {} against []", () => {
+    expect(rows(compareExpectedActual({}, {}))).toEqual([
+      { pointer: "", path: "(root)", status: "match", expected: {}, actual: {} },
+    ]);
+    expect(rows(compareExpectedActual([], []))).toEqual([
+      { pointer: "", path: "(root)", status: "match", expected: [], actual: [] },
+    ]);
+    expect(rows(compareExpectedActual({}, []))).toEqual([
+      { pointer: "", path: "(root)", status: "different", expected: {}, actual: [] },
+    ]);
+  });
+
+  it("reports one row for a type mismatch and for a missing subtree", () => {
+    expect(rows(compareExpectedActual({ a: { b: 1, c: 2 } }, { a: [1] }))).toEqual([
+      { pointer: "/a", path: "a", status: "different", expected: { b: 1, c: 2 }, actual: [1] },
+    ]);
+    expect(rows(compareExpectedActual({ a: { b: 1, c: 2 } }, {}))).toEqual([
+      { pointer: "/a", path: "a", status: "missing", expected: { b: 1, c: 2 } },
+    ]);
+    expect(rows(compareExpectedActual({ a: 1 }, { a: { b: 1 } }))).toEqual([
+      { pointer: "/a", path: "a", status: "different", expected: 1, actual: { b: 1 } },
+    ]);
+  });
+
+  it("builds RFC 6901 pointers and readable paths for nested values", () => {
+    const r = compareExpectedActual({ items: [{ "first name": "a" }] }, { items: [{ "first name": "b" }] });
+    expect(rows(r)).toEqual([
+      { pointer: "/items/0/first name", path: 'items[0]["first name"]', status: "different", expected: "a", actual: "b" },
+    ]);
+  });
+
+  it("treats __proto__, constructor, toString, hasOwnProperty, the empty key, a/b and a~b as ordinary keys", () => {
+    const json = '{"__proto__":1,"constructor":2,"toString":3,"hasOwnProperty":4,"":5,"a/b":6,"a~b":7}';
+    const r = compareExpectedActual(JSON.parse(json), JSON.parse(json));
+    expect(rows(r).map((row) => [row.pointer, row.path, row.status])).toEqual([
+      ["/__proto__", "__proto__", "match"],
+      ["/constructor", "constructor", "match"],
+      ["/toString", "toString", "match"],
+      ["/hasOwnProperty", "hasOwnProperty", "match"],
+      ["/", '[""]', "match"],
+      ["/a~1b", '["a/b"]', "match"],
+      ["/a~0b", '["a~b"]', "match"],
+    ]);
+    expect(r).toMatchObject({ matches: true, counts: { match: 7 } });
+  });
+
+  it("never finds an inherited member as a present key", () => {
+    expect(rows(compareExpectedActual(JSON.parse('{"constructor":1}'), {}))).toEqual([
+      { pointer: "/constructor", path: "constructor", status: "missing", expected: 1 },
+    ]);
+    const actual: unknown = JSON.parse('{"toString":1,"hasOwnProperty":2,"__proto__":3}');
+    expect(rows(compareExpectedActual({}, actual)).map((row) => [row.pointer, row.status])).toEqual([
+      ["/toString", "unexpected"],
+      ["/hasOwnProperty", "unexpected"],
+      ["/__proto__", "unexpected"],
+    ]);
+  });
+
+  it("reports issues from both sides before any comparison", () => {
+    expect(compareExpectedActual({ a: NaN }, { a: NaN })).toEqual({
+      status: "invalid",
+      issues: [
+        { type: "non-finite-number", side: "expected", path: "a" },
+        { type: "non-finite-number", side: "actual", path: "a" },
+      ],
+    });
+  });
+
+  it("counts nodes across both sides, inclusive of the limit", () => {
+    expect(compareExpectedActual([1], 1, { limits: { maxNodes: 3 } }).status).toBe("compared");
+    expect(compareExpectedActual([1], [1], { limits: { maxNodes: 3 } })).toEqual(tooLarge(3));
+  });
+
+  it("returns too-large for 20,000 keys without walking past the limit or building rows", () => {
+    const wide = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, i]));
+    const reads = vi.spyOn(Object, "getOwnPropertyDescriptor");
+    const result = compareExpectedActual(wide, {});
+    const calls = reads.mock.calls.length;
+    reads.mockRestore();
+    expect(result).toEqual(tooLarge(10_000));
+    // Descriptor reads are the walk's contract (they're how a getter is never run), so they measure how far it went.
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(10_001);
+  });
+
+  it("rejects an invalid tolerance or limit before walking", () => {
+    expect(compareExpectedActual(1, 1, { tolerance: -1, limits: { maxRows: 0, maxValueLength: 2.5 } })).toEqual({
+      status: "invalid",
+      issues: [
+        { type: "invalid-tolerance" },
+        { type: "invalid-limit", limit: "maxRows" },
+        { type: "invalid-limit", limit: "maxValueLength" },
+      ],
+    });
+    for (const tolerance of [NaN, Infinity, -0.1]) {
+      expect(compareExpectedActual(1, 1, { tolerance })).toEqual({
+        status: "invalid",
+        issues: [{ type: "invalid-tolerance" }],
+      });
+    }
+    expect(compareExpectedActual(1, 1, { limits: { maxNodes: 0 } })).toEqual({
+      status: "invalid",
+      issues: [{ type: "invalid-limit", limit: "maxNodes" }],
+    });
+    // A bad option means no walk, so the NaN is never reported.
+    expect(compareExpectedActual(NaN, 1, { tolerance: -1 })).toEqual({
+      status: "invalid",
+      issues: [{ type: "invalid-tolerance" }],
+    });
+  });
+
+  it("returns every row whatever maxRows says", () => {
+    const r = compareExpectedActual([1, 2, 3], [4, 5, 6], { limits: { maxRows: 1 } });
+    expect(rows(r)).toHaveLength(3);
+  });
+
+  it("never runs a getter and doesn't mutate its inputs", () => {
+    const expected = Object.freeze({ a: [1, { b: 2 }] });
+    const actual = Object.freeze({ a: [1, { b: 3 }] });
+    compareExpectedActual(expected, actual);
+    expect(expected).toEqual({ a: [1, { b: 2 }] });
+    const withGetter = Object.defineProperty({}, "a", throwingGetter());
+    expect(compareExpectedActual(withGetter, {})).toEqual({
+      status: "invalid",
+      issues: [{ type: "accessor-property", side: "expected", path: "a" }],
+    });
   });
 });

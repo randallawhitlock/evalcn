@@ -371,3 +371,168 @@ export function describeExpectedActualIssue(issue: ExpectedActualIssue): string 
       return `The ${issue.limit} limit has to be a whole number of 1 or more.`;
   }
 }
+
+export type ExpectedActualRow =
+  | { pointer: string; path: string; status: "match" | "different"; expected: JsonValue; actual: JsonValue }
+  | { pointer: string; path: string; status: "missing"; expected: JsonValue }
+  | { pointer: string; path: string; status: "unexpected"; actual: JsonValue };
+
+export interface ExpectedActualCounts {
+  match: number;
+  different: number;
+  missing: number;
+  unexpected: number;
+}
+
+export interface ExpectedActualOptions {
+  /** How far apart two numbers can be and still match. A finite number of 0 or more. Defaults to 0. */
+  tolerance?: number;
+  limits?: ExpectedActualLimits;
+}
+
+export type ExpectedActualResult =
+  | { status: "invalid"; issues: readonly ExpectedActualIssue[] }
+  | { status: "too-large"; nodes: "more-than"; maxNodes: number }
+  | { status: "compared"; rows: readonly ExpectedActualRow[]; counts: ExpectedActualCounts; matches: boolean };
+
+/** A property's value, read the way validation read it. Never calls a getter. */
+function readOwn(container: object, key: string | number): unknown {
+  return Object.getOwnPropertyDescriptor(container, key)?.value;
+}
+
+/** The own string keys of a plain object, in Reflect.ownKeys order. */
+function ownStringKeys(object: object): string[] {
+  const keys: string[] = [];
+  for (const key of Reflect.ownKeys(object)) if (typeof key === "string") keys.push(key);
+  return keys;
+}
+
+/** RFC 6901: "~" becomes "~0" first, then "/" becomes "~1". */
+function escapePointerSegment(segment: string | number): string {
+  return String(segment).replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+/**
+ * Validation has already checked the whole value, so this is the one place
+ * that says so to the type checker.
+ */
+function asValidated(value: unknown): JsonValue {
+  return value as JsonValue;
+}
+
+/**
+ * Compares two JSON values field by field. Order of checks: the tolerance and
+ * the three limits, then validation of expected and then actual under one
+ * shared node budget, then the comparison. Any problem with an option is
+ * "invalid" with no walk, passing maxNodes is "too-large" with no rows, and
+ * any validation issue is "invalid". maxRows and maxValueLength are display
+ * limits: rows always holds every row.
+ *
+ * Rows come in document order: expected's keys in their order, then the keys
+ * only actual has. Arrays are compared by index. Equal means the same JSON
+ * type and ===, and for two numbers a difference of at most the tolerance.
+ * Two empty containers of the same kind make one match row, and containers of
+ * different kinds make one different row without looking inside.
+ */
+export function compareExpectedActual(
+  expected: unknown,
+  actual: unknown,
+  options?: ExpectedActualOptions,
+): ExpectedActualResult {
+  const tolerance = options?.tolerance;
+  const limits = options?.limits;
+  const optionIssues: ExpectedActualIssue[] = [];
+  if (tolerance !== undefined && !(typeof tolerance === "number" && Number.isFinite(tolerance) && tolerance >= 0)) {
+    optionIssues.push({ type: "invalid-tolerance" });
+  }
+  for (const limit of ["maxNodes", "maxRows", "maxValueLength"] as const) {
+    const requested = limits?.[limit];
+    if (requested !== undefined && !isValidLimit(requested)) optionIssues.push({ type: "invalid-limit", limit });
+  }
+  if (optionIssues.length > 0) return { status: "invalid", issues: optionIssues };
+
+  const maxNodes = limits?.maxNodes ?? DEFAULT_EXPECTED_ACTUAL_LIMITS.maxNodes;
+  const budget: NodeBudget = { maxNodes, nodes: 0 };
+  const walkedExpected = walkJsonValue(expected, "expected", budget);
+  if (walkedExpected.status === "too-large") return { status: "too-large", nodes: "more-than", maxNodes };
+  const walkedActual = walkJsonValue(actual, "actual", budget);
+  if (walkedActual.status === "too-large") return { status: "too-large", nodes: "more-than", maxNodes };
+  const issues = [...walkedExpected.issues, ...walkedActual.issues];
+  if (issues.length > 0) return { status: "invalid", issues };
+
+  const allowed = tolerance ?? 0;
+  const rows: ExpectedActualRow[] = [];
+  const counts: ExpectedActualCounts = { match: 0, different: 0, missing: 0, unexpected: 0 };
+
+  const add = (row: ExpectedActualRow) => {
+    rows.push(row);
+    counts[row.status] += 1;
+  };
+  const sameLeaf = (a: JsonValue, b: JsonValue): boolean =>
+    typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= allowed : a === b;
+
+  const compare = (e: unknown, a: unknown, pointer: string, segments: readonly JsonPathSegment[]) => {
+    const path = formatJsonPath(segments);
+    const expectedIsArray = Array.isArray(e);
+    const actualIsArray = Array.isArray(a);
+    const expectedObject = !expectedIsArray && typeof e === "object" && e !== null ? e : null;
+    const actualObject = !actualIsArray && typeof a === "object" && a !== null ? a : null;
+
+    if ((expectedIsArray && actualIsArray) || (expectedObject !== null && actualObject !== null)) {
+      const children: { key: string | number; e: unknown; a: unknown; side: "both" | "expected" | "actual" }[] = [];
+      if (expectedIsArray && actualIsArray) {
+        const expectedLength = arrayLength(e);
+        const actualLength = arrayLength(a);
+        for (let i = 0; i < Math.max(expectedLength, actualLength); i += 1) {
+          children.push({
+            key: i,
+            e: i < expectedLength ? readOwn(e, i) : undefined,
+            a: i < actualLength ? readOwn(a, i) : undefined,
+            side: i >= actualLength ? "expected" : i >= expectedLength ? "actual" : "both",
+          });
+        }
+      } else if (expectedObject !== null && actualObject !== null) {
+        const actualValues = new Map<string, unknown>();
+        for (const key of ownStringKeys(actualObject)) actualValues.set(key, readOwn(actualObject, key));
+        const expectedKeys = new Set<string>();
+        for (const key of ownStringKeys(expectedObject)) {
+          expectedKeys.add(key);
+          children.push({
+            key,
+            e: readOwn(expectedObject, key),
+            a: actualValues.get(key),
+            side: actualValues.has(key) ? "both" : "expected",
+          });
+        }
+        for (const [key, value] of actualValues) {
+          if (!expectedKeys.has(key)) children.push({ key, e: undefined, a: value, side: "actual" });
+        }
+      }
+
+      if (children.length === 0) {
+        add({ pointer, path, status: "match", expected: asValidated(e), actual: asValidated(a) });
+        return;
+      }
+      for (const child of children) {
+        const childPointer = `${pointer}/${escapePointerSegment(child.key)}`;
+        const childSegments = [...segments, child.key];
+        if (child.side === "both") compare(child.e, child.a, childPointer, childSegments);
+        else if (child.side === "expected") {
+          add({ pointer: childPointer, path: formatJsonPath(childSegments), status: "missing", expected: asValidated(child.e) });
+        } else {
+          add({ pointer: childPointer, path: formatJsonPath(childSegments), status: "unexpected", actual: asValidated(child.a) });
+        }
+      }
+      return;
+    }
+
+    const expectedValue = asValidated(e);
+    const actualValue = asValidated(a);
+    const isContainer = expectedIsArray || expectedObject !== null || actualIsArray || actualObject !== null;
+    const status = !isContainer && sameLeaf(expectedValue, actualValue) ? "match" : "different";
+    add({ pointer, path, status, expected: expectedValue, actual: actualValue });
+  };
+
+  compare(expected, actual, "", []);
+  return { status: "compared", rows, counts, matches: counts.different + counts.missing + counts.unexpected === 0 };
+}
