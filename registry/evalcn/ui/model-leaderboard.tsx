@@ -36,9 +36,9 @@ import { cn } from "@/lib/utils";
 
 import {
   describeLeaderboardError,
+  getEntryMetric,
   getPlotDomain,
   getRankChange,
-  isTied,
   sortLeaderboardEntries,
   summarizeSampleCounts,
   validateLeaderboard,
@@ -105,8 +105,8 @@ function PlotCell({
   metricId: string;
   domain: { min: number; max: number } | null;
 }): React.JSX.Element | null {
-  const metricValue = entry.metrics[metricId];
-  if (!domain || !metricValue || metricValue.value === null) return null;
+  const metricValue = getEntryMetric(entry, metricId);
+  if (!domain || !metricValue || typeof metricValue.value !== "number") return null;
   const { value, interval } = metricValue;
   const at = (n: number) => plotPosition(n, domain);
   return (
@@ -179,6 +179,8 @@ export function ModelLeaderboard({
   const sortWired = onSortChange !== undefined;
   const showChange = entries.some((entry) => entry.previousRank !== undefined);
   const summary = summarizeSampleCounts(entries);
+  const rankCounts = new Map<number, number>();
+  for (const { rank } of entries) rankCounts.set(rank, (rankCounts.get(rank) ?? 0) + 1);
   const plotMetric = plotMetricId === undefined ? undefined : metrics.find((m) => m.id === plotMetricId);
   const domain = plotMetricId === undefined ? null : getPlotDomain(entries, plotMetricId);
 
@@ -283,7 +285,7 @@ export function ModelLeaderboard({
                 <tr key={entry.id} className="border-t">
                   <td className="px-3 py-2 align-top tabular-nums">
                     {entry.rank}
-                    {isTied(entries, entry) ? ", tied" : ""}
+                    {(rankCounts.get(entry.rank) ?? 0) > 1 ? ", tied" : ""}
                   </td>
                   <th scope="row" className="px-3 py-2 text-left align-top font-medium">
                     {entry.label}
@@ -310,7 +312,7 @@ export function ModelLeaderboard({
                     </td>
                   ) : null}
                   {metrics.map((metric) => {
-                    const metricValue = entry.metrics[metric.id];
+                    const metricValue = getEntryMetric(entry, metric.id);
                     const value = metricValue?.value ?? null;
                     const interval = metricValue?.interval ?? null;
                     return (
