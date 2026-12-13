@@ -29,7 +29,7 @@
 - No library API that a consumer on `lib` ES2021 can't typecheck, without a documented requirement: for example no `Object.hasOwn`, `Array.prototype.at`, `Array.prototype.findLast`, `toSorted`, `Object.groupBy` or `Intl.Segmenter`.
 - A blank-text check treats any non-string as blank: `typeof v !== "string" || v.trim() === ""`. An untyped caller gets an explicit issue, never a TypeError. This covers WP-11a's new `empty-label` checks (Task 1), every draft field and `parseDraftNumber` (Task 2a), and Confidence Rating's level values, labels, `scaleId` and reason (Task 8).
 - A `type="number"` input never gets `String(number)` as its value. Bind the number itself, or the typed string draft. Rubric Builder's number fields are text inputs bound to the draft string (Task 3a), and its tests type "1.05" and "-0.5" one character at a time.
-- Ctrl/Cmd+Enter submit uses Pairwise's event guards plus its `!isDisabled` check (`handleKeyDown` and `canSubmit` in `pairwise-compare.tsx`). It ignores `repeat`, `altKey`, `shiftKey`, `isComposing`, `keyCode === 229` and an event that is already `defaultPrevented`, and it calls nothing while `disabled`, `submitting` or a submit is pending. A held key submits once (Tasks 3a and 9).
+- Ctrl/Cmd+Enter submit uses Pairwise's event guards plus the `!isDisabled` half of its `canSubmit` (`handleKeyDown` and `canSubmit` in `pairwise-compare.tsx`). It ignores `repeat`, `altKey`, `shiftKey`, `isComposing`, `keyCode === 229` and an event that is already `defaultPrevented`, and it calls nothing while `disabled`, `submitting` or a submit is pending. Unlike Pairwise's `canSubmit` (`!isDisabled && completion.complete`, and Rubric Scorer's equivalent), completeness isn't part of the guard, because the builder and the rating show their issues after a submit attempt. So Save stays enabled while incomplete, and an incomplete submit shows the issues and calls nothing. A held key submits once (Tasks 3a and 9).
 - A submit error is hidden while `submitting` is true or the component's own submit is pending, and shows again once both clear. Pending wins, as in Pairwise Compare (Tasks 3a and 9).
 - A live-region announcement is keyed (`{ text, key }`, rendered as `<p key={key}>` inside a stable live region, as Review Queue does), so an identical message repeated back to back is announced again. This covers Rubric Builder's move, removal and test announcements (Tasks 3a, 4 and 5) and Confidence Rating's reason notice (Task 9).
 - Each repeated control's accessible name is distinct, for example "Remove criterion 2, Accuracy" rather than a bare "Remove". Rubric Builder's per-criterion, per-anchor and per-option controls follow Task 3a's naming rule.
@@ -191,8 +191,9 @@ export function rubricToBuilderValue(rubric: Rubric): RubricBuilderValue;
 export function parseDraftNumber(text: string): number | null;
 export function getRubricBuilderCompletion(value: RubricBuilderValue): RubricBuilderCompletion;
 export function getRubricBuilderDecision(value: RubricBuilderValue): Rubric | null;
-/** Per criterion key, the weight's share of the total over the criteria that can join the aggregate,
- *  or null when the criterion can't join it, its weight doesn't parse, or the total is 0. */
+/** Per criterion key, the weight's share of the total over the numeric criteria and the scored boolean or
+ *  categorical ones, whatever their weight, or null when the criterion isn't counted, its weight doesn't parse,
+ *  or the total is 0. */
 export function getWeightShares(value: RubricBuilderValue): ReadonlyMap<string, number | null>;
 /** The criterion's idLocked flag. */
 export function isIdLocked(value: RubricBuilderValue, criterionKey: string): boolean;
@@ -232,7 +233,7 @@ Rules the tests pin:
   - The round trip `getRubricBuilderDecision(rubricToBuilderValue(r))` deep-equals `r` for every valid rubric in `fixtures/rubrics.ts`, apart from optional fields that were `undefined`. `String(n)` always matches the decimal syntax for a finite `n`, including exponent forms such as "1e+21".
 - Locking is decided at load time, by origin and validity, and never recomputed from the current draft. `isIdLocked` and `isOptionValueLocked` return the stored flags. So typing a new criterion's id to match a locked one can't unlock it, which is owner decision 3.
 - `slugFromLabel`: lowercase it, replace each run of characters outside `[a-z0-9]` with "-", trim leading and trailing "-", and cut it to 64 characters. So "Factual accuracy (strict)" becomes "factual-accuracy-strict", and "" stays "".
-- `getWeightShares` counts only criteria that can join the aggregate: numeric, or boolean or categorical with `scored`. Every other criterion's share is `null`, and the zero-total note in Task 3a uses the same set. Weight doesn't decide membership, so a counted weight of 0 has a share of 0.
+- `getWeightShares` counts only criteria that are numeric, or boolean or categorical with `scored`. This set isn't Task 2b's "can join the aggregate", which also needs a weight above 0. Every other criterion's share is `null`, and the zero-total note in Task 3a uses the same set. Weight doesn't decide membership, so a counted weight of 0 has a share of 0.
 - `getWeightShares` is overflow-safe. Among the counted criteria, a valid weight is one that `parseDraftNumber` accepts and that is at least 0. Divide every valid weight by the largest valid weight before summing, the same way `scoreRubric` does. Each valid weight's share is its scaled weight over the scaled sum. When there is no valid weight, or the largest is 0, every share is `null`. An invalid weight's share is `null`.
 
 - [ ] **Step 1: Write the failing tests**, one `it` per rule above, with the exact values given. Add:
@@ -266,7 +267,7 @@ it("computes weight shares without overflow", () => {
   expect([...getWeightShares(withWeights(["0", "0"])).values()]).toEqual([null, null]);
   expect([...getWeightShares(withWeights(["2", "-1"])).values()]).toEqual([1, null]);
 });
-it("leaves criteria that can't join the aggregate out of the shares", () => {
+it("leaves an unscored boolean criterion out of the shares", () => {
   // numeric weight "2" plus an unscored boolean weight "3":
   expect([...getWeightShares(withCriteria([numericDraft({ weight: "2" }), booleanDraft({ weight: "3" })])).values()])
     .toEqual([1, null]);
@@ -543,7 +544,7 @@ Structure (exact copy in quotes):
 - Form submit: "Save rubric", or "Saving…" while pending or while `submitting`. It calls `onSubmit(rubric, publishedRubric === undefined ? null : compareRubricRevisions(publishedRubric, rubric))`. A second submit while pending does nothing. A rejected `onSubmit` keeps the draft and shows "Couldn't save the rubric. Your changes are still here." in an alert, then calls `onError`. Pending wins: the alert is hidden while `submitting` is true or a submit is pending, and shows again once both clear.
 - Ctrl+Enter or Cmd+Enter calls `requestSubmit()` on the form, with Pairwise Compare's guards: nothing happens on `repeat`, with `altKey` or `shiftKey`, during composition (`isComposing` or `keyCode === 229`), or when the event is already `defaultPrevented`.
 - `disabled` disables every control. Nothing is removed from the DOM.
-- While `disabled`, `submitting` or a submit is pending, the controls and Save are disabled, and neither Ctrl+Enter nor the submit handler calls `onSubmit`. This is Pairwise Compare's `!isDisabled` check. Completeness stays out of this guard, because an incomplete submit shows its issues.
+- While `disabled`, `submitting` or a submit is pending, the controls and Save are disabled, and neither Ctrl+Enter nor the submit handler calls `onSubmit`. This is the `!isDisabled` half of Pairwise Compare's `canSubmit`. Unlike Pairwise's `canSubmit`, completeness isn't part of this guard, because the builder shows its issues after a submit attempt. So Save stays enabled while the draft is incomplete, and an incomplete submit shows the issues and calls nothing.
 
 Removal and kind change in this task go straight through. Task 4 puts them behind confirmation. The "Changes from the published rubric" section is Task 3b's.
 
@@ -645,7 +646,7 @@ Rules (exact copy):
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Implement.** Compute the comparison from `getRubricBuilderDecision(value)`, memoized on `publishedRubric` and `value`. Never compare drafts, which hold keys.
 - [ ] **Step 4: Run the tests and `pnpm check`.** Expect PASS.
-- [ ] **Step 5: Commit.** `feat(rubric-builder): list changes from the published rubric in a polite status region`
+- [ ] **Step 5: Commit.** `feat(rubric-builder): report changes from the published rubric under a polite status summary`
 
 ### Task 4: Rubric Builder confirmations for destructive edits
 
@@ -785,7 +786,7 @@ test("has no axe violations in light and dark themes, with issues showing", asyn
     - `rubricToBuilderValue` and `getRubricBuilderDecision`.
     - Number fields accept decimal numbers only ("Enter a decimal number, such as 4, -1 or 0.5."), and keep what was typed.
     - Locked ids and option values, decided when the rubric is loaded.
-    - Weight shares count only criteria that can join the aggregate, and assume each of those is scored and applicable. A Yes / No or Choice criterion that isn't scored reads "Doesn't count toward the score".
+    - Weight shares count only numeric criteria and Yes / No or Choice criteria with a score per option, whatever their weight, and assume each counted criterion is scored and applicable. A Yes / No or Choice criterion that isn't scored reads "Doesn't count toward the score".
     - `publishedRubric` and `compareRubricRevisions`: what counts as breaking, and that `comparable: false` (in the section, or in `onSubmit`'s `revision`) is the cue to issue a new rubric id or version.
     - `onTest` receives the whole sample, and the result says which sample and which version it was for.
   - Keyboard rows: Tab order, Ctrl+Enter, Escape in a confirmation.
@@ -973,7 +974,7 @@ Rendering (exact copy):
 - Invalid config: an alert with each issue's text, and no radios.
 - Form mode: `<form noValidate>`, a "Save" button ("Saving…" while pending), and one submit at a time. A rejection keeps the value, shows "Couldn't save. Your rating is still here." in an alert, then calls `onError`. Pending wins: the alert is hidden while `submitting` is true or a submit is pending, and shows again once both clear.
 - Ctrl+Enter or Cmd+Enter calls `requestSubmit()` on the form, with Pairwise Compare's guards: nothing happens on `repeat`, with `altKey` or `shiftKey`, during composition (`isComposing` or `keyCode === 229`), or when the event is already `defaultPrevented`.
-- While `disabled`, `submitting` or a submit is pending, the controls and Save are disabled, and neither Ctrl+Enter nor the submit handler calls `onSubmit`. This is Pairwise Compare's `!isDisabled` check. Completeness stays out of this guard, because an incomplete submit shows its issues.
+- While `disabled`, `submitting` or a submit is pending, the controls and Save are disabled, and neither Ctrl+Enter nor the submit handler calls `onSubmit`. This is the `!isDisabled` half of Pairwise Compare's `canSubmit`. Unlike Pairwise's `canSubmit`, completeness isn't part of this guard, because the rating shows its issues after a submit attempt. So Save stays enabled while the value is incomplete, and an incomplete submit shows the issues and calls nothing.
 
 **Props table** (for Task 11's docs): `scale`, `value`, `onValueChange`, `label`, `required`, `reason`, `scaleId`, `mode`, `onSubmit`, `onError`, `submitting`, `showValidation`, `disabled`, `className`.
 

@@ -45,7 +45,7 @@
 3. Expected / Actual objects with keys `__proto__`, `constructor`, `""`, `a/b` and `a~b`. Expected: each is an ordinary field. Pointers escape `/` and `~`. The empty key displays as `[""]`. Nothing throws. Pinned in Task 6b.
 4. A deeply nested or cyclic value passed to Expected / Actual. Expected: a cycle is rejected as `cycle` and depth past 100 as `too-deep`, each with its readable path, before any comparison runs and without a stack overflow. Pinned in Task 6a.
 5. `NaN` in both expected and actual at the same path. Expected: rejected as `non-finite-number`, never reported as a match or a difference. Pinned in Task 6a.
-6. Score Delta with `value: 1`, `baseline: Number.MIN_VALUE`, with `Number.MAX_VALUE / 10` against `1`, and with `Number.MAX_VALUE` against `-Number.MAX_VALUE`. Expected: the first two are compared, with relative `{ status: "unavailable", reason: "out-of-range" }` ("Relative change unavailable (too large to show)"). In the second the ratio is finite but its percentage isn't. The third is invalid with `change-out-of-range` ("The change between the value and the baseline is too large to show."). Neither renders "Infinity". Pinned in Tasks 2 and 3.
+6. Score Delta with `value: 1`, `baseline: Number.MIN_VALUE`, with `Number.MAX_VALUE / 10` against `1`, with `1e20` against `1`, and with `Number.MAX_VALUE` against `-Number.MAX_VALUE`. Expected: the first three are compared, with relative `{ status: "unavailable", reason: "out-of-range" }` ("Relative change unavailable (too large to show)"). In the second the ratio is finite but its percentage isn't. In the third the percentage is finite but 1e21 or more, where `toFixed` switches to exponent form. The fourth is invalid with `change-out-of-range` ("The change between the value and the baseline is too large to show."). None renders "Infinity" or exponent form. Pinned in Tasks 2 and 3.
 7. Expected / Actual given a getter that throws, a sparse array, and an object with 20,000 keys. Expected: the getter is `accessor-property` and never runs, the hole is `sparse-array` at its index, and the wide object is `too-large` without the walk going past `maxNodes`. Pinned in Tasks 6a and 6b.
 
 ---
@@ -74,7 +74,7 @@
 - `kind` is `"share"` or `"number"`. A share is a fraction in [0, 1]. A number needs a `format`, and omitting it must fail to compile.
 - `tolerance` is in the value's own units (a fraction for shares), finite and >= 0. Verdict: `|delta| <= tolerance` is `unchanged`. Otherwise the metric's direction decides: better or worse, or higher or lower for a neutral metric. The verdict is a visible word in every layout, never color or a glyph alone.
 - A share's change is in percentage points, never a relative percentage. A share's change that rounds to zero at `precision` decimal places of points, while the verdict isn't `unchanged`, shows as less than the smallest step at that precision (0.1 points by default), with the delta's sign. It is never shown as a signed zero. Number changes get no such rule.
-- A number's relative change is `delta / |baseline|`. It is computed for every number, shown only on request, and is a discriminated state, never a nullable number: available, unavailable because the baseline is 0, unavailable because the ratio, as a percentage, isn't finite, or not applicable for a share. An unavailable relative change reads as text, never `Infinity` or `NaN`.
+- A number's relative change is `delta / |baseline|`. It is computed for every number, shown only on request, and is a discriminated state, never a nullable number: available, unavailable because the baseline is 0, unavailable because the ratio, as a percentage, isn't finite or is 1e21 or more in magnitude, or not applicable for a share. An unavailable relative change reads as text, never `Infinity`, `NaN` or exponent form.
 - A `null` value reads "No result". A `null` baseline shows the value and "No baseline". Neither has a change or a verdict.
 - Reject with a reason in words, in place of the delta: a non-finite value or baseline, a share outside [0, 1], an invalid tolerance or precision, an empty label, or a change (`value - baseline`) that isn't finite. Derived values are validated, not just the inputs. Never clamp or coerce.
 
@@ -96,11 +96,11 @@
 - There is one validator. Completion parses the draft, then runs Rubric Scorer's `validateRubric`. The builder never accepts a rubric the scorer rejects, or the reverse. Each issue maps back to its criterion and field.
 - A criterion that came from an existing rubric keeps its id, and each existing categorical option keeps its value. They are read-only, unless they were empty or duplicated when the rubric was loaded, so a person can fix them. The lock is decided at load time, so a new id that copies a locked one is the duplicate, and never unlocks it. The rubric id stays editable. Versioning is the consumer's job.
 - A boolean or categorical criterion that is not scored has no mapping, so it stays out of the aggregate. When it is scored, every option needs a score.
-- Weights show as shares of the total over the criteria that can join the aggregate. The others say they don't count toward the score, and a total of 0 says so in text.
+- Weights show as shares of the total over the numeric criteria and the boolean or categorical ones with a mapping, whatever their weight. The others say they don't count toward the score, and a total of 0 says so in text.
 - An optional test run renders Rubric Scorer's own result, so the aggregate comes from the scorer's code. One test at a time. A result for an earlier draft is labeled. Nothing updates after unmount.
 - Removing a non-blank item, or changing a criterion's kind, needs an inline, non-modal confirmation. When a saved score may reference the item, the confirmation says so. Ordering uses buttons, not drag and drop.
 - A rejected save keeps the draft.
-- `compareRubricRevisions(previous, next)` validates both rubrics and classifies each change by the scorer's own math. A change is breaking when an answer valid under `previous` becomes invalid or normalizes to a different `s`, or when the weighted, eligible criteria or their weights change. `comparable` means no breaking change. Given a `publishedRubric`, the builder lists the breaking changes in a polite status region that never blocks saving, and form-mode `onSubmit` receives the comparison. Issuing a new rubric id or version stays the consumer's job.
+- `compareRubricRevisions(previous, next)` validates both rubrics and classifies each change by the scorer's own math. A change is breaking when an answer valid under `previous` becomes invalid or normalizes to a different `s`, or when the weighted, eligible criteria or their weights change. `comparable` means no breaking change. Given a `publishedRubric`, the builder reports the breaking changes under a polite status summary without blocking saving, and form-mode `onSubmit` receives the comparison. Issuing a new rubric id or version stays the consumer's job.
 
 **Confidence Rating.** A judgment component for a reviewer's confidence in their own judgment. It is not a marker of model uncertainty.
 
@@ -205,7 +205,7 @@ Rules the tests pin:
 - The label is empty when it isn't a string or trims to "", so an untyped caller gets `empty-label`, never a TypeError.
 - `ScoreDeltaInput` has no `showRelative`. The relative change is computed for every `number` result, and Task 3 decides whether to show it.
 - `change-out-of-range` is checked last, and only when `value` and `baseline` are both non-null finite numbers: `!Number.isFinite(value - baseline)`. Shares are in [0, 1], so a share can't reach it.
-- Relative change: `not-applicable` for shares. For numbers, `baseline === 0` (true for -0 too) is `unavailable` with `zero-baseline`. Otherwise `r = delta / Math.abs(baseline)`. When `r` and `r * 100` are both finite it is `available`. Anything else is `unavailable` with `out-of-range`, so a ratio whose percentage overflows never renders as "Infinity%".
+- Relative change: `not-applicable` for shares. For numbers, `baseline === 0` (true for -0 too) is `unavailable` with `zero-baseline`. Otherwise `r = delta / Math.abs(baseline)`. When `r` and `r * 100` are both finite and `Math.abs(r * 100) < 1e21`, it is `available`. Anything else is `unavailable` with `out-of-range`, so a ratio whose percentage overflows never renders as "Infinity%", and a percentage of 1e21 or more, where `toFixed` switches to exponent form, never renders as "1e+22%".
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -256,6 +256,10 @@ describe("relative change", () => {
   });
   it("is unavailable when the ratio is finite but its percentage isn't", () => {
     expect(relative(num({ value: Number.MAX_VALUE / 10, baseline: 1 })))
+      .toEqual({ status: "unavailable", reason: "out-of-range" });
+  });
+  it("is unavailable when the percentage would print in exponent form", () => {
+    expect(relative(num({ value: 1e20, baseline: 1 })))
       .toEqual({ status: "unavailable", reason: "out-of-range" });
   });
   it("doesn't apply to shares", () => {
@@ -348,7 +352,7 @@ Rendering (exact copy in quotes):
 - The share default format is `formatShare(value, precision)` ("82.0%"). The share change is "+3.2 pts" or "−3.2 pts" (U+2212 for the minus sign). Below precision it is "+<0.1 pts" or "−<0.1 pts", with the delta's sign before the "<" and the same U+2212 minus sign, and the step at that precision ("+<0.01 pts" at precision 2).
 - The number change defaults to the sign followed by `format(Math.abs(delta))`, and uses `formatChange(delta)` when given.
 - Relative change, only with `showRelative` and a verdict other than "unchanged":
-  - Available: it follows the change as " (+12.5%)", signed, with one decimal.
+  - Available: it follows the change as " (+12.5%)", signed, with one decimal. Task 2 keeps an available percentage below 1e21 in magnitude, so `toFixed(1)` never gives exponent form.
   - Unavailable: it is its own sentence after the verdict, "Relative change unavailable (zero baseline)" or "Relative change unavailable (too large to show)". Inline that reads "Requests 5, +5 from baseline 0, higher. Relative change unavailable (zero baseline)". In a tile it is a line under the change line.
 - The verdict word is visible: "better", "worse", "higher", "lower" or "unchanged". With "unchanged", the change text reads "no change".
 - The glyph ▲, ▼ or = is in an `aria-hidden` span.
