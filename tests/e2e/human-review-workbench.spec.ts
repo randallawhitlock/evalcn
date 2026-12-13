@@ -80,7 +80,12 @@ async function chooseWithKeyboard(
 
 async function savedJudgments(page: Page) {
   const text = await page.getByTestId("saved-judgments").innerText();
-  return JSON.parse(text) as { itemId: string; revision: string; kind: string }[];
+  return JSON.parse(text) as {
+    itemId: string;
+    revision: string;
+    kind: string;
+    decision?: unknown;
+  }[];
 }
 
 test.describe("Human Review Workbench", () => {
@@ -213,6 +218,12 @@ test.describe("Human Review Workbench", () => {
     const judgments = await savedJudgments(page);
     expect(judgments.map((judgment) => judgment.itemId)).toEqual(["wb-optional-1"]);
     expect(judgments[0].kind).toBe("rubric");
+    expect(judgments[0]).toMatchObject({
+      decision: {
+        criteria: [{ criterionId: "needs-follow-up", answer: { status: "unscored" } }],
+        aggregate: null,
+      },
+    });
   });
 
   // All axe rules, including color-contrast, scoped to the harness so that

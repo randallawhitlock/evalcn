@@ -382,7 +382,19 @@ describe("HumanReviewWorkbench", () => {
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
     await waitFor(() => expect(recorder.saves).toHaveLength(1));
     expect(recorder.saves[0]).toMatchObject({ itemId: "opt1", revision: "r1", kind: "rubric" });
-    expect(recorder.saves[0]).toEqual(getWorkbenchJudgment(allOptionalRubricItem, emptyWorkbenchDraft(allOptionalRubricItem)));
+    expect(recorder.saves[0]).toEqual({
+      itemId: "opt1",
+      revision: "r1",
+      kind: "rubric",
+      decision: {
+        responseId: "ox1",
+        rubricId: "notes",
+        criteria: [
+          { criterionId: "flagged", answer: { status: "unscored" }, normalized: null },
+        ],
+        aggregate: null,
+      },
+    });
     expect(await screen.findByText("Alpha text")).toBeInTheDocument();
     expect(screen.queryByText(/was not saved/)).not.toBeInTheDocument();
     expect(onError).not.toHaveBeenCalled();
