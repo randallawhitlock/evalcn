@@ -339,11 +339,6 @@ test("compares nothing across different datasets", async ({ page }) => {
   // datasets."; dataset=unconfirmed: "Dataset match not confirmed." and verdict words again.
 });
 test("has no axe violations in light and dark themes", async ({ page }) => {});
-
-test.describe.fixme("Eval Run Summary docs page", () => {
-  // Visits /docs/eval-run-summary and runs axe in light and dark, skipping Firefox as the Rubric Scorer docs page
-  // block does. Task 4 adds the page and removes .fixme.
-});
 ```
 
 - [ ] **Step 4: Run** the registry test, `pnpm registry:build`, this spec and the Score Delta spec, and `pnpm smoke`. Expect PASS. Score Delta's files are installed twice with identical content.
@@ -351,12 +346,13 @@ test.describe.fixme("Eval Run Summary docs page", () => {
 
 ### Task 4: Eval Run Summary docs page
 
-**Files:** the docs rows of the file structure.
+**Files:** the docs rows of the file structure, plus the docs-page block in `tests/e2e/eval-run-summary.spec.ts`.
 
 **Interfaces:**
 - Produces: `EvalRunSummaryDemo`, `EvalRunNoBaselineState`, `EvalRunDifferentCasesState`, `EvalRunErroredExcludedState`, `EvalRunNoCountsState`, `EvalRunMissingMetricState`, `EvalRunMismatchState`, `EvalRunUnitMismatchState`, `EvalRunDifferentDatasetsState`, `EvalRunEmptyState`, `EvalRunNarrowState`, and an `"eval-run-summary"` entry in `componentDocs`.
 
 - [ ] **Step 1: Write the failing state tests.** Each asserts its promise inside its own container, plus axe, and each has a unique label. The unit-mismatch state shows "Not compared: this run measures Latency in ms, the baseline in s.". The different-datasets state shows the "Different datasets" line and no verdict word.
+  Also add a `test.describe("Eval Run Summary docs page")` block to `tests/e2e/eval-run-summary.spec.ts`. It visits `/docs/eval-run-summary` and runs axe in light and dark (`page.emulateMedia`), like the "Rubric Scorer docs page" block in `tests/e2e/rubric-scorer.spec.ts`. It fails until this task adds the page, and passes once it does.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Write the demo** (a radio pair to switch the errored policy, so the reader sees the formula change) **and the states.**
 - [ ] **Step 4: Add the docs entry.**
@@ -376,4 +372,4 @@ test.describe.fixme("Eval Run Summary docs page", () => {
     - No unit conversion. Units and method ids compare exactly as given, so "ms" and "MS" differ.
     - No deltas across different datasets.
 - [ ] **Step 5: Docs navigation and README.**
-- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Eval Run Summary docs page" block of `tests/e2e/eval-run-summary.spec.ts`, with its `.fixme` removed.** Commit `docs(eval-run-summary): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Eval Run Summary docs page" block of `tests/e2e/eval-run-summary.spec.ts`, by name.** Commit `docs(eval-run-summary): add docs page, demo, states and navigation entry`, push, and open the PR.

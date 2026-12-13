@@ -758,11 +758,6 @@ test("runs a test, names the sample, and marks the result stale after an edit", 
   // test=1: "Tested on: {label}"; edit a label → "This result is for an earlier version of the rubric."
 });
 test("has no axe violations in light and dark themes, with issues showing", async ({ page }) => {});
-
-test.describe.fixme("Rubric Builder docs page", () => {
-  // Visits /docs/rubric-builder and runs axe in light and dark, skipping Firefox as the Rubric Scorer docs page
-  // block does. Task 7 adds the page and removes .fixme.
-});
 ```
 
 - [ ] **Step 4: Run** the registry test, `pnpm registry:build`, this spec plus the Rubric Scorer and Workbench specs, and `pnpm smoke`. Expect PASS. The smoke app installs both the scorer and the builder, so the scoring file is written twice with identical content.
@@ -770,7 +765,7 @@ test.describe.fixme("Rubric Builder docs page", () => {
 
 ### Task 7: Rubric Builder docs page
 
-**Files:** the docs rows of the WP-11 file structure.
+**Files:** the docs rows of the WP-11 file structure, plus the docs-page block in `tests/e2e/rubric-builder.spec.ts`.
 
 **Interfaces:**
 - Produces:
@@ -779,6 +774,7 @@ test.describe.fixme("Rubric Builder docs page", () => {
   - A `"rubric-builder"` entry in `componentDocs`.
 
 - [ ] **Step 1: Write the failing state tests.** Each state's promise is asserted inside its container. The published-changes state shows a breaking change and the count of the others. The stale-test state shows all three labels: "This result is for an earlier version of the rubric.", "This result is for an earlier version of this sample." and "This result is for {label}, not the sample now selected.". Each passes axe, and each state has its own `label`, so headings and landmarks are unique. Each test-result state's rubric has its own `label` too, and so does the demo's `RubricScorer`, because `RubricScorerResult` is a region named by its rubric's label. Only `RubricBuilderPublishedChangesState` passes `publishedRubric`, so the page has one "Changes from the published rubric" region.
+  Also add a `test.describe("Rubric Builder docs page")` block to `tests/e2e/rubric-builder.spec.ts`. It visits `/docs/rubric-builder` and runs axe in light and dark (`page.emulateMedia`), like the "Rubric Scorer docs page" block in `tests/e2e/rubric-scorer.spec.ts`. It fails until this task adds the page, and passes once it does.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Write the demo and the states.** The builder keeps its pending confirmation and its test record as internal state, so the confirm and stale-test states need small wrappers. After mount, the confirm wrapper clicks an existing criterion's "Remove criterion" button through a ref, so the confirmation is already open on first view. The stale-test wrapper runs a test against an instant fake `onTest`, then edits the draft and the sample's content, and picks another sample.
 - [ ] **Step 4: Add the docs entry.**
@@ -801,7 +797,7 @@ test.describe.fixme("Rubric Builder docs page", () => {
     - A weight change is reported as breaking even on a criterion that can't join the aggregate, and even when every weight is scaled by the same factor, which leaves the aggregate unchanged.
     - A step change isn't breaking, because the scorer never checks the step. It can change which values Rubric Scorer offers as radios, so a saved off-step answer may have no matching radio when it is reopened. Its score doesn't change.
 - [ ] **Step 5: Docs navigation and README.**
-- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Rubric Builder docs page" block of `tests/e2e/rubric-builder.spec.ts`, with its `.fixme` removed.** Commit `docs(rubric-builder): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Rubric Builder docs page" block of `tests/e2e/rubric-builder.spec.ts`, by name.** Commit `docs(rubric-builder): add docs page, demo, states and navigation entry`, push, and open the PR.
 
 ---
 
@@ -1031,11 +1027,6 @@ test("saves an all-optional item untouched", async ({ page }) => {
   // holds the rubric decision for {} and the rating decision { level: null }.
 });
 test("has no axe violations in light and dark themes", async ({ page }) => {});
-
-test.describe.fixme("Confidence Rating docs page", () => {
-  // Visits /docs/confidence-rating and runs axe in light and dark, skipping Firefox as the Rubric Scorer docs page
-  // block does. Task 11 adds the page and removes .fixme.
-});
 ```
 
 - [ ] **Step 4: Run** the registry test, `pnpm registry:build`, the spec and `pnpm smoke`. Expect PASS.
@@ -1043,12 +1034,13 @@ test.describe.fixme("Confidence Rating docs page", () => {
 
 ### Task 11: Confidence Rating docs page
 
-**Files:** the docs rows of the WP-12 file structure.
+**Files:** the docs rows of the WP-12 file structure, plus the docs-page block in `tests/e2e/confidence-rating.spec.ts`.
 
 **Interfaces:**
 - Produces: `ConfidenceRatingDemo` (the queue layout from Task 10, with the same fallbacks for an item with no draft), `ConfidenceUnratedState`, `ConfidenceReasonRequiredState`, `ConfidenceOptionalClearedState`, `ConfidenceClearedRequiredReasonState`, `ConfidenceInvalidScaleState`, `ConfidenceThreeLevelState`, `ConfidenceNarrowState`, and a `"confidence-rating"` entry in `componentDocs`.
 
 - [ ] **Step 1: Write the failing state tests**, each asserting its promise in its own container, plus axe. `ConfidenceClearedRequiredReasonState` is optional, cleared, with `reason="required"`: the textarea is labelled "Why?" (no "(required)"), and its completion is `complete`.
+  Also add a `test.describe("Confidence Rating docs page")` block to `tests/e2e/confidence-rating.spec.ts`. It visits `/docs/confidence-rating` and runs axe in light and dark (`page.emulateMedia`), like the "Rubric Scorer docs page" block in `tests/e2e/rubric-scorer.spec.ts`. It fails until this task adds the page, and passes once it does.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Write the demo and the states.**
 - [ ] **Step 4: Add the docs entry.**
@@ -1063,4 +1055,4 @@ test.describe.fixme("Confidence Rating docs page", () => {
   - What your app still has to do: keep one scale across a study so the ratings can be compared, and give each scale configuration its own `scaleId`.
   - Known limitations: no numeric mapping, and the Workbench doesn't include it yet.
 - [ ] **Step 5: Docs navigation and README.**
-- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Confidence Rating docs page" block of `tests/e2e/confidence-rating.spec.ts`, with its `.fixme` removed.** Commit `docs(confidence-rating): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Confidence Rating docs page" block of `tests/e2e/confidence-rating.spec.ts`, by name.** Commit `docs(confidence-rating): add docs page, demo, states and navigation entry`, push, and open the PR.

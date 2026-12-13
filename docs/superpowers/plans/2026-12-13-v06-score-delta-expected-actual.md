@@ -27,7 +27,7 @@
 - Synthetic fixtures say plainly that the numbers are invented and aren't benchmark results.
 - Numbers in copy use en-US digit grouping ("10,000", "2,340"). Format them with `Intl.NumberFormat("en-US")`, never the reader's locale, so tests are deterministic.
 - Docs navigation: if PR #25 (site redesign) has merged, add the slug to `componentGroups` in `components/docs/component-nav.tsx` (Measure group, after Model Leaderboard) and a blurb in `components/docs/landing/component-index.tsx`. Otherwise add a `status: "preview"` entry to `app/page.tsx`'s roadmap. Either way, add the README line.
-- After adding docs states, run `tests/unit/docs-page.test.tsx` and the `/docs/<slug>` block of the component's own Playwright spec (Tasks 4 and 8 add it). Duplicate landmark names and duplicate React keys have broken docs pages before.
+- After adding docs states, run `tests/unit/docs-page.test.tsx` and the `/docs/<slug>` block of the component's own Playwright spec (each docs task, Tasks 5 and 9, adds it with the page). Duplicate landmark names and duplicate React keys have broken docs pages before.
 - Clean room: no chatcn source, prose, demo content or fixtures.
 - Copy reads like a person talking.
 
@@ -431,11 +431,6 @@ test("reads every state at 320px with no sideways scroll", async ({ page }) => {
   // shows "Relative change unavailable (zero baseline)"; document.scrollingElement.scrollWidth <= viewport width.
 });
 test("has no axe violations in light and dark themes, inline and tile", async ({ page }) => {});
-
-test.describe.fixme("Score Delta docs page", () => {
-  // Visits /docs/score-delta and runs axe in light and dark (page.emulateMedia), skipping Firefox as
-  // rubric-scorer.spec.ts's "Rubric Scorer docs page" block does. Task 5 adds the page and removes .fixme.
-});
 ```
 
   Score Delta has nothing to operate, so "keyboard-only completion" means a test that tabs through the page and checks that focus never lands inside a delta (it has no interactive parts).
@@ -446,13 +441,14 @@ test.describe.fixme("Score Delta docs page", () => {
 
 **Files:**
 - Create: `components/demos/score-delta-demo.tsx`, `components/demos/states/score-delta-states.tsx`
-- Modify: `app/docs/content.tsx`, docs nav (see Global Constraints), `README.md`, `tests/unit/docs-states.test.tsx`
+- Modify: `app/docs/content.tsx`, docs nav (see Global Constraints), `README.md`, `tests/unit/docs-states.test.tsx`, `tests/e2e/score-delta.spec.ts`
 
 **Interfaces:**
 - Consumes: Tasks 3 and 4, and `StateDoc` from `app/docs/content.tsx`.
 - Produces: `ScoreDeltaDemo`, `ScoreDeltaNoValueState`, `ScoreDeltaNoBaselineState`, `ScoreDeltaUnchangedState`, `ScoreDeltaLowerIsBetterState`, `ScoreDeltaNeutralState`, `ScoreDeltaZeroBaselineState`, `ScoreDeltaInvalidState`, `ScoreDeltaNarrowState`, and a `"score-delta"` entry in `componentDocs`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/unit/docs-states.test.tsx`. Each state renders what it promises: "No result"; "No baseline"; "no change" with "unchanged"; "better" on a drop in latency; "lower" with no tint class; "Relative change unavailable (zero baseline)"; the error text; a 320px tile. Each passes axe. The demo says its numbers are invented.
+  Also add a `test.describe("Score Delta docs page")` block to `tests/e2e/score-delta.spec.ts`. It visits `/docs/score-delta` and runs axe in light and dark (`page.emulateMedia`), like the "Rubric Scorer docs page" block in `tests/e2e/rubric-scorer.spec.ts`. It fails until this task adds the page, and passes once it does.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Write the demo and the states.** The demo is a small run report: three tiles plus an inline sentence.
 - [ ] **Step 4: Add the docs entry.** Fill every `ComponentDoc` field:
@@ -470,7 +466,7 @@ test.describe.fixme("Score Delta docs page", () => {
   - What your app still has to do: where the baseline comes from, and that a "better" verdict is about direction, not significance.
   - Known limitations: no history or sparkline, and one metric per component.
 - [ ] **Step 5: Docs navigation and README** (see Global Constraints).
-- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Score Delta docs page" block of `tests/e2e/score-delta.spec.ts`, with its `.fixme` removed.** Then commit `docs(score-delta): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Score Delta docs page" block of `tests/e2e/score-delta.spec.ts`, by name.** Then commit `docs(score-delta): add docs page, demo, states and navigation entry`, push, and open the PR.
 
 ---
 
@@ -854,11 +850,6 @@ test("caps rows and truncates values, and says so in text", async ({ page }) => 
   // fixture=truncated: Result "Different", and each value cell ends with "… 1,002 more characters not shown".
 });
 test("has no axe violations in light and dark themes", async ({ page }) => {});
-
-test.describe.fixme("Expected / Actual docs page", () => {
-  // Visits /docs/expected-actual and runs axe in light and dark, skipping Firefox as the Rubric Scorer docs
-  // page block does. Task 9 adds the page and removes .fixme.
-});
 ```
 
 - [ ] **Step 4: Run** the registry test, `pnpm registry:build`, the spec and `pnpm smoke`. Expect PASS.
@@ -866,7 +857,7 @@ test.describe.fixme("Expected / Actual docs page", () => {
 
 ### Task 9: Expected / Actual docs page
 
-**Files:** the docs rows of the WP-10 file structure.
+**Files:** the docs rows of the WP-10 file structure, plus the docs-page block in `tests/e2e/expected-actual.spec.ts`.
 
 **Interfaces:**
 - Produces: `ExpectedActualDemo`, `ExpectedActualMatchesState`, `ExpectedActualMixedState`, `ExpectedActualTypeMismatchState`, `ExpectedActualSubtreeState`, `ExpectedActualNullState`, `ExpectedActualInvalidState`, `ExpectedActualTooLargeState`, `ExpectedActualCappedState`, `ExpectedActualNarrowState`, and an `"expected-actual"` entry in `componentDocs`.
@@ -883,6 +874,7 @@ test.describe.fixme("Expected / Actual docs page", () => {
   - 320px
 
   Each passes axe, and each state has its own label, so no two tables share a name.
+  Also add a `test.describe("Expected / Actual docs page")` block to `tests/e2e/expected-actual.spec.ts`. It visits `/docs/expected-actual` and runs axe in light and dark (`page.emulateMedia`), like the "Rubric Scorer docs page" block in `tests/e2e/rubric-scorer.spec.ts`. It fails until this task adds the page, and passes once it does.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Write the demo** (the invoice fixture, with a fixture picker made of native radio buttons) **and the states.**
 - [ ] **Step 4: Add the docs entry.**
@@ -902,4 +894,4 @@ test.describe.fixme("Expected / Actual docs page", () => {
     - The table shows at most `limits.maxRows` rows, and each value up to `limits.maxValueLength` characters.
     - A `Proxy` can't be detected, and it's outside the supported contract.
 - [ ] **Step 5: Docs navigation and README.**
-- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Expected / Actual docs page" block of `tests/e2e/expected-actual.spec.ts`, with its `.fixme` removed.** Commit `docs(expected-actual): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Expected / Actual docs page" block of `tests/e2e/expected-actual.spec.ts`, by name.** Commit `docs(expected-actual): add docs page, demo, states and navigation entry`, push, and open the PR.
