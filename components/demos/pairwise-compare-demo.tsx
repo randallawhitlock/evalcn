@@ -118,9 +118,15 @@ function ComparisonRun({
   showDiff,
   requireRationale,
   layout,
+  flush = false,
 }: {
   demoCase: DemoCase;
   title?: string;
+  /**
+   * Drops the component's own border and background, for a parent that
+   * draws the frame, and pads the submitted decision to match.
+   */
+  flush?: boolean;
 } & DemoSettings) {
   const [preference, setPreference] = useState<Preference | null>(null);
   const [rationale, setRationale] = useState("");
@@ -129,6 +135,7 @@ function ComparisonRun({
   return (
     <div className="space-y-4">
       <PairwiseCompare
+        className={flush ? "rounded-none border-0 bg-transparent" : undefined}
         title={title}
         prompt={demoCase.prompt}
         responseA={demoCase.responseA}
@@ -150,7 +157,15 @@ function ComparisonRun({
         layout={layout}
       />
 
-      <div className="space-y-2">
+      {/* Flush, the frame ends here: pad the submitted decision off its
+          bottom edge. */}
+      <div
+        className={
+          flush
+            ? "space-y-2 px-4 has-[pre]:pb-5 @3xl/page:px-6"
+            : "space-y-2"
+        }
+      >
         {/* Always rendered, so screen readers announce the change. */}
         <p role="status" className="text-sm font-semibold">
           {decision && (
@@ -171,17 +186,29 @@ function ComparisonRun({
   );
 }
 
-/** The landing page demo: one synthetic case, blind, with differences. */
+/**
+ * The landing page demo: one synthetic case, blind, with differences, in one
+ * frame. The header says the data is synthetic and holds the reset.
+ */
 export function PairwiseCompareHeroDemo() {
   const [runCount, setRunCount] = useState(0);
   const demoCase = exampleCases[0];
 
   return (
-    <div className="space-y-4">
-      <SyntheticNote>
-        Both responses were written for this site. Neither is real model
-        output.
-      </SyntheticNote>
+    <div className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b bg-muted/40 px-4 py-2 @3xl/page:px-6">
+        <p className="text-xs text-muted-foreground">
+          <strong className="font-semibold text-foreground">Synthetic data.</strong>{" "}
+          Live interactive demo. Pick an answer and submit to inspect the decision payload.
+        </p>
+        <button
+          type="button"
+          onClick={() => setRunCount((count) => count + 1)}
+          className="-mr-2 inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-semibold text-primary underline-offset-[0.2em] hover:underline"
+        >
+          Reset comparison
+        </button>
+      </div>
 
       <ComparisonRun
         key={runCount}
@@ -190,15 +217,8 @@ export function PairwiseCompareHeroDemo() {
         showDiff
         requireRationale={false}
         layout="auto"
+        flush
       />
-
-      <button
-        type="button"
-        onClick={() => setRunCount((count) => count + 1)}
-        className={secondaryButtonClass}
-      >
-        Reset comparison
-      </button>
     </div>
   );
 }

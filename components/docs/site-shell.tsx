@@ -17,15 +17,15 @@ const navLinkClass = [
 function Wordmark() {
   return (
     <>
-      <span aria-hidden="true" className="inline-flex font-sans">
-        <span className="grid h-6 w-5 place-items-center rounded-l-[0.3rem] bg-[#2447d8] text-xs font-bold text-white">
+      <span aria-hidden="true" className="inline-flex font-mono text-[0.6875rem] font-bold">
+        <span className="grid h-6 w-5 place-items-center rounded-l-[0.3rem] bg-primary text-primary-foreground">
           A
         </span>
-        <span className="grid h-6 w-5 place-items-center rounded-r-[0.3rem] bg-[#0b6e52] text-xs font-bold text-white">
+        <span className="grid h-6 w-5 place-items-center rounded-r-[0.3rem] border border-l-0 border-border bg-card text-foreground">
           B
         </span>
       </span>
-      <span className="display-face text-[1.3125rem] leading-none">evalcn</span>
+      <span className="display-face text-[1.1875rem] leading-none">evalcn</span>
     </>
   );
 }
@@ -49,7 +49,7 @@ export function SiteShell({
 }) {
   // Docs pages carry a sidebar and an "On this page" column, so they get the
   // wider frame.
-  const frame = current === "docs" ? "max-w-[90rem]" : "max-w-[78rem]";
+  const frame = current === "docs" ? "max-w-[90rem]" : "max-w-[76rem]";
 
   return (
     <div className="@container/page relative flex min-h-dvh flex-col">
@@ -60,7 +60,11 @@ export function SiteShell({
         Skip to content
       </a>
 
-      <header className="border-b">
+      {/* Sticky: globals.css keeps anchor targets and focus below it. */}
+      <header
+        data-site-header
+        className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-md"
+      >
         <div
           className={`mx-auto flex ${frame} items-center justify-between gap-4 px-4 py-2 @3xl/page:px-8`}
         >
