@@ -490,10 +490,6 @@ function ScoreDeltaPage({ query }: { query: SearchParams }) {
     >
       <h1 className="sr-only">Score Delta example</h1>
 
-      <p className="mb-4 text-xs text-muted-foreground">
-        Synthetic numbers from score-deltas. Not benchmark results.
-      </p>
-
       <ScoreDeltaExample
         width={parseWidth(single(query, "width"))}
         layout={layoutParam}

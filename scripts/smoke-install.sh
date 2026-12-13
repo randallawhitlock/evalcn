@@ -412,6 +412,27 @@ for (const item of registry.items) {
     }
   }
 
+  // cssVars must land in the consumer's stylesheet, under :root for light
+  // and under .dark for dark.
+  for (const [theme, vars] of Object.entries(item.cssVars ?? {})) {
+    if (Object.keys(vars).length === 0) continue;
+    const selector = theme === "dark" ? ".dark" : theme === "light" ? ":root" : null;
+    if (selector === null) {
+      check(false, `${item.name}: cssVars theme "${theme}" is not light or dark`);
+      continue;
+    }
+    const cssFile = path.join(appDir, config.tailwind?.css ?? `${srcRoot}app/globals.css`);
+    const css = fs.existsSync(cssFile) ? fs.readFileSync(cssFile, "utf8") : "";
+    const escaped = selector.replace(/[.]/g, "\\.");
+    const block = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    for (const name of Object.keys(vars)) {
+      check(
+        new RegExp(`--${name}\\s*:`).test(block),
+        `${item.name}: cssVar --${name} is under ${selector} (${theme}) in ${config.tailwind?.css ?? "globals.css"}`
+      );
+    }
+  }
+
   if ((item.registryDependencies ?? []).includes("utils")) {
     const utilsRelative = utilsAlias.startsWith("@/")
       ? `${srcRoot}${utilsAlias.slice(2)}.ts`

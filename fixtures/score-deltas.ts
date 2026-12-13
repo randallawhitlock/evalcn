@@ -1,4 +1,4 @@
-import type { ScoreDeltaProps } from "../registry/evalcn/ui/score-delta";
+import type { ScoreDeltaFixture } from "./types";
 
 /**
  * Synthetic deltas for the Score Delta demo and end-to-end harness.
@@ -11,11 +11,6 @@ export const scoreDeltaMetadata = {
   source: "synthetic",
   note: "These numbers are invented for the demo. They are not benchmark results and say nothing about any real model.",
 } as const;
-
-export interface ScoreDeltaFixture {
-  id: string;
-  props: ScoreDeltaProps;
-}
 
 export const scoreDeltaFixtures: readonly ScoreDeltaFixture[] = [
   {
