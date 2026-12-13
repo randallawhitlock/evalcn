@@ -199,6 +199,14 @@ const unmappedResponse: RubricResponseFixture = {
   content: "Your parcel left the depot this morning and should arrive by Friday.",
 };
 
+const decimalResponse: RubricResponseFixture = {
+  id: "synthetic-response-003",
+  label: "Synthetic response",
+  prompt: "Rewrite the headline so it is shorter than the original.",
+  content:
+    "Original headline: 42 characters. Rewritten headline: 39 characters. Reviewers record the length change as a signed score, such as 1.05 or -0.5.",
+};
+
 export const rubricFixtures: readonly RubricFixture[] = [
   {
     id: "support-reply",
@@ -235,7 +243,7 @@ export const rubricFixtures: readonly RubricFixture[] = [
     description:
       "One numeric criterion with a long range and a fine step, so it takes typed numbers such as 1.05 or -0.5.",
     rubric: decimalRubric,
-    response: unmappedResponse,
+    response: decimalResponse,
     partialValue: {
       delta: { answer: { status: "scored", value: 1.05 }, rationale: "" },
     },
