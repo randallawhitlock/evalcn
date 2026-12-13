@@ -22,8 +22,8 @@ import {
   confidenceMetadata,
   confidenceQueueItems,
   describedConfidenceScale,
-  type ConfidenceQueueItem,
 } from "../../fixtures/confidence";
+import type { ConfidenceQueueItem } from "../../fixtures/types";
 import { createFakeReviewBackend } from "../../fixtures/fake-review-backend";
 
 export interface ConfidenceRatingExampleProps {

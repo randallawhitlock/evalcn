@@ -226,3 +226,25 @@ test.describe("Confidence Rating", () => {
     }
   });
 });
+
+test.describe("Confidence Rating docs page", () => {
+  test("shows the live example and its states", async ({ page }) => {
+    await page.goto("/docs/confidence-rating");
+    await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+    await expect(
+      page.getByRole("group", { name: /Confidence in this review/ })
+    ).toBeVisible();
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
+      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/docs/confidence-rating");
+      await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations).toEqual([]);
+    });
+  }
+});

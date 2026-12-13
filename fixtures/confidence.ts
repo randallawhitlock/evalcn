@@ -1,5 +1,6 @@
 import type { ConfidenceLevel } from "../registry/evalcn/ui/confidence-rating-state";
 import type { Rubric } from "../registry/evalcn/ui/rubric-scorer-scoring";
+import type { ConfidenceQueueItem } from "./types";
 
 /**
  * Synthetic items for the Confidence Rating demo and end-to-end harness.
@@ -12,17 +13,6 @@ export const confidenceMetadata = {
   source: "synthetic",
   note: "Synthetic items for Confidence Rating. Not real model output or benchmark results.",
 } as const;
-
-/** A review item for a queue that pairs a rubric with a confidence rating. */
-export interface ConfidenceQueueItem {
-  id: string;
-  title: string;
-  prompt: string;
-  response: { id: string; content: string };
-  rubric: Rubric;
-  /** False for an item whose rating can be left empty. */
-  ratingRequired: boolean;
-}
 
 const requiredRubric = (id: string): Rubric => ({
   id,

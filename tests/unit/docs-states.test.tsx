@@ -36,6 +36,17 @@ import {
   ScoreDeltaUnchangedState,
   ScoreDeltaZeroBaselineState,
 } from "../../components/demos/states/score-delta-states";
+import { ConfidenceRatingDemo } from "../../components/demos/confidence-rating-demo";
+import {
+  ConfidenceClearedRequiredReasonState,
+  ConfidenceInvalidScaleState,
+  ConfidenceNarrowState,
+  ConfidenceOptionalClearedState,
+  ConfidenceReasonRequiredState,
+  ConfidenceThreeLevelState,
+  ConfidenceUnratedState,
+} from "../../components/demos/states/confidence-rating-states";
+import { getConfidenceRatingCompletion } from "../../registry/evalcn/ui/confidence-rating-state";
 import { EvalMatrixDemo } from "../../components/demos/eval-matrix-demo";
 import {
   EvalMatrixEmptyState,
@@ -110,6 +121,13 @@ const stateComponents: Record<string, ComponentType> = {
   ScoreDeltaZeroBaselineState,
   ScoreDeltaInvalidState,
   ScoreDeltaNarrowState,
+  ConfidenceUnratedState,
+  ConfidenceReasonRequiredState,
+  ConfidenceOptionalClearedState,
+  ConfidenceClearedRequiredReasonState,
+  ConfidenceInvalidScaleState,
+  ConfidenceThreeLevelState,
+  ConfidenceNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -130,6 +148,9 @@ describe("docs state demos", () => {
     ["ScoreDeltaNoBaselineState", /No baseline/],
     ["ScoreDeltaZeroBaselineState", /Relative change unavailable \(zero baseline\)/],
     ["ScoreDeltaInvalidState", /Can't show Accuracy:/],
+    ["ConfidenceUnratedState", /Pick a level\./],
+    ["ConfidenceReasonRequiredState", /Add a reason\./],
+    ["ConfidenceInvalidScaleState", /A confidence scale needs at least 2 levels\./],
   ])("%s renders its state", (name, text) => {
     const State = stateComponents[name];
     render(<State />);
@@ -302,6 +323,7 @@ describe("docs state demos", () => {
     ["LeaderboardNarrowState"],
     ["SpanAnnotatorNarrowState"],
     ["ScoreDeltaNarrowState"],
+    ["ConfidenceNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -414,6 +436,70 @@ describe("component docs content", () => {
     const states = componentDocs["score-delta"].states ?? [];
     expect(states).toHaveLength(8);
     expect(new Set(states.map((state) => state.id)).size).toBe(8);
+  });
+
+  it("says the Confidence Rating demo's items are invented, and shows the rubric and the rating together", () => {
+    render(<ConfidenceRatingDemo />);
+    expect(screen.getByText(/Synthetic data\./)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Confidence in this review/ })).toBeInTheDocument();
+    expect(screen.getByText("Accuracy")).toBeInTheDocument();
+  });
+
+  it("shows each Confidence Rating state's promise", async () => {
+    const user = userEvent.setup();
+
+    const unrated = render(<ConfidenceUnratedState />);
+    expect(screen.getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+    expect(screen.getByRole("group", { name: /Confidence, nothing picked yet/ })).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    );
+    unrated.unmount();
+
+    const needed = render(<ConfidenceReasonRequiredState />);
+    expect(screen.getByLabelText("Why? (required)")).toHaveAttribute("aria-invalid", "true");
+    await user.type(screen.getByLabelText("Why? (required)"), "Two checks.");
+    expect(screen.queryByText("Add a reason.")).not.toBeInTheDocument();
+    needed.unmount();
+
+    const optional = render(<ConfidenceOptionalClearedState />);
+    expect(screen.getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Why?")).toHaveValue("Checked the main points.");
+    expect(screen.getByRole("group", { name: "Confidence, optional" })).toBeInTheDocument();
+    await user.click(screen.getAllByRole("radio")[1]);
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByLabelText("Why?")).toHaveValue("Checked the main points.");
+    optional.unmount();
+
+    const cleared = render(<ConfidenceClearedRequiredReasonState />);
+    expect(screen.getByLabelText("Why?")).toBeInTheDocument();
+    expect(screen.queryByText(/Why\? \(required\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Add a reason.")).not.toBeInTheDocument();
+    expect(
+      getConfidenceRatingCompletion({
+        value: { level: null, reason: "" },
+        required: false,
+        reason: "required",
+      })
+    ).toEqual({ status: "complete" });
+    cleared.unmount();
+
+    const invalid = render(<ConfidenceInvalidScaleState />);
+    expect(screen.getByRole("alert")).toHaveTextContent("at least 2 levels");
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    invalid.unmount();
+
+    const three = render(<ConfidenceThreeLevelState />);
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.getByRole("radio", { name: /Medium/ })).toBeChecked();
+    three.unmount();
+  });
+
+  it("lists seven states for Confidence Rating, with unique ids", () => {
+    const states = componentDocs["confidence-rating"].states ?? [];
+    expect(states).toHaveLength(7);
+    expect(new Set(states.map((state) => state.id)).size).toBe(7);
   });
 
   it("lists four states for Eval Matrix, with unique ids", () => {

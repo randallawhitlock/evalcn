@@ -16,6 +16,7 @@ export const componentGroups: ReadonlyArray<{
     items: [
       { slug: "pairwise-compare", title: "Pairwise Compare" },
       { slug: "rubric-scorer", title: "Rubric Scorer" },
+      { slug: "confidence-rating", title: "Confidence Rating" },
       { slug: "span-annotator", title: "Span Annotator" },
     ],
   },
