@@ -32,6 +32,7 @@ export const componentGroups: ReadonlyArray<{
       { slug: "eval-matrix", title: "Eval Matrix" },
       { slug: "model-leaderboard", title: "Model Leaderboard" },
       { slug: "score-delta", title: "Score Delta" },
+      { slug: "expected-actual", title: "Expected / Actual" },
     ],
   },
 ];

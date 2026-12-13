@@ -27,6 +27,8 @@ import {
 import { HumanReviewWorkbenchExample } from "../human-review-workbench-example";
 import { EvalMatrixExample } from "../eval-matrix-example";
 import { ScoreDeltaExample } from "../score-delta-example";
+import { ExpectedActualExample } from "../expected-actual-example";
+import { expectedActualFixtures } from "../../../fixtures/expected-actual";
 import { ModelLeaderboardExample } from "../model-leaderboard-example";
 import { ReviewQueueExample } from "../review-queue-example";
 import { RubricScorerExample } from "../rubric-scorer-example";
@@ -89,6 +91,11 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   sort=1                              wire sorting
  *   plot=1                              show the win-rate interval plot
  *
+ * expected-actual accepts width, theme and:
+ *   fixture=<id>                        an id from fixtures/expected-actual.ts;
+ *                                       default is the first case
+ *   matches=1                           start with the matching fields shown
+ *
  * span-annotator accepts width, theme and:
  *   source=<index>                      an index into spanSources in
  *                                       fixtures/spans.ts (0 is plain text, 1
@@ -120,6 +127,7 @@ const slugs = [
   "human-review-workbench",
   "eval-matrix",
   "model-leaderboard",
+  "expected-actual",
   "span-annotator",
   "score-delta",
 ] as const;
@@ -139,6 +147,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "human-review-workbench": "Human Review Workbench example",
   "eval-matrix": "Eval Matrix example",
   "model-leaderboard": "Model Leaderboard example",
+  "expected-actual": "Expected / Actual example",
   "span-annotator": "Span Annotator example",
   "score-delta": "Score Delta example",
 };
@@ -224,6 +233,7 @@ export default async function ExamplePage({
   if (slug === "human-review-workbench") return <WorkbenchPage query={query} />;
   if (slug === "eval-matrix") return <EvalMatrixPage query={query} />;
   if (slug === "model-leaderboard") return <ModelLeaderboardPage query={query} />;
+  if (slug === "expected-actual") return <ExpectedActualPage query={query} />;
   if (slug === "span-annotator") return <SpanAnnotatorPage query={query} />;
   if (slug === "score-delta") return <ScoreDeltaPage query={query} />;
 
@@ -525,6 +535,37 @@ function ModelLeaderboardPage({ query }: { query: SearchParams }) {
         width={parseWidth(single(query, "width"))}
         sort={parseFlag(single(query, "sort"))}
         plot={parseFlag(single(query, "plot"))}
+      />
+    </main>
+  );
+}
+
+function ExpectedActualPage({ query }: { query: SearchParams }) {
+  const themeParam = single(query, "theme") ?? "light";
+  if (themeParam !== "light" && themeParam !== "dark") notFound();
+  const dark = themeParam === "dark";
+
+  const fixtureParam = single(query, "fixture");
+  const fixture =
+    fixtureParam === undefined
+      ? expectedActualFixtures[0]
+      : expectedActualFixtures.find((item) => item.id === fixtureParam);
+  if (fixture === undefined) notFound();
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Expected / Actual example</h1>
+
+      {/* The example renders the fixtures' synthetic-data note itself. */}
+      <ExpectedActualExample
+        key={fixture.id}
+        fixture={fixture}
+        width={parseWidth(single(query, "width"))}
+        showMatches={parseFlag(single(query, "matches"))}
       />
     </main>
   );
