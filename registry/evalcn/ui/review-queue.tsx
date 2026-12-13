@@ -736,10 +736,19 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
     if (
+      event.nativeEvent.isComposing ||
+      // Safari reports the keydown that ends IME composition as 229.
+      event.keyCode === 229 ||
+      event.repeat ||
+      event.defaultPrevented
+    ) {
+      return;
+    }
+    if (
       event.key === "Enter" &&
       (event.ctrlKey || event.metaKey) &&
-      !event.defaultPrevented &&
-      !event.nativeEvent.isComposing
+      !event.altKey &&
+      !event.shiftKey
     ) {
       event.preventDefault();
       submitActive();
@@ -770,6 +779,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
         altKey: event.altKey,
         metaKey: event.metaKey,
         isComposing: event.nativeEvent.isComposing,
+        repeat: event.repeat,
         defaultPrevented: event.defaultPrevented,
         target: event.target,
       },
@@ -1036,6 +1046,21 @@ export function ReviewQueue<T extends ReviewQueueItem>(
         {items.length > 0 && (
           <details data-slot="review-queue-list">
             <summary
+              aria-disabled={confirming ? "true" : undefined}
+              onClick={(event) => {
+                if (confirming) event.preventDefault();
+              }}
+              onKeyDown={(event) => {
+                // Enter and Space activate a summary on keydown or keyup.
+                if (confirming && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                }
+              }}
+              onKeyUp={(event) => {
+                if (confirming && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                }
+              }}
               className={cn(
                 "min-h-11 cursor-pointer rounded-md py-2 text-sm font-medium",
                 focusRing,
