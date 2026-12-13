@@ -127,6 +127,21 @@ describe("validateScoreDelta", () => {
       { type: "invalid-precision" },
     ]);
   });
+  it("rejects an untyped undefined value or baseline instead of treating it as missing", () => {
+    const missing = undefined as unknown as number;
+    const cases: Array<[Partial<ScoreDeltaInput>, "value" | "baseline"]> = [
+      [{ value: missing, baseline: 0.7 }, "value"],
+      [{ value: 0.8, baseline: missing }, "baseline"],
+      [{ value: null, baseline: missing }, "baseline"],
+    ];
+    for (const [over, field] of cases) {
+      expect(validateScoreDelta(share(over))).toEqual([{ type: "non-finite", field }]);
+      expect(getScoreDelta(share(over))).toEqual({
+        status: "invalid",
+        errors: [{ type: "non-finite", field }],
+      });
+    }
+  });
   it("ignores precision for numbers", () => {
     expect(validateScoreDelta(num({ value: 1, baseline: 1, precision: 9 }))).toEqual([]);
   });

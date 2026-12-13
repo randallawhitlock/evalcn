@@ -102,7 +102,7 @@ test.describe("Score Delta docs page", () => {
 
   for (const scheme of ["light", "dark"] as const) {
     test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
-      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
+      test.skip(browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1", FIREFOX_AXE_CRASH);
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/docs/score-delta");
       await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();

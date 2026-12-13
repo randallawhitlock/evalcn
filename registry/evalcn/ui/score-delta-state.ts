@@ -100,7 +100,7 @@ export function validateScoreDelta(input: ScoreDeltaInput): readonly ScoreDeltaE
     ["baseline", baseline],
   ];
   for (const [field, v] of fields) {
-    if (v === null || v === undefined) continue;
+    if (v === null) continue;
     if (!isFiniteNumber(v)) errors.push({ type: "non-finite", field });
     else if (kind === "share" && (v < 0 || v > 1)) errors.push({ type: "share-out-of-range", field });
   }
@@ -164,8 +164,8 @@ export function getScoreDelta(input: ScoreDeltaInput): ScoreDeltaResult {
   if (errors.length > 0) return { status: "invalid", errors };
 
   const { value, baseline, kind, direction } = input;
-  if (value === null || value === undefined) return { status: "no-value" };
-  if (baseline === null || baseline === undefined) return { status: "no-baseline", value };
+  if (value === null) return { status: "no-value" };
+  if (baseline === null) return { status: "no-baseline", value };
 
   const tolerance = input.tolerance ?? 0;
   const precision = input.precision ?? DEFAULT_PRECISION;
@@ -178,7 +178,7 @@ export function getScoreDelta(input: ScoreDeltaInput): ScoreDeltaResult {
   else verdict = delta > 0 ? "worse" : "better";
 
   const belowPrecision =
-    kind === "share" && verdict !== "unchanged" && Math.round(Math.abs(delta) * 100 * 10 ** precision) === 0;
+    kind === "share" && verdict !== "unchanged" && (Math.abs(delta) * 100).toFixed(precision) === (0).toFixed(precision);
 
   return {
     status: "compared",

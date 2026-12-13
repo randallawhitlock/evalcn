@@ -240,6 +240,39 @@ describe("ScoreDelta", () => {
     expect(alert).toHaveTextContent("The baseline for A isn't a finite number.");
   });
 
+  it("rejects an untyped undefined baseline in a tile, with no NaN", () => {
+    render(
+      <ScoreDelta
+        layout="tile"
+        label="Accuracy"
+        kind="share"
+        value={null}
+        // @ts-expect-error an untyped caller
+        baseline={undefined}
+        direction="neutral"
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("The baseline for Accuracy isn't a finite number.");
+    expect(alert.textContent).not.toContain("NaN");
+  });
+
+  it("shows the alert, and does not throw, when a number format would choke on undefined", () => {
+    render(
+      <ScoreDelta
+        layout="tile"
+        label="Cost"
+        kind="number"
+        value={12}
+        // @ts-expect-error an untyped caller
+        baseline={undefined}
+        direction="lower-is-better"
+        format={(v: number) => v.toFixed(2)}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("The baseline for Cost isn't a finite number.");
+  });
+
   it("handles a blank or non-string label without throwing", () => {
     const { container } = render(
       // @ts-expect-error an untyped caller

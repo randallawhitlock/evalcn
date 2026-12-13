@@ -424,7 +424,9 @@ for (const item of registry.items) {
     const cssFile = path.join(appDir, config.tailwind?.css ?? `${srcRoot}app/globals.css`);
     const css = fs.existsSync(cssFile) ? fs.readFileSync(cssFile, "utf8") : "";
     const escaped = selector.replace(/[.]/g, "\\.");
-    const block = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    const block = [...css.matchAll(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`, "g"))]
+      .map((match) => match[1])
+      .join("\n");
     for (const name of Object.keys(vars)) {
       check(
         new RegExp(`--${name}\\s*:`).test(block),

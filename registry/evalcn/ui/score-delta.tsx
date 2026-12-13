@@ -121,7 +121,7 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
     const heading = `Can't show ${name === "" ? "this metric" : name}:`;
     if (layout === "tile") {
       return (
-        <div role="alert" className={cn("@container rounded-lg border p-4 text-sm", className)}>
+        <div role="alert" className={cn("@container space-y-1 rounded-xl border border-destructive bg-card p-4 text-sm text-destructive", className)}>
           {messages.map((m, i) => (
             <p key={i}>{i === 0 ? `${heading} ${m}` : m}</p>
           ))}
@@ -198,7 +198,7 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
     <div
       role="group"
       aria-labelledby={labelId}
-      className={cn("@container rounded-lg border bg-card p-4 text-card-foreground", className)}
+      className={cn("@container h-full space-y-1 rounded-xl border bg-card p-4 text-card-foreground", className)}
     >
       <h3 id={labelId} className="text-sm font-medium text-muted-foreground">
         {name}
