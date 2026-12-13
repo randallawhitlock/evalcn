@@ -318,7 +318,7 @@ export function MeasureBand() {
                             </span>
                           )}
                         </td>
-                      ),
+                      )
                     )}
                   </tr>
                 ))}

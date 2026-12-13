@@ -23,7 +23,7 @@ describe("landing page", () => {
       const title = getComponentDoc(slug)?.title ?? slug;
       expect(within(index).getByRole("link", { name: title })).toHaveAttribute(
         "href",
-        `/docs/${slug}`,
+        `/docs/${slug}`
       );
     }
   });
@@ -61,7 +61,7 @@ describe("landing page", () => {
     expect(marks).toHaveLength(3);
     for (const mark of marks) {
       expect(mark).toHaveTextContent(
-        /\((accurate|unsupported|vague), note \d\)/i,
+        /\((accurate|unsupported|vague), note \d\)/i
       );
     }
   });
@@ -90,7 +90,7 @@ describe("landing page", () => {
     });
     expect(rows[3]).not.toHaveTextContent(/\d to \d/);
     expect(
-      screen.getByText(/synthetic intervals use a normal approximation/i),
+      screen.getByText(/synthetic intervals use a normal approximation/i)
     ).toBeVisible();
   });
 
@@ -100,7 +100,7 @@ describe("landing page", () => {
     const matrix = screen.getByRole("table", { name: /eval matrix/i });
     expect(within(matrix).getAllByText("No result")).toHaveLength(2);
     expect(within(matrix).getAllByText("Below target").length).toBeGreaterThan(
-      0,
+      0
     );
   });
 
@@ -109,8 +109,8 @@ describe("landing page", () => {
 
     expect(
       screen.getByText(
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json",
-      ),
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json"
+      )
     ).toBeInTheDocument();
   });
 });
