@@ -41,6 +41,8 @@ test.describe("Expected / Actual", () => {
     await page.keyboard.press("Tab");
     await expect(toggle).toBeFocused();
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    // A 44px touch target, like the other buttons in the registry.
+    expect((await toggle.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
 
     await page.keyboard.press("Space");
     await expect(toggle).toHaveAttribute("aria-pressed", "true");

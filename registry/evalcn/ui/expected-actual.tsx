@@ -222,7 +222,7 @@ export function ExpectedActual({
             type="button"
             aria-pressed={showMatches}
             onClick={() => setShowMatches((on) => !on)}
-            className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:bg-muted"
+            className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card aria-pressed:bg-muted"
           >
             <span
               aria-hidden="true"
@@ -246,7 +246,7 @@ export function ExpectedActual({
             role="region"
             aria-labelledby={captionId}
             tabIndex={0}
-            className="relative overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="relative overflow-x-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <table className="w-full border-collapse text-sm">
               <caption id={captionId} className="sr-only">
