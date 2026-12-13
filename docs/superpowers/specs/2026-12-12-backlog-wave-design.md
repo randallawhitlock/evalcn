@@ -326,7 +326,7 @@ interface EvalRunSummaryProps {
 
 WP-11a is its own pull request, before Rubric Builder, because it changes a published component. It owns `registry/evalcn/ui/rubric-scorer-scoring.ts`, its tests, and Rubric Scorer's docs entry.
 
-- `RubricIssue` gains optional `field?: RubricIssueField` and `index?: number`. `RubricIssueField` names a field: `"id" | "label" | "weight" | "min" | "max" | "step" | "anchor" | "option" | "trueLabel" | "falseLabel" | "trueScore" | "falseScore"`. `index` is the anchor's or option's position. Existing fields and codes don't change, so consumers who read only `code`, `criterionId` and `message` are unaffected.
+- `RubricIssue` gains optional `criterionIndex?: number` (the criterion's position, on every criterion-level issue, because two blank ids can't be told apart by id), `field?: RubricIssueField` and `index?: number` (the anchor's or option's position). `RubricIssueField` is `"id" | "label" | "weight" | "min" | "max" | "step" | "anchor-value" | "anchor-label" | "option-value" | "option-label" | "option-score" | "true-label" | "false-label" | "true-score" | "false-score"`. The number of issues each existing code emits doesn't change. Existing fields and codes don't change, so consumers who read only `code`, `criterionId` and `message` are unaffected.
 - A new code, `empty-label`, applies to a blank criterion label, anchor label, option label, or a boolean `labels.true` or `labels.false`. A rubric's own `label` stays optional.
 - Workbench fixtures and every docs fixture are checked for blank labels. The Rubric Scorer docs page notes the change under known limitations, with the version it landed in.
 - The Human Review Workbench block installs this file, so its tests run in the same PR.
