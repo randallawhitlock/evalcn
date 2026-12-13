@@ -905,7 +905,9 @@ type LeaderboardConfigError =
   | { type: "unknown-plot-metric"; metricId: string }
   | { type: "unknown-sort-metric"; metricId: string };`;
 
-const scoreDeltaUsage = `import { ScoreDelta } from "@/components/evalcn/score-delta";
+const scoreDeltaUsage = `"use client";
+
+import { ScoreDelta } from "@/components/evalcn/score-delta";
 
 // A share is a fraction from 0 to 1. The change shows in percentage points.
 export function RunSummary() {
@@ -939,6 +941,17 @@ export function RunSummary() {
 const scoreDeltaTypes = `type ScoreDeltaKind = "share" | "number";
 type ScoreDeltaDirection = "higher-is-better" | "lower-is-better" | "neutral";
 type ScoreDeltaVerdict = "better" | "worse" | "higher" | "lower" | "unchanged";
+
+type ScoreDeltaError =
+  | { type: "empty-label" }
+  | { type: "invalid-kind" }
+  | { type: "invalid-direction" }
+  | { type: "non-finite"; field: "value" | "baseline" }
+  | { type: "share-out-of-range"; field: "value" | "baseline" }
+  | { type: "invalid-tolerance" }
+  | { type: "invalid-precision" }
+  // value and baseline are finite, but value - baseline isn't. Only kind "number" can reach it.
+  | { type: "change-out-of-range" };
 
 // Returned by getScoreDelta(input). The component shows each status in words.
 type ScoreDeltaResult =
@@ -3079,6 +3092,12 @@ export const componentDocs = {
           collects one. It&apos;s a display component, as Eval Matrix is.
         </>,
         <>
+          <code>format</code> and <code>formatChange</code> are functions, so a
+          number delta has to be rendered from a Client Component, as in the
+          example above. A share delta with no <code>format</code> can be
+          rendered from a Server Component.
+        </>,
+        <>
           Pick <code>kind=&quot;share&quot;</code> for a fraction from 0 to 1.
           The change is shown in percentage points, so 0.82 against 0.78 reads
           &quot;+4.0 pts&quot;, not &quot;+5.1%&quot;. Points and relative
@@ -3111,8 +3130,10 @@ export const componentDocs = {
           <code>higher-is-better</code> or <code>lower-is-better</code> a move
           reads &quot;better&quot; or &quot;worse&quot;. With{" "}
           <code>neutral</code> it reads &quot;higher&quot; or
-          &quot;lower&quot;, and nothing is tinted. Every verdict is a word as
-          well as an arrow and a color.
+          &quot;lower&quot;, and nothing is tinted. Every verdict is a word. Only
+          better and worse are tinted. The arrow shows which way the value
+          moved, so a fall on a lower-is-better metric is a down arrow that
+          reads &quot;better&quot;, and unchanged shows =.
         </>,
         <>
           The <code>inline</code> layout is a sentence and the{" "}
@@ -3173,7 +3194,7 @@ export const componentDocs = {
         required: false,
         defaultValue: "0",
         description:
-          "A change this size or smaller reads \"no change\" and \"unchanged\". In the value's own units: a fraction for a share. Finite and 0 or more.",
+          "A change this size or smaller reads \"no change\" and \"unchanged\". In the value's own units: a fraction for a share, so 0.005 means 0.5 points. Finite and 0 or more.",
       },
       {
         name: "baselineLabel",
@@ -3259,7 +3280,7 @@ export const componentDocs = {
         id: "unchanged",
         title: "Within tolerance",
         description:
-          "The refusal rate moved by 0.1 points and the tolerance is 0.5, so the tile reads \"no change\" and \"unchanged\".",
+          "The refusal rate moved by 0.1 points and the tolerance is 0.005 (half a point), so the tile reads \"no change\" and \"unchanged\".",
         example: <ScoreDeltaUnchangedState />,
       },
       {
@@ -3302,12 +3323,13 @@ export const componentDocs = {
       <>
         A tile is a <code>role=&quot;group&quot;</code> named by its{" "}
         <code>&lt;h3&gt;</code> label, so it adds no landmark and several tiles
-        on a page don&apos;t collide. Put it under a heading of level 2, or
-        adjust the level to fit your page.
+        on a page don&apos;t collide. The heading level is fixed at 3, so put
+        the tile under a level-2 heading, or edit the <code>&lt;h3&gt;</code>{" "}
+        in <code>score-delta.tsx</code>.
       </>,
       "The verdict is a word: better, worse, higher, lower or unchanged. The arrow beside it is decoration and hidden from assistive technology, and the color is a bonus.",
       "A missing value or baseline is text (\"No result\", \"No baseline\"). A change that can't be worked out says why in a sentence.",
-      "Invalid input shows an alert that says why. It isn't repaired.",
+      "Invalid input is not repaired. A tile shows every reason in an alert. The inline layout shows the first reason as text in place of the sentence, with no alert.",
       "The better and worse colors come from CSS variables with light and dark values. They are never the only signal.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
@@ -3328,7 +3350,7 @@ export const componentDocs = {
       "One metric per component. Put several side by side yourself.",
       "A share's change is in points only. There's no relative change for a share.",
       "Labels and formatted values are plain text. Treat model-generated text as untrusted.",
-      "Invalid input is rejected, not repaired: a blank label, a value that isn't finite, a share outside 0 to 1, a bad tolerance or precision, and a change too large to show each produce an alert that says why.",
+      "Invalid input is rejected, not repaired: a blank label, a value that isn't finite, a share outside 0 to 1, a bad tolerance or precision, an unknown kind or direction, and a change too large to show are each rejected with a reason in words: every reason in an alert for a tile, the first reason as text for inline.",
     ],
   },
   "span-annotator": {

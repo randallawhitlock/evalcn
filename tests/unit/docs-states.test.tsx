@@ -400,7 +400,8 @@ describe("component docs content", () => {
     unchanged.unmount();
 
     const better = render(<ScoreDeltaLowerIsBetterState />);
-    expect(screen.getByText(/better/)).toBeInTheDocument();
+    expect(screen.getByText(/−80 ms.*better/)).toBeInTheDocument();
+    expect(screen.getByText(/−80 ms.*better/)).toHaveTextContent("▼");
     better.unmount();
 
     const neutral = render(<ScoreDeltaNeutralState />);

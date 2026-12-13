@@ -80,13 +80,11 @@ export type ScoreDeltaProps = ScoreDeltaCommonProps &
   );
 
 const MINUS = "−";
-const GLYPHS: Record<ScoreDeltaVerdict, string> = {
-  better: "▲",
-  worse: "▼",
-  higher: "▲",
-  lower: "▼",
-  unchanged: "=",
-};
+// The glyph shows which way the value moved, not whether that is good: a fall on a lower-is-better metric is ▼ "better".
+function glyphFor(verdict: ScoreDeltaVerdict, delta: number): string {
+  if (verdict === "unchanged") return "=";
+  return delta > 0 ? "▲" : "▼";
+}
 
 function sign(n: number): string {
   return n < 0 ? MINUS : "+";
@@ -182,7 +180,7 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
     return (
       <span className={cn(tint, className)}>
         {`${name} ${formatValue(result.value)}, ${changeText}${relativeInline} from ${baselineLabel} ${baselineText}, `}
-        <span aria-hidden="true">{GLYPHS[result.verdict]}</span>
+        <span aria-hidden="true">{glyphFor(result.verdict, result.delta)}</span>
         {` ${result.verdict}`}
         {relativeSentence ? `. ${relativeSentence}` : null}
       </span>
@@ -210,7 +208,7 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
       </p>
       {result.status === "compared" && verdict !== null ? (
         <p className={cn("text-sm font-medium", tint)}>
-          <span aria-hidden="true">{GLYPHS[verdict]}</span> {`${changeText}${relativeInline}, ${verdict}`}
+          <span aria-hidden="true">{glyphFor(verdict, result.delta)}</span> {`${changeText}${relativeInline}, ${verdict}`}
         </p>
       ) : null}
       {relativeSentence ? <p className="text-sm text-muted-foreground">{relativeSentence}</p> : null}

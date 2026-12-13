@@ -118,6 +118,49 @@ describe("ScoreDelta", () => {
     expect(container.querySelector('[aria-hidden="true"]')).toHaveTextContent("=");
   });
 
+  const glyphOf = (c: HTMLElement) => c.querySelector('[aria-hidden="true"]');
+
+  it("follows the sign of the change, not the verdict, on a lower-is-better metric", () => {
+    const { container, rerender } = render(
+      <ScoreDelta label="A" kind="share" value={0.1} baseline={0.2} direction="lower-is-better" />,
+    );
+    expect(glyphOf(container)).toHaveTextContent("▼");
+    expect(container).toHaveTextContent("better");
+    rerender(<ScoreDelta label="A" kind="share" value={0.3} baseline={0.2} direction="lower-is-better" />);
+    expect(glyphOf(container)).toHaveTextContent("▲");
+    expect(container).toHaveTextContent("worse");
+  });
+
+  it("shows ▲ with higher for a neutral rise", () => {
+    const { container } = render(<ScoreDelta label="A" kind="share" value={0.3} baseline={0.2} direction="neutral" />);
+    expect(glyphOf(container)).toHaveTextContent("▲");
+    expect(container).toHaveTextContent("higher");
+  });
+
+  it("shows = for a nonzero change within tolerance", () => {
+    const { container } = render(
+      <ScoreDelta label="A" kind="share" value={0.801} baseline={0.8} tolerance={0.005} direction="lower-is-better" />,
+    );
+    expect(glyphOf(container)).toHaveTextContent("=");
+    expect(container).toHaveTextContent("unchanged");
+  });
+
+  it("shows the same glyph in a tile", () => {
+    const { container } = render(
+      <ScoreDelta layout="tile" label="Latency" kind="number" value={640} baseline={720} direction="lower-is-better" format={(v) => `${v} ms`} />,
+    );
+    expect(glyphOf(container)).toHaveTextContent("▼");
+    expect(container).toHaveTextContent("better");
+  });
+
+  it("shows an unknown direction as invalid text instead of inverting the verdict", () => {
+    const { container } = render(
+      <ScoreDelta label="A" kind="share" value={0.3} baseline={0.2} direction={"higher_is_better" as unknown as "neutral"} />,
+    );
+    expect(container).toHaveTextContent("The direction for A has to be");
+    expect(container).not.toHaveTextContent("worse");
+  });
+
   it("renders the tile as a labelled group with the baseline line", () => {
     render(
       <ScoreDelta layout="tile" label="Accuracy" kind="share" value={0.82} baseline={0.788} direction="higher-is-better" />,
@@ -182,7 +225,7 @@ describe("ScoreDelta", () => {
         baselineLabel="last week"
       />,
     );
-    expect(container).toHaveTextContent("Cost $12, up 2 dollars from last week $10, ▼ worse");
+    expect(container).toHaveTextContent("Cost $12, up 2 dollars from last week $10, ▲ worse");
   });
 
   it("shows invalid input as text inline and as an alert in a tile", () => {

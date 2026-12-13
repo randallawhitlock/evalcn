@@ -154,6 +154,12 @@ describe("validateScoreDelta", () => {
     expect(validateScoreDelta(share({ precision: 5 }))).toEqual([{ type: "invalid-precision" }]);
     expect(validateScoreDelta(share({ precision: -1 }))).toEqual([{ type: "invalid-precision" }]);
   });
+  it("rejects an unknown kind or direction from an untyped caller", () => {
+    expect(validateScoreDelta(share({ direction: "higher_is_better" as unknown as ScoreDeltaInput["direction"] })))
+      .toEqual([{ type: "invalid-direction" }]);
+    expect(getScoreDelta(share({ kind: "percent" as unknown as ScoreDeltaInput["kind"] })))
+      .toEqual({ status: "invalid", errors: [{ type: "invalid-kind" }] });
+  });
   it("returns invalid before any other status, even with null values", () => {
     expect(getScoreDelta(share({ label: "", value: null })))
       .toEqual({ status: "invalid", errors: [{ type: "empty-label" }] });
@@ -172,6 +178,10 @@ it("describes errors in words", () => {
     .toBe("The tolerance for Accuracy has to be a finite number of 0 or more.");
   expect(describeScoreDeltaError({ type: "invalid-precision" }, "Accuracy"))
     .toBe("The precision for Accuracy has to be a whole number from 0 to 4.");
+  expect(describeScoreDeltaError({ type: "invalid-kind" }, "Accuracy"))
+    .toBe('The kind for Accuracy has to be "share" or "number".');
+  expect(describeScoreDeltaError({ type: "invalid-direction" }, "Accuracy"))
+    .toBe('The direction for Accuracy has to be "higher-is-better", "lower-is-better" or "neutral".');
 });
 
 it("formats shares as a percent at the given precision", () => {

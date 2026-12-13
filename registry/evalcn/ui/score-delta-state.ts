@@ -48,6 +48,8 @@ export interface ScoreDeltaInput {
 
 export type ScoreDeltaError =
   | { type: "empty-label" }
+  | { type: "invalid-kind" }
+  | { type: "invalid-direction" }
   | { type: "non-finite"; field: "value" | "baseline" }
   | { type: "share-out-of-range"; field: "value" | "baseline" }
   | { type: "invalid-tolerance" }
@@ -84,9 +86,14 @@ function isFiniteNumber(value: unknown): value is number {
 
 export function validateScoreDelta(input: ScoreDeltaInput): readonly ScoreDeltaError[] {
   const errors: ScoreDeltaError[] = [];
-  const { label, value, baseline, kind, tolerance, precision } = input;
+  const { label, value, baseline, kind, direction, tolerance, precision } = input;
 
   if (typeof label !== "string" || label.trim() === "") errors.push({ type: "empty-label" });
+
+  if (kind !== "share" && kind !== "number") errors.push({ type: "invalid-kind" });
+  if (direction !== "higher-is-better" && direction !== "lower-is-better" && direction !== "neutral") {
+    errors.push({ type: "invalid-direction" });
+  }
 
   const fields: ReadonlyArray<readonly ["value" | "baseline", number | null]> = [
     ["value", value],
@@ -119,6 +126,10 @@ export function describeScoreDeltaError(error: ScoreDeltaError, label: string): 
   switch (error.type) {
     case "empty-label":
       return "The metric has no name.";
+    case "invalid-kind":
+      return `The kind for ${label} has to be "share" or "number".`;
+    case "invalid-direction":
+      return `The direction for ${label} has to be "higher-is-better", "lower-is-better" or "neutral".`;
     case "non-finite":
       return `The ${error.field} for ${label} isn't a finite number.`;
     case "share-out-of-range":
