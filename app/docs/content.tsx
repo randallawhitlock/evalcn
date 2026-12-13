@@ -37,6 +37,17 @@ import {
   SpanAnnotatorStaleState,
   SpanAnnotatorUnicodeState,
 } from "@/components/demos/states/span-annotator-states";
+import { ScoreDeltaDemo } from "@/components/demos/score-delta-demo";
+import {
+  ScoreDeltaInvalidState,
+  ScoreDeltaLowerIsBetterState,
+  ScoreDeltaNarrowState,
+  ScoreDeltaNeutralState,
+  ScoreDeltaNoBaselineState,
+  ScoreDeltaNoValueState,
+  ScoreDeltaUnchangedState,
+  ScoreDeltaZeroBaselineState,
+} from "@/components/demos/states/score-delta-states";
 import { ModelLeaderboardDemo } from "@/components/demos/model-leaderboard-demo";
 import {
   LeaderboardEmptyState,
@@ -893,6 +904,66 @@ type LeaderboardConfigError =
   | { type: "interval-without-value"; entryId: string; metricId: string }
   | { type: "unknown-plot-metric"; metricId: string }
   | { type: "unknown-sort-metric"; metricId: string };`;
+
+const scoreDeltaUsage = `import { ScoreDelta } from "@/components/evalcn/score-delta";
+
+// A share is a fraction from 0 to 1. The change shows in percentage points.
+export function RunSummary() {
+  return (
+    <>
+      <ScoreDelta
+        label="Accuracy"
+        kind="share"
+        value={0.82}
+        baseline={0.78}
+        direction="higher-is-better"
+        layout="tile"
+      />
+
+      {/* A number says how to format itself. A missing value or baseline is null, never 0. */}
+      <ScoreDelta
+        label="Latency"
+        kind="number"
+        value={640}
+        baseline={720}
+        direction="lower-is-better"
+        format={(value) => \`\${value} ms\`}
+        showRelative
+        baselineLabel="last run"
+      />
+    </>
+  );
+}
+`;
+
+const scoreDeltaTypes = `type ScoreDeltaKind = "share" | "number";
+type ScoreDeltaDirection = "higher-is-better" | "lower-is-better" | "neutral";
+type ScoreDeltaVerdict = "better" | "worse" | "higher" | "lower" | "unchanged";
+
+// Returned by getScoreDelta(input). The component shows each status in words.
+type ScoreDeltaResult =
+  | { status: "invalid"; errors: readonly ScoreDeltaError[] }
+  | { status: "no-value" }
+  | { status: "no-baseline"; value: number }
+  | {
+      status: "compared";
+      value: number;
+      baseline: number;
+      delta: number;
+      relative: ScoreDeltaRelative; // always computed for "number"
+      verdict: ScoreDeltaVerdict;
+      belowPrecision: boolean; // share only: rounds to 0 at this precision
+    };
+
+// delta / |baseline| for kind "number". A share has no relative change.
+type ScoreDeltaRelative =
+  | { status: "available"; value: number }
+  | { status: "unavailable"; reason: "zero-baseline" | "out-of-range" }
+  | { status: "not-applicable" };
+
+// The default share format: a percent with precision decimals (default 1).
+// formatShare(0.82) === "82.0%"
+function formatShare(value: number, precision?: number): string;`;
 
 const spanAnnotatorUsage = `"use client";
 
@@ -2972,6 +3043,292 @@ export const componentDocs = {
       "Labels and formatted values are plain text. Treat model-generated text as untrusted, and don't build markup from it.",
       "One sort at a time, and rows can't be filtered, grouped or selected.",
       "Invalid configuration is rejected, not repaired: duplicate or empty ids, ranks out of order, a value that isn't a finite number, a reversed interval and an unknown metric each show an alert that says why.",
+    ],
+  },
+  "score-delta": {
+    title: "Score Delta",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "One metric next to its baseline: the value, the change and a verdict in words. Shares show points, numbers show a difference and an optional relative change. A missing value or baseline reads as text. It computes the change and the verdict, and ranks nothing.",
+    example: <ScoreDeltaDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/score-delta.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/score-delta.tsx</code> and{" "}
+          <code>components/evalcn/score-delta-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper, and it adds
+          the two colors it uses for better and worse to your CSS variables.
+        </>
+      ),
+    },
+    usage: {
+      code: scoreDeltaUsage,
+      notes: [
+        <>
+          There is no <code>mode</code>, <code>onValueChange</code>,{" "}
+          <code>getScoreDeltaCompletion</code> or{" "}
+          <code>getScoreDeltaDecision</code>. A documented deviation from the
+          shared API conventions: <code>value</code> here is the
+          metric&apos;s number, not a judgment, and nothing in the component
+          collects one. It&apos;s a display component, as Eval Matrix is.
+        </>,
+        <>
+          Pick <code>kind=&quot;share&quot;</code> for a fraction from 0 to 1.
+          The change is shown in percentage points, so 0.82 against 0.78 reads
+          &quot;+4.0 pts&quot;, not &quot;+5.1%&quot;. Points and relative
+          change answer different questions, and a share doesn&apos;t get a
+          relative change. Use <code>kind=&quot;number&quot;</code> for
+          anything else, and pass <code>format</code>.
+        </>,
+        <>
+          For a number, the relative change is <code>delta / |baseline|</code>.
+          It&apos;s always computed, and <code>showRelative</code> only decides
+          whether it&apos;s shown. When it can&apos;t be given, the component
+          says so: &quot;Relative change unavailable (zero baseline)&quot; or
+          &quot;Relative change unavailable (too large to show)&quot;. It never
+          shows Infinity.
+        </>,
+        <>
+          A change too large to represent, such as the largest finite number
+          against its negative, is rejected with a reason in words rather than
+          shown as Infinity.
+        </>,
+        <>
+          The verdict is exact unless you set <code>tolerance</code>. For a{" "}
+          <code>number</code>, set <code>tolerance</code> at least as large as
+          the smallest change your format shows, or a change that rounds to
+          nothing can still read as better or worse. A change smaller than the
+          precision of a share reads &quot;&lt;0.1 pts&quot;, with its sign.
+        </>,
+        <>
+          <code>direction</code> decides the verdict&apos;s words. With{" "}
+          <code>higher-is-better</code> or <code>lower-is-better</code> a move
+          reads &quot;better&quot; or &quot;worse&quot;. With{" "}
+          <code>neutral</code> it reads &quot;higher&quot; or
+          &quot;lower&quot;, and nothing is tinted. Every verdict is a word as
+          well as an arrow and a color.
+        </>,
+        <>
+          The <code>inline</code> layout is a sentence and the{" "}
+          <code>tile</code> layout is a labelled group. Inline mode tints the
+          whole sentence, not just the change.
+        </>,
+        <>
+          <code>validateScoreDelta</code>, <code>getScoreDelta</code> and{" "}
+          <code>describeScoreDeltaError</code> live in{" "}
+          <code>score-delta-state.ts</code>, which has no React and no{" "}
+          <code>&quot;use client&quot;</code>. In a Server Component, import
+          them from <code>score-delta-state</code>, not from{" "}
+          <code>score-delta</code>. <code>formatShare</code> is exported too,
+          so a share shown without a comparison can match Score Delta&apos;s
+          default format.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: true,
+        description:
+          "The metric's name. It's the tile's heading and starts the inline sentence. Empty or blank is rejected.",
+      },
+      {
+        name: "kind",
+        type: '"share" | "number"',
+        required: true,
+        description:
+          "A share is a fraction from 0 to 1, shown in percentage points. A number is anything else.",
+      },
+      {
+        name: "value",
+        type: "number | null",
+        required: true,
+        description:
+          'The metric\'s number. null reads "No result". It has to be finite, and between 0 and 1 for a share.',
+      },
+      {
+        name: "baseline",
+        type: "number | null",
+        required: true,
+        description:
+          'What to compare against. null reads "No baseline", and the value is shown on its own.',
+      },
+      {
+        name: "direction",
+        type: '"higher-is-better" | "lower-is-better" | "neutral"',
+        required: true,
+        description:
+          'Which way is better. A neutral metric says "higher" or "lower" and is never tinted.',
+      },
+      {
+        name: "tolerance",
+        type: "number",
+        required: false,
+        defaultValue: "0",
+        description:
+          "A change this size or smaller reads \"no change\" and \"unchanged\". In the value's own units: a fraction for a share. Finite and 0 or more.",
+      },
+      {
+        name: "baselineLabel",
+        type: "string",
+        required: false,
+        defaultValue: '"baseline"',
+        description: 'What to call the baseline, such as "last run".',
+      },
+      {
+        name: "layout",
+        type: '"inline" | "tile"',
+        required: false,
+        defaultValue: '"inline"',
+        description: "A sentence, or a labelled group with the value large.",
+      },
+      {
+        name: "precision",
+        type: "number",
+        required: false,
+        defaultValue: "1",
+        description:
+          "Share only. Decimal places, a whole number from 0 to 4. Not accepted for a number.",
+      },
+      {
+        name: "format",
+        type: "(value: number) => string",
+        required: false,
+        description: (
+          <>
+            Required for a number. Optional for a share, where it replaces the
+            default percent format.
+          </>
+        ),
+      },
+      {
+        name: "formatChange",
+        type: "(delta: number) => string",
+        required: false,
+        description:
+          "Number only. Formats the change. Without it, the change is the sign and the formatted size. Not accepted for a share.",
+      },
+      {
+        name: "showRelative",
+        type: "boolean",
+        required: false,
+        description:
+          "Number only. Shows the relative change. It's computed either way. Not accepted for a share.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: scoreDeltaTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"]],
+          action:
+            "Nothing. Score Delta has no controls, so it takes no focus and has no shortcuts.",
+        },
+      ],
+      note: "It's text and a group label, so a screen reader reads it in order with the rest of the page.",
+    },
+    states: [
+      {
+        id: "no-value",
+        title: "No value",
+        description:
+          "The value is null. The tile says \"No result\" in words and shows no change.",
+        example: <ScoreDeltaNoValueState />,
+      },
+      {
+        id: "no-baseline",
+        title: "No baseline",
+        description:
+          "The baseline is null, so there's nothing to compare. The value is shown and the tile says \"No baseline\".",
+        example: <ScoreDeltaNoBaselineState />,
+      },
+      {
+        id: "unchanged",
+        title: "Within tolerance",
+        description:
+          "The refusal rate moved by 0.1 points and the tolerance is 0.5, so the tile reads \"no change\" and \"unchanged\".",
+        example: <ScoreDeltaUnchangedState />,
+      },
+      {
+        id: "lower-is-better",
+        title: "Lower is better",
+        description:
+          "Latency fell from 720 ms to 640 ms. Lower is better for it, so the fall reads \"better\", along with the relative change.",
+        example: <ScoreDeltaLowerIsBetterState />,
+      },
+      {
+        id: "neutral",
+        title: "Neutral direction",
+        description:
+          "Answer length has no good or bad direction. It reads \"lower\", with no better or worse and no tint.",
+        example: <ScoreDeltaNeutralState />,
+      },
+      {
+        id: "zero-baseline",
+        title: "Zero baseline",
+        description:
+          "Retries went from 0 to 14. A relative change against zero doesn't exist, so the tile says \"Relative change unavailable (zero baseline)\" instead of a percentage.",
+        example: <ScoreDeltaZeroBaselineState />,
+      },
+      {
+        id: "invalid",
+        title: "Invalid input",
+        description:
+          "A share of 82 isn't between 0 and 1. The component shows an alert that says why. It doesn't guess that you meant 82 percent.",
+        example: <ScoreDeltaInvalidState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box.",
+        example: <ScoreDeltaNarrowState />,
+      },
+    ],
+    accessibility: [
+      <>
+        A tile is a <code>role=&quot;group&quot;</code> named by its{" "}
+        <code>&lt;h3&gt;</code> label, so it adds no landmark and several tiles
+        on a page don&apos;t collide. Put it under a heading of level 2, or
+        adjust the level to fit your page.
+      </>,
+      "The verdict is a word: better, worse, higher, lower or unchanged. The arrow beside it is decoration and hidden from assistive technology, and the color is a bonus.",
+      "A missing value or baseline is text (\"No result\", \"No baseline\"). A change that can't be worked out says why in a sentence.",
+      "Invalid input shows an alert that says why. It isn't repaired.",
+      "The better and worse colors come from CSS variables with light and dark values. They are never the only signal.",
+      "The layout follows the width of the component's container, not the viewport.",
+      "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Decide where the baseline comes from, such as the last run, a fixed reference or another model, and say so with baselineLabel.",
+      "\"Better\" is about direction, not significance. A move can read \"better\" and still be noise. Run any test you need and say what it means yourself.",
+      "Choose tolerance to match what your format shows, so a change that rounds to nothing reads as unchanged.",
+      "Don't present synthetic numbers as benchmark results. Label them, as the demo above does.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "No history and no sparkline. It compares two numbers.",
+      "One metric per component. Put several side by side yourself.",
+      "A share's change is in points only. There's no relative change for a share.",
+      "Labels and formatted values are plain text. Treat model-generated text as untrusted.",
+      "Invalid input is rejected, not repaired: a blank label, a value that isn't finite, a share outside 0 to 1, a bad tolerance or precision, and a change too large to show each produce an alert that says why.",
     ],
   },
   "span-annotator": {

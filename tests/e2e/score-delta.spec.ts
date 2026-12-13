@@ -91,3 +91,24 @@ test.describe("Score Delta", () => {
     }
   });
 });
+
+test.describe("Score Delta docs page", () => {
+  test("shows every state and says the numbers are invented", async ({ page }) => {
+    await page.goto("/docs/score-delta");
+    await expect(page.getByText(/not benchmark results/).first()).toBeVisible();
+    await expect(page.getByText("Relative change unavailable (zero baseline)", { exact: true })).toBeVisible();
+    await expect(page.getByText("No baseline", { exact: true }).first()).toBeVisible();
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
+      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/docs/score-delta");
+      await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations).toEqual([]);
+    });
+  }
+});

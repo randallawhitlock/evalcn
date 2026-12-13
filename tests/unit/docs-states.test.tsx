@@ -25,6 +25,17 @@ import {
   validateSpans,
 } from "../../registry/evalcn/ui/span-annotator-state";
 import { spanSources, staleSpanValue, spanTags } from "../../fixtures/spans";
+import { ScoreDeltaDemo } from "../../components/demos/score-delta-demo";
+import {
+  ScoreDeltaInvalidState,
+  ScoreDeltaLowerIsBetterState,
+  ScoreDeltaNarrowState,
+  ScoreDeltaNeutralState,
+  ScoreDeltaNoBaselineState,
+  ScoreDeltaNoValueState,
+  ScoreDeltaUnchangedState,
+  ScoreDeltaZeroBaselineState,
+} from "../../components/demos/states/score-delta-states";
 import { EvalMatrixDemo } from "../../components/demos/eval-matrix-demo";
 import {
   EvalMatrixEmptyState,
@@ -91,6 +102,14 @@ const stateComponents: Record<string, ComponentType> = {
   SpanAnnotatorOverlapState,
   SpanAnnotatorUnicodeState,
   SpanAnnotatorNarrowState,
+  ScoreDeltaNoValueState,
+  ScoreDeltaNoBaselineState,
+  ScoreDeltaUnchangedState,
+  ScoreDeltaLowerIsBetterState,
+  ScoreDeltaNeutralState,
+  ScoreDeltaZeroBaselineState,
+  ScoreDeltaInvalidState,
+  ScoreDeltaNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -107,6 +126,10 @@ describe("docs state demos", () => {
     ["EvalMatrixEmptyState", /No results to show yet\./],
     ["EvalMatrixInvalidState", /Two rows share the id "model-a"\./],
     ["LeaderboardEmptyState", /No models to show yet\./],
+    ["ScoreDeltaNoValueState", /No result/],
+    ["ScoreDeltaNoBaselineState", /No baseline/],
+    ["ScoreDeltaZeroBaselineState", /Relative change unavailable \(zero baseline\)/],
+    ["ScoreDeltaInvalidState", /Can't show Accuracy:/],
   ])("%s renders its state", (name, text) => {
     const State = stateComponents[name];
     render(<State />);
@@ -278,6 +301,7 @@ describe("docs state demos", () => {
     ["EvalMatrixNarrowState"],
     ["LeaderboardNarrowState"],
     ["SpanAnnotatorNarrowState"],
+    ["ScoreDeltaNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -360,6 +384,35 @@ describe("component docs content", () => {
     const states = componentDocs["span-annotator"].states ?? [];
     expect(states).toHaveLength(5);
     expect(new Set(states.map((state) => state.id)).size).toBe(5);
+  });
+
+  it("says the Score Delta demo's numbers are invented, with three tiles and a sentence", () => {
+    render(<ScoreDeltaDemo />);
+    expect(screen.getByText(/not benchmark results/)).toBeInTheDocument();
+    expect(screen.getAllByRole("group")).toHaveLength(3);
+    expect(screen.getByText(/from last run/)).toBeInTheDocument();
+  });
+
+  it("shows each Score Delta state's promised verdict", () => {
+    const unchanged = render(<ScoreDeltaUnchangedState />);
+    expect(screen.getByText(/no change/)).toBeInTheDocument();
+    expect(screen.getByText(/unchanged/)).toBeInTheDocument();
+    unchanged.unmount();
+
+    const better = render(<ScoreDeltaLowerIsBetterState />);
+    expect(screen.getByText(/better/)).toBeInTheDocument();
+    better.unmount();
+
+    const neutral = render(<ScoreDeltaNeutralState />);
+    const line = screen.getByText(/lower/);
+    expect(line.className).not.toMatch(/evalcn-delta/);
+    neutral.unmount();
+  });
+
+  it("lists eight states for Score Delta, with unique ids", () => {
+    const states = componentDocs["score-delta"].states ?? [];
+    expect(states).toHaveLength(8);
+    expect(new Set(states.map((state) => state.id)).size).toBe(8);
   });
 
   it("lists four states for Eval Matrix, with unique ids", () => {
