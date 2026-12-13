@@ -536,7 +536,6 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   }
 
   const generation = item.generation;
-  const sourceChange = item.change;
 
   const [submission, setSubmission] = useState<Submission | null>(null);
   const current = submission?.generation === generation ? submission : null;
@@ -685,11 +684,17 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     };
   }, [keyboardOn, text]);
 
-  // Finish a source change, or a change of text, once it is on the page. It
-  // runs once per change: the change, the generation or the text is new.
+  // The item whose change the effect below has finished. React can run a
+  // layout effect again without a new change, as when a Suspense boundary
+  // hides the annotator and shows it again, so a change is finished once.
+  const finishedChange = useRef<SourceItem | null>(null);
+
+  // Finish a source change, or a change of text, once it is on the page.
+  // item is a new object for each change, and only then.
   useLayoutEffect(() => {
-    if (sourceChange === null) return;
-    const newSource = sourceChange === "source";
+    if (item.change === null || finishedChange.current === item) return;
+    finishedChange.current = item;
+    const newSource = item.change === "source";
 
     // A keyboard-mode entry made for the earlier source doesn't carry over.
     if (newSource) keyboardEntry.current = null;
@@ -704,7 +709,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       newSource &&
       block &&
       selection &&
-      sourceRangeFromSelection(block, text.length, selection) !== "outside"
+      sourceRangeFromSelection(block, item.text.length, selection) !== "outside"
     ) {
       selection.removeAllRanges();
     }
@@ -736,7 +741,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         ? toggle
         : (listHeadingRef.current ?? headingRef.current);
     target?.focus();
-  }, [sourceChange, generation, text]);
+  }, [item]);
 
   // After every commit, where focus is now. A commit can remove the focused
   // element without a blur event, which leaves focus on the page. Declared

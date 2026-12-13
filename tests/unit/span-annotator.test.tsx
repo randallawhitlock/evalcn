@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { useState } from "react";
+import { Suspense, use, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -1793,6 +1793,49 @@ describe("SpanAnnotator when the source changes", () => {
     await selectMuseum(container);
 
     rerender(<PerSource current={{ ...source }} />);
+    expect(statusLine("Selected: “museum”")).toBeInTheDocument();
+    expect(tagButton("UNC Unclear")).toBeEnabled();
+  });
+
+  it("doesn't finish a change again when a Suspense boundary hides the annotator and shows it again", async () => {
+    function Blocker({ promise }: { promise: Promise<void> | null }) {
+      if (promise !== null) use(promise);
+      return null;
+    }
+    function Host({ current, promise }: { current: SpanSource; promise: Promise<void> | null }) {
+      return (
+        <Suspense fallback={<p>Loading</p>}>
+          <PerSource current={current} />
+          <Blocker promise={promise} />
+        </Suspense>
+      );
+    }
+
+    // A committed change of revision, then a new selection in the text.
+    const revised = { ...source, revision: "r3" };
+    const { container, rerender } = render(<Host current={source} promise={null} />);
+    rerender(<Host current={revised} promise={null} />);
+    await selectMuseum(container);
+    expect(document.getSelection()?.toString()).toBe("museum");
+
+    // A sibling suspends in an urgent update. React hides the content that is
+    // already shown, which removes its layout effects, and creates them again
+    // when it shows the content again.
+    let resolve: () => void = () => {};
+    const promise = new Promise<void>((done) => (resolve = done));
+    await act(async () => {
+      rerender(<Host current={revised} promise={promise} />);
+    });
+    expect(screen.getByText("Loading")).toBeInTheDocument();
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+    expect(screen.queryByText("Loading")).not.toBeInTheDocument();
+
+    // The revision change was finished once, when it was committed. Showing
+    // the annotator again leaves the new selection alone.
+    expect(document.getSelection()?.toString()).toBe("museum");
     expect(statusLine("Selected: “museum”")).toBeInTheDocument();
     expect(tagButton("UNC Unclear")).toBeEnabled();
   });
