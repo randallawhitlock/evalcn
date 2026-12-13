@@ -412,8 +412,10 @@ describe("expected / actual validation", () => {
     expect(validateJsonValue(big, "expected", { maxNodes: Number.MAX_SAFE_INTEGER })).toEqual({ status: "valid" });
   });
 
-  it("pins the depth decision: 100 nested arrays are valid, and keys at path length 101 are too-deep", () => {
-    expect(validateJsonValue(nest(100), "expected")).toEqual({ status: "valid" });
+  it("pins the depth decision: 100 arrays around [] are valid, and keys at path length 101 are too-deep", () => {
+    let empty: unknown = [];
+    for (let i = 0; i < 100; i += 1) empty = [empty];
+    expect(validateJsonValue(empty, "expected")).toEqual({ status: "valid" });
     // The object sits at path length 100, so its two keys sit at 101.
     let value: unknown = { a: 1, b: 2 };
     for (let i = 0; i < 100; i += 1) value = [value];
