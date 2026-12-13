@@ -7,6 +7,7 @@ import {
   validateRubric,
   type Rubric,
   type RubricCriterion,
+  type RubricIssue,
   type RubricIssueCode,
   type RubricScorerValue,
 } from "@/registry/evalcn/ui/rubric-scorer-scoring";
@@ -24,7 +25,8 @@ function numeric(
   return {
     kind: "numeric",
     id,
-    label: id,
+    // A blank id still gets a real label, so only the id is under test.
+    label: typeof id === "string" && id !== "" ? id : "Unnamed",
     min: 1,
     max: 5,
     direction: "higher-is-better",
@@ -189,6 +191,411 @@ describe("validateRubric", () => {
       "duplicate-criterion-id",
       "max-not-above-min",
     ]);
+  });
+});
+
+function invalidIssues(rubric: Rubric): readonly RubricIssue[] {
+  const result = validateRubric(rubric);
+  return result.valid ? [] : result.issues;
+}
+
+const catOf = (options: object[], extra: object = {}): Rubric =>
+  rubricOf({
+    kind: "categorical",
+    id: "c",
+    label: "Tone",
+    options,
+    ...extra,
+  } as RubricCriterion);
+
+describe("issue locations and empty labels", () => {
+  it("locates every criterion-level issue by position", () => {
+    const issues = invalidIssues(
+      rubricOf(numeric("", { min: 0, max: 0 }), numeric("")),
+    );
+    expect(
+      issues
+        .filter((i) => i.code === "empty-criterion-id")
+        .map((i) => [i.criterionIndex, i.field]),
+    ).toEqual([
+      [0, "id"],
+      [1, "id"],
+    ]);
+    expect(issues.find((i) => i.code === "max-not-above-min")).toMatchObject({
+      criterionIndex: 0,
+      field: "max",
+    });
+    const dup = invalidIssues(rubricOf(numeric("a"), numeric("a")));
+    expect(dup[0]).toMatchObject({
+      code: "duplicate-criterion-id",
+      criterionIndex: 1,
+      field: "id",
+    });
+  });
+
+  it("gives rubric-level issues no location", () => {
+    const [empty] = invalidIssues({ id: "", criteria: [numeric("a")] });
+    const [none] = invalidIssues({ id: "r", criteria: [] });
+    for (const issue of [empty, none]) {
+      expect(issue.criterionIndex).toBeUndefined();
+      expect(issue.field).toBeUndefined();
+      expect(issue.index).toBeUndefined();
+    }
+  });
+
+  it("locates bounds, step and weight", () => {
+    const at = (c: RubricCriterion) => invalidIssues(rubricOf(numeric("z"), c))[0];
+    expect(at(numeric("a", { min: Number.NaN }))).toMatchObject({
+      code: "non-finite-bound",
+      criterionIndex: 1,
+      field: "min",
+    });
+    expect(at(numeric("a", { max: Number.POSITIVE_INFINITY }))).toMatchObject({
+      code: "non-finite-bound",
+      field: "max",
+    });
+    expect(
+      at(numeric("a", { min: -Number.MAX_VALUE, max: Number.MAX_VALUE })),
+    ).toMatchObject({ code: "range-too-wide", field: "max" });
+    expect(at(numeric("a", { step: 0 }))).toMatchObject({
+      code: "invalid-step",
+      field: "step",
+      criterionIndex: 1,
+    });
+    expect(at(numeric("a", { weight: -1 }))).toMatchObject({
+      code: "invalid-weight",
+      field: "weight",
+      criterionIndex: 1,
+    });
+  });
+
+  it("points option and anchor issues at their index", () => {
+    const dup = invalidIssues(
+      catOf([
+        { value: "a", label: "A" },
+        { value: "a", label: "B" },
+      ]),
+    );
+    expect(dup).toMatchObject([
+      { code: "duplicate-option-value", field: "option-value", index: 1, criterionIndex: 0 },
+    ]);
+    const empty = invalidIssues(
+      catOf([
+        { value: "a", label: "A" },
+        { value: "", label: "B" },
+      ]),
+    );
+    expect(empty).toMatchObject([
+      { code: "empty-option-value", field: "option-value", index: 1 },
+    ]);
+    const anchors = invalidIssues(
+      rubricOf(
+        numeric("a", {
+          anchors: [
+            { value: 2, label: "x" },
+            { value: 11, label: "y" },
+            { value: 2, label: "z" },
+          ],
+        }),
+      ),
+    );
+    expect(anchors).toMatchObject([
+      { code: "invalid-anchor", field: "anchor-value", index: 1 },
+      { code: "invalid-anchor", field: "anchor-value", index: 2 },
+    ]);
+    const [few] = invalidIssues(catOf([{ value: "a", label: "A" }]));
+    expect(few).toMatchObject({ code: "too-few-options", criterionIndex: 0 });
+    expect(few.field).toBeUndefined();
+    expect(few.index).toBeUndefined();
+  });
+
+  it("points mapping issues at the option or the Yes / No score", () => {
+    const partial = invalidIssues(
+      catOf([
+        { value: "a", label: "A", score: 1 },
+        { value: "b", label: "B" },
+        { value: "c", label: "C" },
+      ]),
+    );
+    expect(partial).toMatchObject([
+      { code: "partial-mapping", field: "option-score", index: 1 },
+    ]);
+    const out = invalidIssues(
+      catOf([
+        { value: "a", label: "A", score: 0 },
+        { value: "b", label: "B", score: 2 },
+      ]),
+    );
+    expect(out).toMatchObject([
+      { code: "mapping-out-of-range", field: "option-score", index: 1 },
+    ]);
+    const bool = (scores: object) =>
+      invalidIssues(
+        rubricOf({ kind: "boolean", id: "b", label: "B", scores } as RubricCriterion),
+      );
+    expect(bool({ true: 1.5, false: 0 })).toMatchObject([
+      { code: "mapping-out-of-range", field: "true-score", criterionIndex: 0 },
+    ]);
+    expect(bool({ true: 1, false: -1 })).toMatchObject([
+      { code: "mapping-out-of-range", field: "false-score" },
+    ]);
+    expect(bool({ true: 1 })).toMatchObject([
+      { code: "partial-mapping", criterionIndex: 0, field: "false-score" },
+    ]);
+    expect(bool({ false: 0 })).toMatchObject([
+      { code: "partial-mapping", criterionIndex: 0, field: "true-score" },
+    ]);
+  });
+
+  it("rejects empty labels on criteria, anchors, options and boolean labels", () => {
+    expect(invalidIssues(rubricOf(numeric("a", { label: " " })))).toEqual([
+      {
+        code: "empty-label",
+        criterionId: "a",
+        criterionIndex: 0,
+        field: "label",
+        message: 'Criterion 1, "a", has no label.',
+      },
+    ]);
+    expect(
+      invalidIssues(
+        rubricOf(
+          numeric("a", {
+            label: "Accuracy",
+            anchors: [
+              { value: 1, label: "Low" },
+              { value: 5, label: "" },
+            ],
+          }),
+        ),
+      ),
+    ).toEqual([
+      {
+        code: "empty-label",
+        criterionId: "a",
+        criterionIndex: 0,
+        field: "anchor-label",
+        index: 1,
+        message: 'Anchor 2 of "Accuracy" has no label.',
+      },
+    ]);
+    expect(
+      invalidIssues(
+        catOf([
+          { value: "a", label: "A" },
+          { value: "b", label: "  " },
+        ]),
+      ),
+    ).toEqual([
+      {
+        code: "empty-label",
+        criterionId: "c",
+        criterionIndex: 0,
+        field: "option-label",
+        index: 1,
+        message: 'Option 2 of "Tone" has no label.',
+      },
+    ]);
+    const yesNo = (labels: object) =>
+      invalidIssues(
+        rubricOf({
+          kind: "boolean",
+          id: "b",
+          label: "Cites sources",
+          labels,
+        } as RubricCriterion),
+      );
+    expect(yesNo({ true: "", false: "No" })).toEqual([
+      {
+        code: "empty-label",
+        criterionId: "b",
+        criterionIndex: 0,
+        field: "true-label",
+        message: 'The yes label of "Cites sources" is empty.',
+      },
+    ]);
+    expect(yesNo({ true: "Yes", false: " " })).toMatchObject([
+      {
+        field: "false-label",
+        message: 'The no label of "Cites sources" is empty.',
+      },
+    ]);
+  });
+
+  it("names a criterion by id when it has no label, and drops the name when both are blank", () => {
+    const idOnly = invalidIssues(
+      catOf([{ value: "a", label: "A" }, { value: "b", label: "" }], { label: "" }),
+    ).find((i) => i.field === "option-label");
+    expect(idOnly?.message).toBe('Option 2 of "c" has no label.');
+    const [neither] = invalidIssues(
+      rubricOf({
+        kind: "categorical",
+        id: "",
+        label: "",
+        options: [
+          { value: "a", label: "A" },
+          { value: "b", label: "" },
+        ],
+      }),
+    ).filter((i) => i.field === "option-label");
+    expect(neither.message).toBe("Option 2 has no label.");
+    const own = invalidIssues(rubricOf(numeric("", { label: "" })));
+    expect(own.map((i) => i.message)).toEqual([
+      'Criterion "" has an empty id.',
+      "Criterion 1 has no label.",
+    ]);
+  });
+
+  it("treats a non-string label as empty instead of throwing", () => {
+    for (const bad of [undefined, null, 5]) {
+      const rubric = rubricOf(numeric("a", { label: bad as unknown as string }));
+      expect(invalidIssues(rubric)).toMatchObject([
+        { code: "empty-label", field: "label", criterionIndex: 0 },
+      ]);
+      expect(scoreRubric(rubric, {}).status).toBe("invalid-rubric");
+      const opt = catOf([
+        { value: "a", label: bad },
+        { value: "b", label: "B" },
+      ]);
+      expect(invalidIssues(opt)).toMatchObject([
+        { code: "empty-label", field: "option-label", index: 0 },
+      ]);
+    }
+  });
+
+  it("does not check labels on a boolean criterion that leaves labels out", () => {
+    const rubric = rubricOf({ kind: "boolean", id: "b", label: "B" });
+    expect(validateRubric(rubric)).toEqual({ valid: true });
+  });
+
+  it("treats labels: null as absent, as before the label checks", () => {
+    const rubric = rubricOf({
+      kind: "boolean",
+      id: "b",
+      label: "B",
+      labels: null,
+    } as unknown as RubricCriterion);
+    expect(validateRubric(rubric)).toEqual({ valid: true });
+    expect(scoreRubric(rubric, {}).status).toBe("scored");
+    expect(getRubricScorerCompletion(rubric, {}).status).toBe("incomplete");
+  });
+
+  it("reports non-string Yes / No labels without throwing", () => {
+    const rubric = rubricOf({
+      kind: "boolean",
+      id: "b",
+      label: "B",
+      labels: { true: 5, false: null },
+    } as unknown as RubricCriterion);
+    expect(invalidIssues(rubric).map((i) => [i.code, i.field])).toEqual([
+      ["empty-label", "true-label"],
+      ["empty-label", "false-label"],
+    ]);
+  });
+
+  it("reports a null anchor label at its index", () => {
+    const rubric = rubricOf(
+      numeric("a", {
+        anchors: [
+          { value: 1, label: "Low" },
+          { value: 5, label: null as unknown as string },
+        ],
+      }),
+    );
+    expect(invalidIssues(rubric)).toMatchObject([
+      { code: "empty-label", field: "anchor-label", index: 1 },
+    ]);
+  });
+
+  it("still accepts a rubric with no label of its own", () => {
+    expect(validateRubric({ id: "r", criteria: [numeric("a")] })).toEqual({
+      valid: true,
+    });
+  });
+
+  it("emits the same number of issues per existing code as before", () => {
+    const cat = (options: object[]) => catOf(options);
+    const cats = (a?: number, b?: number) =>
+      cat([
+        { value: "a", label: "A", score: a },
+        { value: "b", label: "B", score: b },
+      ]);
+    const bool = (scores: object) =>
+      rubricOf({ kind: "boolean", id: "b", label: "b", scores } as RubricCriterion);
+    const cases: Rubric[] = [
+      { id: "", criteria: [numeric("a")] },
+      { id: "r", criteria: [] },
+      rubricOf(numeric("")),
+      rubricOf(numeric("a"), numeric("a")),
+      rubricOf(numeric("a", { min: Number.NaN })),
+      rubricOf(numeric("a", { max: Number.POSITIVE_INFINITY })),
+      rubricOf(numeric("tone", { min: 5, max: 1 })),
+      rubricOf(numeric("a", { min: 2, max: 2 })),
+      rubricOf(numeric("a", { step: 0 })),
+      rubricOf(numeric("a", { step: Number.NaN })),
+      rubricOf(numeric("a", { anchors: [{ value: 9, label: "x" }] })),
+      rubricOf(
+        numeric("a", {
+          anchors: [
+            { value: 2, label: "x" },
+            { value: 2, label: "y" },
+          ],
+        }),
+      ),
+      rubricOf(numeric("a", { weight: -1 })),
+      rubricOf(numeric("a", { weight: Number.POSITIVE_INFINITY })),
+      cat([{ value: "a", label: "A" }]),
+      cat([
+        { value: "", label: "A" },
+        { value: "b", label: "B" },
+      ]),
+      cat([
+        { value: "a", label: "A" },
+        { value: "a", label: "B" },
+      ]),
+      cats(1, undefined),
+      cats(0, 2),
+      bool({ true: 1.5, false: 0 }),
+      bool({ true: 1 }),
+      {
+        id: "",
+        criteria: [numeric("a", { weight: -1 }), numeric("a", { min: 3, max: 3 })],
+      },
+      rubricOf(numeric("a", { min: -Number.MAX_VALUE, max: Number.MAX_VALUE })),
+    ];
+    const counts: Record<string, number> = {};
+    for (const rubric of cases) {
+      for (const issue of invalidIssues(rubric)) {
+        counts[issue.code] = (counts[issue.code] ?? 0) + 1;
+        // The location contract: criterion-level issues carry their position,
+        // and anchor / option fields carry the index.
+        const rubricLevel =
+          issue.code === "empty-rubric-id" || issue.code === "no-criteria";
+        expect(typeof issue.criterionIndex === "number").toBe(!rubricLevel);
+        const indexed =
+          issue.field?.startsWith("anchor-") === true ||
+          issue.field?.startsWith("option-") === true;
+        expect(issue.index !== undefined).toBe(indexed);
+      }
+    }
+    // Captured by running these same cases against validateRubric before this change.
+    expect(counts).toEqual({
+      "empty-rubric-id": 2,
+      "no-criteria": 1,
+      "empty-criterion-id": 1,
+      "duplicate-criterion-id": 2,
+      "non-finite-bound": 2,
+      "max-not-above-min": 3,
+      "invalid-step": 2,
+      "invalid-anchor": 2,
+      "invalid-weight": 3,
+      "too-few-options": 1,
+      "empty-option-value": 1,
+      "duplicate-option-value": 1,
+      "partial-mapping": 2,
+      "mapping-out-of-range": 2,
+      "range-too-wide": 1,
+    });
   });
 });
 
