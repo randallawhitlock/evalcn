@@ -91,10 +91,11 @@ test.describe("Expected / Actual", () => {
   });
 
   test("wraps long compact values that have no spaces", async ({ page }) => {
-    // 600 to 700 characters of compact JSON with nowhere to break used to make
-    // the table 4,733px wide at 320px. With the fix it needs about the two
-    // 10rem value columns, the Field and Result columns and padding. 900px
-    // leaves room for those and is nowhere near the unfixed width.
+    // A 620-character hex digest and a compact integer array of about 600
+    // characters have no break opportunities. Without overflow-wrap:anywhere
+    // on the value, measured at 320px, the table is about 9,700px wide. With
+    // it, the table needs the two 10rem value columns, the Field and Result
+    // columns and padding. 900px sits well above that and far below 9,700.
     await page.setViewportSize({ width: 320, height: 800 });
     await gotoExample(page, { fixture: "long-compact", width: "320" });
 

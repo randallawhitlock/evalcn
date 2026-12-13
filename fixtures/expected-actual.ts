@@ -27,12 +27,17 @@ function padded(length: number, differsAt: number | null): string {
   return chars.join("");
 }
 
-/** Short slugs, joined with commas and no spaces, so the compact JSON has no break opportunity. */
-function slugs(count: number, changed: number | null): string[] {
-  return Array.from({ length: count }, (_, index) => {
-    const number = String(index).padStart(3, "0");
-    return index === changed ? `swapped-${number}` : `route-${number}`;
-  });
+/** A digest-like string of hex digits: no break opportunity anywhere. */
+function hex(length: number, changedAt: number | null): string {
+  const digits = "0123456789abcdef";
+  return Array.from({ length }, (_, index) =>
+    index === changedAt ? "z" : digits[(index * 7 + 3) % 16],
+  ).join("");
+}
+
+/** Token ids as a compact integer array: commas and digits only, no spaces. */
+function tokenIds(count: number, changedAt: number | null): number[] {
+  return Array.from({ length: count }, (_, index) => (index === changedAt ? 99999 : index * 7));
 }
 
 const numbers = (count: number, offset: number): JsonValue =>
@@ -113,12 +118,12 @@ export const expectedActualFixtures: readonly ExpectedActualFixture[] = [
     id: "long-compact",
     label: "Synthetic long compact values",
     expected: {
-      routes: slugs(62, null).join(","),
-      bundle: slugs(62, null),
+      attachmentDigest: hex(620, null),
+      tokens: tokenIds(150, null),
     },
     actual: {
-      routes: slugs(62, 30).join(","),
-      bundle: { slugs: slugs(62, 30) },
+      attachmentDigest: hex(620, 400),
+      tokens: { ids: tokenIds(150, 80) },
     },
   },
 ];
