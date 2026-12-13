@@ -27,6 +27,7 @@ import {
 import { HumanReviewWorkbenchExample } from "../human-review-workbench-example";
 import { EvalMatrixExample } from "../eval-matrix-example";
 import { ScoreDeltaExample } from "../score-delta-example";
+import { ConfidenceRatingExample } from "../confidence-rating-example";
 import { ModelLeaderboardExample } from "../model-leaderboard-example";
 import { ReviewQueueExample } from "../review-queue-example";
 import { RubricScorerExample } from "../rubric-scorer-example";
@@ -110,6 +111,17 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   layout=tile|inline                  how every fixture in
  *                                       fixtures/score-deltas.ts renders;
  *                                       default inline
+ *
+ * confidence-rating accepts width, theme and:
+ *   layout=alone|queue                  alone is form mode with a reason
+ *                                       required at "fair" or below; queue is a
+ *                                       Review Queue pairing an embedded Rubric
+ *                                       Scorer with an embedded Confidence
+ *                                       Rating; default alone
+ *   scale=default|described             alone only: the default five-level
+ *                                       scale, or one whose levels carry
+ *                                       descriptions; default default
+ * Saved decisions show as JSON in data-testid="saved".
  */
 
 const slugs = [
@@ -122,6 +134,7 @@ const slugs = [
   "model-leaderboard",
   "span-annotator",
   "score-delta",
+  "confidence-rating",
 ] as const;
 
 // Only the slugs above exist; any other path is a 404.
@@ -141,6 +154,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "model-leaderboard": "Model Leaderboard example",
   "span-annotator": "Span Annotator example",
   "score-delta": "Score Delta example",
+  "confidence-rating": "Confidence Rating example",
 };
 
 export async function generateMetadata({
@@ -226,6 +240,7 @@ export default async function ExamplePage({
   if (slug === "model-leaderboard") return <ModelLeaderboardPage query={query} />;
   if (slug === "span-annotator") return <SpanAnnotatorPage query={query} />;
   if (slug === "score-delta") return <ScoreDeltaPage query={query} />;
+  if (slug === "confidence-rating") return <ConfidenceRatingPage query={query} />;
 
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -499,6 +514,37 @@ function ScoreDeltaPage({ query }: { query: SearchParams }) {
       <ScoreDeltaExample
         width={parseWidth(single(query, "width"))}
         layout={layoutParam}
+      />
+    </main>
+  );
+}
+
+function ConfidenceRatingPage({ query }: { query: SearchParams }) {
+  const themeParam = single(query, "theme") ?? "light";
+  if (themeParam !== "light" && themeParam !== "dark") notFound();
+  const dark = themeParam === "dark";
+
+  const layoutParam = single(query, "layout") ?? "alone";
+  if (layoutParam !== "alone" && layoutParam !== "queue") notFound();
+
+  const scaleParam = single(query, "scale") ?? "default";
+  if (scaleParam !== "default" && scaleParam !== "described") notFound();
+  if (scaleParam === "described" && layoutParam !== "alone") notFound();
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Confidence Rating example</h1>
+
+      <ConfidenceRatingExample
+        // A new layout or scale starts from empty state.
+        key={`${layoutParam}-${scaleParam}`}
+        width={parseWidth(single(query, "width"))}
+        layout={layoutParam}
+        scale={scaleParam}
       />
     </main>
   );
