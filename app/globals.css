@@ -106,6 +106,8 @@
   --sidebar-accent-foreground: oklch(0.21 0.01 270);
   --sidebar-border: oklch(0.86 0.006 270);
   --sidebar-ring: oklch(0.6 0.01 270);
+  --evalcn-delta-better: oklch(0.45 0.12 150);
+  --evalcn-delta-worse: oklch(0.5 0.17 27);
 }
 
 :root.light {
@@ -145,6 +147,8 @@
   --sidebar-accent-foreground: oklch(0.94 0.004 90);
   --sidebar-border: oklch(0.33 0.01 270);
   --sidebar-ring: oklch(0.55 0.01 270);
+  --evalcn-delta-better: oklch(0.78 0.13 150);
+  --evalcn-delta-worse: oklch(0.72 0.15 27);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -181,6 +185,8 @@
     --sidebar-accent-foreground: oklch(0.94 0.004 90);
     --sidebar-border: oklch(0.33 0.01 270);
     --sidebar-ring: oklch(0.55 0.01 270);
+    --evalcn-delta-better: oklch(0.78 0.13 150);
+    --evalcn-delta-worse: oklch(0.72 0.15 27);
   }
 }
 

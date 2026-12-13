@@ -178,6 +178,39 @@
       ],
       "categories": ["evaluation", "ai"],
       "meta": { "since": "0.5.0" }
+    },
+    {
+      "name": "score-delta",
+      "type": "registry:component",
+      "title": "Score Delta",
+      "author": "evalcn",
+      "description": "A metric's change from a baseline, shown as words as well as a tint: better, worse, higher, lower or unchanged, with missing values as text and a relative change that says when it can't be shown.",
+      "dependencies": [],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "registry/evalcn/ui/score-delta.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/score-delta.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/score-delta-state.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/score-delta-state.ts"
+        }
+      ],
+      "cssVars": {
+        "light": {
+          "evalcn-delta-better": "oklch(0.45 0.12 150)",
+          "evalcn-delta-worse": "oklch(0.5 0.17 27)"
+        },
+        "dark": {
+          "evalcn-delta-better": "oklch(0.78 0.13 150)",
+          "evalcn-delta-worse": "oklch(0.72 0.15 27)"
+        }
+      },
+      "categories": ["evaluation", "ai"],
+      "meta": { "since": "0.6.0" }
     }
   ]
 }
