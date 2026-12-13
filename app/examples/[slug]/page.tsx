@@ -26,6 +26,7 @@ import {
 } from "../pairwise-compare-list-example";
 import { HumanReviewWorkbenchExample } from "../human-review-workbench-example";
 import { EvalMatrixExample } from "../eval-matrix-example";
+import { ScoreDeltaExample } from "../score-delta-example";
 import { ModelLeaderboardExample } from "../model-leaderboard-example";
 import { ReviewQueueExample } from "../review-queue-example";
 import { RubricScorerExample } from "../rubric-scorer-example";
@@ -104,6 +105,11 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       are kept per revision.
  * The submitted decision shows as JSON in data-testid="last-decision",
  * empty until a submit succeeds.
+ *
+ * score-delta accepts width, theme and:
+ *   layout=tile|inline                  how every fixture in
+ *                                       fixtures/score-deltas.ts renders;
+ *                                       default inline
  */
 
 const slugs = [
@@ -115,6 +121,7 @@ const slugs = [
   "eval-matrix",
   "model-leaderboard",
   "span-annotator",
+  "score-delta",
 ] as const;
 
 // Only the slugs above exist; any other path is a 404.
@@ -133,6 +140,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "eval-matrix": "Eval Matrix example",
   "model-leaderboard": "Model Leaderboard example",
   "span-annotator": "Span Annotator example",
+  "score-delta": "Score Delta example",
 };
 
 export async function generateMetadata({
@@ -217,6 +225,7 @@ export default async function ExamplePage({
   if (slug === "eval-matrix") return <EvalMatrixPage query={query} />;
   if (slug === "model-leaderboard") return <ModelLeaderboardPage query={query} />;
   if (slug === "span-annotator") return <SpanAnnotatorPage query={query} />;
+  if (slug === "score-delta") return <ScoreDeltaPage query={query} />;
 
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -466,6 +475,30 @@ function EvalMatrixPage({ query }: { query: SearchParams }) {
         select={select}
         sort={parseFlag(single(query, "sort"))}
         recover={recover}
+      />
+    </main>
+  );
+}
+
+function ScoreDeltaPage({ query }: { query: SearchParams }) {
+  const themeParam = single(query, "theme") ?? "light";
+  if (themeParam !== "light" && themeParam !== "dark") notFound();
+  const dark = themeParam === "dark";
+
+  const layoutParam = single(query, "layout") ?? "inline";
+  if (layoutParam !== "inline" && layoutParam !== "tile") notFound();
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Score Delta example</h1>
+
+      <ScoreDeltaExample
+        width={parseWidth(single(query, "width"))}
+        layout={layoutParam}
       />
     </main>
   );
