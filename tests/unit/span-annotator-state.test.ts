@@ -237,6 +237,19 @@ describe("span annotator state", () => {
     expect(validateSpans(source, tags, [span(0, 5), span(5, 8)])).toEqual([]);
   });
 
+  it("reports every overlap, including one with a span that already overlaps another", () => {
+    // B overlaps A, and C sits inside B but past the end of A.
+    expect(validateSpans(source, tags, [span(0, 5), span(2, 10), span(6, 8)])).toEqual([
+      { code: "overlap", spanId: "2-10", otherSpanId: "0-5" },
+      { code: "overlap", spanId: "6-8", otherSpanId: "2-10" },
+    ]);
+    // A span that ends first doesn't hide the longer one from a later span.
+    expect(validateSpans(source, tags, [span(0, 10), span(2, 5), span(6, 8)])).toEqual([
+      { code: "overlap", spanId: "2-5", otherSpanId: "0-10" },
+      { code: "overlap", spanId: "6-8", otherSpanId: "0-10" },
+    ]);
+  });
+
   it("snaps to grapheme boundaries", () => {
     const family = "👨\u200D👩\u200D👧";
     const emoji = `a${family}b`;

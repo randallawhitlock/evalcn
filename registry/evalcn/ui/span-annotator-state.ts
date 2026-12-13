@@ -140,7 +140,9 @@ export function validateSpanConfig(
 
 /**
  * Every problem with the spans, for this source and these tags. Each span
- * reports its first failing check; overlaps are checked among the rest.
+ * reports its first failing check; overlaps are checked among the rest. In
+ * text order, every span that overlaps an earlier one is reported once,
+ * against the earlier span that reaches furthest.
  *
  * A span edge between the two halves of a surrogate pair (half of an emoji or
  * another character outside the Basic Multilingual Plane) is rejected. That
@@ -207,10 +209,13 @@ export function validateSpans(
     }
   });
 
+  // previous is the span that reaches furthest so far, so a span that
+  // overlaps one that was already reported is reported too.
   let previous: Span | null = null;
   for (const span of sortSpans(clean)) {
     if (previous !== null && span.start < previous.end) {
       issues.push({ code: "overlap", spanId: span.id, otherSpanId: previous.id });
+      if (span.end > previous.end) previous = span;
     } else {
       previous = span;
     }
