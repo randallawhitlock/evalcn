@@ -168,9 +168,9 @@ describe("docs state demos", () => {
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Item 1 was not saved. Your answers are kept, so you can try again."
+      "Item 2 was not saved. Your answers are kept, so you can try again."
     );
-    expect(screen.getByRole("region", { name: /^Synthetic review queue: Item 1 of \d+$/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /^Synthetic review queue, rejected save: Item 2 of \d+$/ })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Prefer A" })).toBeChecked();
   });
 
@@ -200,7 +200,8 @@ describe("docs state demos", () => {
     expect(screen.queryByText("All items reviewed.")).toBeNull();
     unmount();
     render(<ReviewQueueInvalidState />);
-    expect(screen.queryByRole("region", { name: /^Synthetic review queue: Item 1 of/ })).toBeNull();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Synthetic review queue, invalid ids: Item/ })).toBeNull();
   });
 
   it("shows the invalid Eval Matrix as an alert, with no table", () => {
