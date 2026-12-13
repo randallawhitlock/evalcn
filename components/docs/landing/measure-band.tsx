@@ -90,9 +90,9 @@ function IntervalPlot({
   }
 
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <span className="w-9 shrink-0 text-sm">{twoPlaces(winRate)}</span>
-      <span aria-hidden="true" className="relative block h-5 min-w-0 flex-1">
+      <span aria-hidden="true" className="relative block h-5 min-w-12 flex-1">
         <span className="absolute inset-x-0 top-[9px] h-0.5 bg-[var(--band-rule)]" />
         <span
           className="absolute top-1 h-3 border-x-2 border-[var(--band-ink-2)] after:absolute after:inset-x-0 after:top-[4px] after:h-0.5 after:bg-[var(--band-ink-2)]"
@@ -106,8 +106,9 @@ function IntervalPlot({
           style={{ left: percent(winRate) }}
         />
       </span>
-      <span className="sr-only">
-        , 95% interval {twoPlaces(interval.low)} to {twoPlaces(interval.high)}
+      <span className="text-xs whitespace-nowrap text-[var(--band-ink-2)]">
+        <span className="sr-only">, 95% interval </span>(
+        {twoPlaces(interval.low)} to {twoPlaces(interval.high)})
       </span>
     </span>
   );
@@ -257,7 +258,8 @@ export function MeasureBand() {
               </tbody>
             </table>
             <p className="mt-2 text-[0.8125rem] text-[var(--band-ink-2)]">
-              Ranks come from you. Ties share a rank: 1, 2, 2, 4.
+              Ranks come from you. Ties share a rank: 1, 2, 2, 4. These
+              synthetic intervals use a normal approximation.
             </p>
           </figure>
 
@@ -316,7 +318,7 @@ export function MeasureBand() {
                             </span>
                           )}
                         </td>
-                      )
+                      ),
                     )}
                   </tr>
                 ))}

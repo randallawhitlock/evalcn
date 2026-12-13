@@ -23,7 +23,7 @@ describe("landing page", () => {
       const title = getComponentDoc(slug)?.title ?? slug;
       expect(within(index).getByRole("link", { name: title })).toHaveAttribute(
         "href",
-        `/docs/${slug}`
+        `/docs/${slug}`,
       );
     }
   });
@@ -61,7 +61,7 @@ describe("landing page", () => {
     expect(marks).toHaveLength(3);
     for (const mark of marks) {
       expect(mark).toHaveTextContent(
-        /\((accurate|unsupported|vague), note \d\)/i
+        /\((accurate|unsupported|vague), note \d\)/i,
       );
     }
   });
@@ -77,13 +77,30 @@ describe("landing page", () => {
     }
   });
 
+  it("shows each interval's bounds as visible text, stated once", () => {
+    render(<HomePage />);
+
+    const leaderboard = screen.getByRole("table", { name: /leaderboard/i });
+    const rows = within(leaderboard).getAllByRole("row").slice(1);
+    const expected = ["(0.58 to 0.80)", "(0.49 to 0.71)", "(0.40 to 0.80)"];
+    expected.forEach((bounds, index) => {
+      const text = rows[index].textContent ?? "";
+      expect(text.split(bounds)).toHaveLength(2);
+      expect(text).not.toMatch(/0\.58 to 0\.80.*0\.58 to 0\.80/);
+    });
+    expect(rows[3]).not.toHaveTextContent(/\d to \d/);
+    expect(
+      screen.getByText(/synthetic intervals use a normal approximation/i),
+    ).toBeVisible();
+  });
+
   it("writes missing results and thresholds in the matrix as text", () => {
     render(<HomePage />);
 
     const matrix = screen.getByRole("table", { name: /eval matrix/i });
     expect(within(matrix).getAllByText("No result")).toHaveLength(2);
     expect(within(matrix).getAllByText("Below target").length).toBeGreaterThan(
-      0
+      0,
     );
   });
 
@@ -92,8 +109,8 @@ describe("landing page", () => {
 
     expect(
       screen.getByText(
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json"
-      )
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json",
+      ),
     ).toBeInTheDocument();
   });
 });
