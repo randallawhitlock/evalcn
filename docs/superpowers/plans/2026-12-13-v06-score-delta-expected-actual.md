@@ -27,24 +27,25 @@
 - Synthetic fixtures say plainly that the numbers are invented and aren't benchmark results.
 - Numbers in copy use en-US digit grouping ("10,000", "2,340"). Format them with `Intl.NumberFormat("en-US")`, never the reader's locale, so tests are deterministic.
 - Docs navigation: if PR #25 (site redesign) has merged, add the slug to `componentGroups` in `components/docs/component-nav.tsx` (Measure group, after Model Leaderboard) and a blurb in `components/docs/landing/component-index.tsx`. Otherwise add a `status: "preview"` entry to `app/page.tsx`'s roadmap. Either way, add the README line.
-- After adding docs states, run the docs-page e2e and `tests/unit/docs-page.test.tsx`. Duplicate landmark names and duplicate React keys have broken docs pages before.
+- After adding docs states, run `tests/unit/docs-page.test.tsx` and the `/docs/<slug>` block of the component's own Playwright spec (Tasks 4 and 8 add it). Duplicate landmark names and duplicate React keys have broken docs pages before.
 - Clean room: no chatcn source, prose, demo content or fixtures.
 - Copy reads like a person talking.
 
 **Lessons from the 2026-12-13 review of shipped components.** That review found these bugs in components that have already shipped. Their fixes are on separate PRs, and this plan's components must not repeat them.
 
 - Records keyed by a consumer-supplied key are read through own keys only, with `Object.prototype.hasOwnProperty.call` or a `Map`, never a bare `obj[key]`. Expected / Actual already does this (Task 6a). Task 6b tests it with the keys "constructor", "toString", "__proto__" (built with `JSON.parse`) and "hasOwnProperty".
-- No library API that a consumer on `lib` ES2021 can't typecheck: no `Object.hasOwn`, `Array.prototype.at`, `structuredClone` or `Intl.Segmenter` without a documented requirement. Task 7's surrogate-safe cut needs only `charCodeAt`.
+- No library API that a consumer on `lib` ES2021 can't typecheck, without a documented requirement: for example no `Object.hasOwn`, `Array.prototype.at`, `Array.prototype.findLast`, `toSorted`, `Object.groupBy` or `Intl.Segmenter`. Task 7's surrogate-safe cut needs only `charCodeAt`.
 - A blank-text check treats any non-string as blank: `typeof v !== "string" || v.trim() === ""`. An untyped caller gets the explicit issue, such as Score Delta's `empty-label`, never a TypeError (Task 2).
+- Every landmark across a docs page's example and its states has a unique role and name. PR #27's `docs-landmarks.test.tsx` checks this for every slug. Give each state's component its own label. A Score Delta tile is a `role="group"`, not a landmark, so repeated tile labels such as "Accuracy" don't collide (Task 3).
 
 ## Review Focus
 
-1. Floating-point noise in Score Delta: `value: 0.3`, `baseline: 0.1 + 0.2` with `tolerance: 0`. Expected: the verdict isn't `unchanged` (exact rule), but the share display shows "<0.1 pts" with a sign, never "+0.0 pts" or "-0.0 pts". Pinned in Task 2.
+1. Floating-point noise in Score Delta: `value: 0.3`, `baseline: 0.1 + 0.2` with `tolerance: 0`. Expected: the verdict isn't `unchanged` (exact rule), and the delta is negative, so the share display shows "−<0.1 pts" (U+2212), never "+0.0 pts" or "-0.0 pts". Pinned in Tasks 2 and 3.
 2. A share of exactly 0 or 1, and a baseline of 0 with `showRelative`. Expected: 0 and 1 are valid, and a 0 baseline gives a relative change of `{ status: "unavailable", reason: "zero-baseline" }`, shown as "Relative change unavailable (zero baseline)", never "Infinity%". Pinned in Tasks 2 and 3.
 3. Expected / Actual objects with keys `__proto__`, `constructor`, `""`, `a/b` and `a~b`. Expected: each is an ordinary field. Pointers escape `/` and `~`. The empty key displays as `[""]`. Nothing throws. Pinned in Task 6b.
 4. A deeply nested or cyclic value passed to Expected / Actual. Expected: a cycle is rejected as `cycle` and depth past 100 as `too-deep`, each with its readable path, before any comparison runs and without a stack overflow. Pinned in Task 6a.
 5. `NaN` in both expected and actual at the same path. Expected: rejected as `non-finite-number`, never reported as a match or a difference. Pinned in Task 6a.
-6. Score Delta with `value: 1`, `baseline: Number.MIN_VALUE`, and with `Number.MAX_VALUE` against `-Number.MAX_VALUE`. Expected: the first is compared, with relative `{ status: "unavailable", reason: "out-of-range" }` ("Relative change unavailable (too large to show)"). The second is invalid with `change-out-of-range` ("The change between the value and the baseline is too large to show."). Neither renders "Infinity". Pinned in Tasks 2 and 3.
+6. Score Delta with `value: 1`, `baseline: Number.MIN_VALUE`, with `Number.MAX_VALUE / 10` against `1`, and with `Number.MAX_VALUE` against `-Number.MAX_VALUE`. Expected: the first two are compared, with relative `{ status: "unavailable", reason: "out-of-range" }` ("Relative change unavailable (too large to show)"). In the second the ratio is finite but its percentage isn't. The third is invalid with `change-out-of-range` ("The change between the value and the baseline is too large to show."). Neither renders "Infinity". Pinned in Tasks 2 and 3.
 7. Expected / Actual given a getter that throws, a sparse array, and an object with 20,000 keys. Expected: the getter is `accessor-property` and never runs, the hole is `sparse-array` at its index, and the wide object is `too-large` without the walk going past `maxNodes`. Pinned in Tasks 6a and 6b.
 
 ---
@@ -73,7 +74,7 @@
 - `kind` is `"share"` or `"number"`. A share is a fraction in [0, 1]. A number needs a `format`, and omitting it must fail to compile.
 - `tolerance` is in the value's own units (a fraction for shares), finite and >= 0. Verdict: `|delta| <= tolerance` is `unchanged`. Otherwise the metric's direction decides: better or worse, or higher or lower for a neutral metric. The verdict is a visible word in every layout, never color or a glyph alone.
 - A share's change is in percentage points, never a relative percentage. A share's change that rounds to zero at `precision` decimal places of points, while the verdict isn't `unchanged`, shows as less than the smallest step at that precision (0.1 points by default), with the delta's sign. It is never shown as a signed zero. Number changes get no such rule.
-- A number's relative change is `delta / |baseline|`. It is computed for every number, shown only on request, and is a discriminated state, never a nullable number: available, unavailable because the baseline is 0, unavailable because the ratio isn't finite, or not applicable for a share. An unavailable relative change reads as text, never `Infinity` or `NaN`.
+- A number's relative change is `delta / |baseline|`. It is computed for every number, shown only on request, and is a discriminated state, never a nullable number: available, unavailable because the baseline is 0, unavailable because the ratio, as a percentage, isn't finite, or not applicable for a share. An unavailable relative change reads as text, never `Infinity` or `NaN`.
 - A `null` value reads "No result". A `null` baseline shows the value and "No baseline". Neither has a change or a verdict.
 - Reject with a reason in words, in place of the delta: a non-finite value or baseline, a share outside [0, 1], an invalid tolerance or precision, an empty label, or a change (`value - baseline`) that isn't finite. Derived values are validated, not just the inputs. Never clamp or coerce.
 
@@ -93,9 +94,9 @@
 
 - The controlled `value` is a draft whose numeric fields are strings, so a half-typed number is representable. `getRubricBuilderDecision` returns a real `Rubric`, or `null` when the draft is incomplete. Completion stays pure.
 - There is one validator. Completion parses the draft, then runs Rubric Scorer's `validateRubric`. The builder never accepts a rubric the scorer rejects, or the reverse. Each issue maps back to its criterion and field.
-- A criterion that came from an existing rubric keeps its id, and each existing categorical option keeps its value. They are read-only, unless they are empty or duplicated, so a person can fix them. The rubric id stays editable. Versioning is the consumer's job.
+- A criterion that came from an existing rubric keeps its id, and each existing categorical option keeps its value. They are read-only, unless they were empty or duplicated when the rubric was loaded, so a person can fix them. The lock is decided at load time, so a new id that copies a locked one is the duplicate, and never unlocks it. The rubric id stays editable. Versioning is the consumer's job.
 - A boolean or categorical criterion that is not scored has no mapping, so it stays out of the aggregate. When it is scored, every option needs a score.
-- Weights show as shares of the total. A total of 0 says so in text.
+- Weights show as shares of the total over the criteria that can join the aggregate. The others say they don't count toward the score, and a total of 0 says so in text.
 - An optional test run renders Rubric Scorer's own result, so the aggregate comes from the scorer's code. One test at a time. A result for an earlier draft is labeled. Nothing updates after unmount.
 - Removing a non-blank item, or changing a criterion's kind, needs an inline, non-modal confirmation. When a saved score may reference the item, the confirmation says so. Ordering uses buttons, not drag and drop.
 - A rejected save keeps the draft.
@@ -105,7 +106,7 @@
 
 - The scale is ordinal, ordered least to most confident, with 2 to 7 levels. The decision is `{ level, position, size, scaleId?, reason? }`: the level's `value`, its 1-based `position` and the scale's `size`. It never carries an invented interval number.
 - Reject: fewer than 2 or more than 7 levels, an empty or duplicate level value, an empty label, a blank `scaleId`, a reason rule that names no level, a `value.level` that is not in the scale.
-- The reason rule is `"off"`, `"optional"`, `"required"`, or required at or below a named level. The reason field is never trimmed or rewritten. The decision carries the trimmed reason, and only when it is non-empty.
+- The reason rule is `"off"`, `"optional"`, `"required"`, or required at or below a named level. The reason field is never trimmed or rewritten. The decision carries the trimmed reason, and only when it is non-empty and the rule isn't `"off"`.
 - Reason rules apply only once a level is chosen. When `required` is false and no level is chosen, completion is complete whatever the reason rule says, and the decision is `{ level: null }` (with `scaleId` when given). It never carries a reason.
 - An optional `scaleId`, non-empty when given, is copied into every decision. Positions from differently configured scales aren't comparable, and `scaleId` is how a consumer tells them apart.
 - Native radios, no shortcuts.
@@ -116,16 +117,16 @@
 - `erroredCases` is required (`"count-as-failed"` or `"exclude"`), because either default would invent a methodology. The formula is stated in text next to the figure.
 - Pass rate is `passed / (passed + failed + errored)` with `"count-as-failed"` and `passed / (passed + failed)` with `"exclude"`. Skipped cases are never in the denominator. It is `null` when its denominator is 0. `counts: null` reads as text.
 - Counts must be nonnegative safe integers, and their total and the pass-rate denominator must be safe integers too. Otherwise the counts are rejected.
-- Metrics pair with the baseline's by `id`. A pair whose `kind` or `direction` differs is a configuration error. A metric the baseline lacks shows "No baseline". A baseline-only metric is listed.
+- Metrics pair with the baseline's by `id`. A pair whose `kind` or `direction` differs is a configuration error. A metric the baseline lacks shows "No baseline", unless the runs' datasets differ, when it reads as not compared like every other metric. A baseline-only metric is listed.
 - A `number` metric declares a non-empty `unit`, and any metric may declare a non-empty `methodId`. A pair whose unit or method differs, including a method given on one side only, is shown but not compared, with the reason in text. A kind or direction mismatch contradicts the consumer's own metric definition. A unit or method change can be real history.
 - A run may declare a non-empty `datasetId`. With a baseline, the summary says in text whether the datasets are the same, different or not confirmed. When both are given and differ, nothing is compared: no metric delta and no pass-rate delta.
 - Run ids and metric ids are non-empty, metric ids are unique within a run, and a run and its baseline must not share an id. Anything Score Delta rejects is rejected too.
-- When the total cases differ between run and baseline, a visible note says the pass rates cover different cases.
+- When the total cases differ between run and baseline, a visible note says the figures cover different cases.
 - Verdict words describe direction only. The block makes no significance claim.
 ```
 
 - [ ] **Step 3: Dependency Policy.** Add "Score Delta: none", "Expected / Actual: none", "Rubric Builder: none", "Confidence Rating: none" and "Eval Run Summary: none".
-- [ ] **Step 4: Check.** Run `pnpm lint` and expect a pass (Markdown isn't linted, but the run catches a stray file). Read the diff against the spec's Rules sections, including the parts marked "(revised 2026-12-13)". Check that every rule that is a "must" appears, and that no UI detail (glyphs, tints, layout, or copy beyond the shared missing-data words) does.
+- [ ] **Step 4: Check.** Run `pnpm lint` and expect a pass (Markdown isn't linted, but the run catches a stray file). Read the diff against the text dictated in Step 2, which goes in exactly as written: check that all of it is there, word for word, and remove nothing from it. Then read it against the spec's Rules sections, including the parts marked "(revised 2026-12-13)", and check that every rule that is a "must" appears.
 - [ ] **Step 5: Commit, push, open the PR.** Commit message: `docs(agents): add the backlog wave's roadmap, fixed requirements and dependency lines`.
 
 ---
@@ -204,7 +205,7 @@ Rules the tests pin:
 - The label is empty when it isn't a string or trims to "", so an untyped caller gets `empty-label`, never a TypeError.
 - `ScoreDeltaInput` has no `showRelative`. The relative change is computed for every `number` result, and Task 3 decides whether to show it.
 - `change-out-of-range` is checked last, and only when `value` and `baseline` are both non-null finite numbers: `!Number.isFinite(value - baseline)`. Shares are in [0, 1], so a share can't reach it.
-- Relative change: `not-applicable` for shares. For numbers, `baseline === 0` (true for -0 too) is `unavailable` with `zero-baseline`. Otherwise `r = delta / Math.abs(baseline)`. When `r` is finite it is `available`, and when it isn't it is `unavailable` with `out-of-range`.
+- Relative change: `not-applicable` for shares. For numbers, `baseline === 0` (true for -0 too) is `unavailable` with `zero-baseline`. Otherwise `r = delta / Math.abs(baseline)`. When `r` and `r * 100` are both finite it is `available`. Anything else is `unavailable` with `out-of-range`, so a ratio whose percentage overflows never renders as "Infinity%".
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -230,6 +231,10 @@ describe("getScoreDelta", () => {
     expect(r).toMatchObject({ status: "compared", belowPrecision: true });
     expect(r.status === "compared" && r.verdict).not.toBe("unchanged");
   });
+  it("doesn't flag a tiny share change that is within tolerance", () => {
+    expect(getScoreDelta(share({ value: 0.3, baseline: 0.1 + 0.2, tolerance: 0.001 })))
+      .toMatchObject({ status: "compared", verdict: "unchanged", belowPrecision: false });
+  });
   it("accepts shares of exactly 0 and 1", () => {
     expect(getScoreDelta(share({ value: 1, baseline: 0 })).status).toBe("compared");
   });
@@ -247,6 +252,10 @@ describe("relative change", () => {
   });
   it("is unavailable when the ratio overflows over a tiny baseline", () => {
     expect(relative(num({ value: 1, baseline: Number.MIN_VALUE })))
+      .toEqual({ status: "unavailable", reason: "out-of-range" });
+  });
+  it("is unavailable when the ratio is finite but its percentage isn't", () => {
+    expect(relative(num({ value: Number.MAX_VALUE / 10, baseline: 1 })))
       .toEqual({ status: "unavailable", reason: "out-of-range" });
   });
   it("doesn't apply to shares", () => {
@@ -300,7 +309,7 @@ it("formats shares as a percent at the given precision", () => {
 `share(...)` and `num(...)` are local helpers that fill `label: "Accuracy"`, the kind, and `direction: "higher-is-better"`. `verdict(...)` returns the result's verdict, and `relative(...)` returns the `compared` result's `relative`.
 
 - [ ] **Step 2: Run them and see them fail.** Run `pnpm vitest run tests/unit/score-delta-state.test.ts` and expect module-not-found.
-- [ ] **Step 3: Implement the module.** The verdict compares `Math.abs(delta) <= tolerance`. `belowPrecision` compares `Math.round(Math.abs(delta) * 100 * 10 ** precision) === 0`, and only for shares. `formatShare` is `` `${(value * 100).toFixed(precision)}%` ``. Invalid input returns `invalid` before any other status, and the relative change follows the rules above.
+- [ ] **Step 3: Implement the module.** The verdict compares `Math.abs(delta) <= tolerance`. `belowPrecision` is `Math.round(Math.abs(delta) * 100 * 10 ** precision) === 0 && verdict !== "unchanged"`, and only for shares. `formatShare` is `` `${(value * 100).toFixed(precision)}%` ``. Invalid input returns `invalid` before any other status, and the relative change follows the rules above.
 - [ ] **Step 4: Run the tests.** Same command, expect PASS.
 - [ ] **Step 5: Commit.** `feat(score-delta): add state module with verdicts, tolerance, relative change and validation`
 
@@ -336,7 +345,7 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element;
 ```
 
 Rendering (exact copy in quotes):
-- The share default format is `formatShare(value, precision)` ("82.0%"). The share change is "+3.2 pts" or "−3.2 pts" (U+2212 for the minus sign). Below precision it is "<0.1 pts" with the sign of the delta, at that precision.
+- The share default format is `formatShare(value, precision)` ("82.0%"). The share change is "+3.2 pts" or "−3.2 pts" (U+2212 for the minus sign). Below precision it is "+<0.1 pts" or "−<0.1 pts", with the delta's sign before the "<" and the same U+2212 minus sign, and the step at that precision ("+<0.01 pts" at precision 2).
 - The number change defaults to the sign followed by `format(Math.abs(delta))`, and uses `formatChange(delta)` when given.
 - Relative change, only with `showRelative` and a verdict other than "unchanged":
   - Available: it follows the change as " (+12.5%)", signed, with one decimal.
@@ -344,7 +353,7 @@ Rendering (exact copy in quotes):
 - The verdict word is visible: "better", "worse", "higher", "lower" or "unchanged". With "unchanged", the change text reads "no change".
 - The glyph ▲, ▼ or = is in an `aria-hidden` span.
 - Inline, the layout reads as one sentence, e.g. "Accuracy 82.0%, +3.2 pts from baseline 78.8%, better". No baseline reads "Accuracy 82.0%, No baseline". No value reads "Accuracy: No result".
-- Tile: a `<section aria-labelledby>` with the label as its heading, the value large, the change line with glyph and verdict, and a line "Baseline 78.8%".
+- Tile: a `<div role="group" aria-labelledby>` with the label as its heading, the value large, the change line with glyph and verdict, and a line "Baseline 78.8%". It is a group, not a `<section>`, because a named `<section>` is a `region` landmark: a page with several tiles of the same label, such as Eval Run Summary's docs page, would repeat landmark names. This follows Review Queue, Rubric Scorer and Span Annotator, which use `role="group"` for labelled clusters.
 - Tint: `better` uses `text-[var(--evalcn-delta-better)]` and `worse` uses `text-[var(--evalcn-delta-worse)]` on the change line. The other verdicts have no tint.
 - Invalid: inline renders `<span>` "Can't show {label}: {first error}". The tile renders `role="alert"` holding every error. A change too large to show reads "Can't show Requests: The change between the value and the baseline is too large to show."
 
@@ -358,7 +367,9 @@ it("reads as one sentence inline, with the verdict visible", () => {
   expect(screen.getByText(/Accuracy 82\.0%, \+3\.2 pts from baseline 78\.8%, better/)).toBeVisible();
 });
 it("never shows +0.0 pts", () => {
-  // value 0.3, baseline 0.1 + 0.2: text contains "<0.1 pts", and not "0.0 pts".
+  // value 0.3, baseline 0.1 + 0.2: the delta is negative, so the text contains "−<0.1 pts" (U+2212),
+  // and not "0.0 pts".
+  // value 0.3 + 1e-12, baseline 0.3: "+<0.1 pts".
 });
 it("shows no value and no baseline as text, never 0 or NaN", () => {});
 it("shows a relative change only for numbers with showRelative", () => {
@@ -377,8 +388,8 @@ it("rejects a change too large to show", () => {
 });
 it("says no change and unchanged within tolerance", () => {});
 it("hides the glyph from assistive tech", () => {});
-it("renders the tile as a labelled section with the baseline line", () => {
-  // getByRole("region", { name: "Accuracy" }) contains "Baseline 78.8%".
+it("renders the tile as a labelled group with the baseline line", () => {
+  // getByRole("group", { name: "Accuracy" }) contains "Baseline 78.8%", and there is no role "region".
 });
 it("shows invalid input as text inline and as an alert in a tile", () => {});
 it("has no axe violations in both layouts", async () => {});
@@ -420,6 +431,11 @@ test("reads every state at 320px with no sideways scroll", async ({ page }) => {
   // shows "Relative change unavailable (zero baseline)"; document.scrollingElement.scrollWidth <= viewport width.
 });
 test("has no axe violations in light and dark themes, inline and tile", async ({ page }) => {});
+
+test.describe.fixme("Score Delta docs page", () => {
+  // Visits /docs/score-delta and runs axe in light and dark (page.emulateMedia), skipping Firefox as
+  // rubric-scorer.spec.ts's "Rubric Scorer docs page" block does. Task 5 adds the page and removes .fixme.
+});
 ```
 
   Score Delta has nothing to operate, so "keyboard-only completion" means a test that tabs through the page and checks that focus never lands inside a delta (it has no interactive parts).
@@ -441,18 +457,20 @@ test("has no axe violations in light and dark themes, inline and tile", async ({
 - [ ] **Step 3: Write the demo and the states.** The demo is a small run report: three tiles plus an inline sentence.
 - [ ] **Step 4: Add the docs entry.** Fill every `ComponentDoc` field:
   - Props: the rows listed under Task 3's props table.
+  - Types: `ScoreDeltaResult`, `ScoreDeltaRelative`, and `formatShare(value, precision?)`, the share default format, used by Eval Run Summary.
   - Usage notes:
     - Why there's no mode: `value` is the metric's number, and nothing here is a judgment, so there's no `onValueChange` and no completion or decision helper, as for Eval Matrix.
     - Points versus relative change for shares.
     - The relative change for numbers is `delta / |baseline|`. It is always computed, `showRelative` only shows it, and it reads "Relative change unavailable (zero baseline)" or "Relative change unavailable (too large to show)" when it can't be given.
     - A change too large to represent is rejected rather than shown as `Infinity`.
     - The tolerance advice for `number` ("set `tolerance` at least as large as the smallest change your format shows").
+    - `formatShare` is exported, so a share shown without a comparison can match Score Delta's default format.
   - Keyboard: one row saying it has no controls.
   - Motion: "This component doesn't animate."
   - What your app still has to do: where the baseline comes from, and that a "better" verdict is about direction, not significance.
   - Known limitations: no history or sparkline, and one metric per component.
 - [ ] **Step 5: Docs navigation and README** (see Global Constraints).
-- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx` and the docs-page e2e.** Then commit `docs(score-delta): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Score Delta docs page" block of `tests/e2e/score-delta.spec.ts`, with its `.fixme` removed.** Then commit `docs(score-delta): add docs page, demo, states and navigation entry`, push, and open the PR.
 
 ---
 
@@ -750,6 +768,7 @@ Rendering (exact copy):
 - Above the table: a verdict line, "Matches" or "Doesn't match", in bold. Then the summary, "{n} differences: {d} different, {m} missing, {u} not expected. {k} fields match." Zero counts are left out of the list, and "1 difference" and "1 field matches" are singular. The verdict and the summary always cover every row.
 - A toggle, `<button aria-pressed>`, labelled "Show matching fields ({k})". It's hidden when `k` is 0, and `k` always counts every matching row. When everything matches and the toggle is off, the table area reads "Every field matches." instead of an empty table.
 - `<table>` with `<caption>` holding the label. Columns are "Field", "Expected", "Actual" and "Result". The Field cells are `<th scope="row">` holding the path and are sticky on the left. Values are compact `JSON.stringify(value)` in a `<pre>` with `whitespace-pre-wrap` and `break-words`. A missing side reads "Not present".
+- Cells serialize only validated values, which hold only enumerable data properties. So `JSON.stringify` reads what the descriptors read, and a non-callable `toJSON` key is ignored.
 - Result words: "Match", "Different", "Missing", "Not expected". Glyphs `=`, `≠`, `−`, `+` sit in `aria-hidden` spans. Non-match rows get `bg-muted/60`.
 - `maxRows`: when the current view (differences only, or every row with the toggle on) has more rows than `maxRows`, the table renders the first `maxRows`. Right after the table, a `<p>` reads "Showing the first {maxRows} of {view rows} rows."
 - `maxValueLength`: a cell whose compact JSON is longer shows its first `maxValueLength` characters, then a separate span "… {k} more characters not shown" ("… 1 more character not shown" when `k` is 1). The text is in the DOM, not only visual. Characters are UTF-16 code units, and the cut moves back one when it would split a surrogate pair. Matching always used the full value.
@@ -835,6 +854,11 @@ test("caps rows and truncates values, and says so in text", async ({ page }) => 
   // fixture=truncated: Result "Different", and each value cell ends with "… 1,002 more characters not shown".
 });
 test("has no axe violations in light and dark themes", async ({ page }) => {});
+
+test.describe.fixme("Expected / Actual docs page", () => {
+  // Visits /docs/expected-actual and runs axe in light and dark, skipping Firefox as the Rubric Scorer docs
+  // page block does. Task 9 adds the page and removes .fixme.
+});
 ```
 
 - [ ] **Step 4: Run** the registry test, `pnpm registry:build`, the spec and `pnpm smoke`. Expect PASS.
@@ -853,7 +877,7 @@ test("has no axe violations in light and dark themes", async ({ page }) => {});
   - `1` and `"1"`
   - one row for the subtree
   - "Missing" for `null` against an absent key
-  - the alert text, for a cycle and for a getter
+  - the alert text, for a cycle, for `NaN` and for a getter
   - "Too large to compare here" with `limits={{ maxNodes: 20 }}`, so the state stays small
   - "Showing the first 3 of" and "more characters not shown" with `limits={{ maxRows: 3, maxValueLength: 40 }}`
   - 320px
@@ -878,4 +902,4 @@ test("has no axe violations in light and dark themes", async ({ page }) => {});
     - The table shows at most `limits.maxRows` rows, and each value up to `limits.maxValueLength` characters.
     - A `Proxy` can't be detected, and it's outside the supported contract.
 - [ ] **Step 5: Docs navigation and README.**
-- [ ] **Step 6: Run `pnpm check`, the docs-page unit test and the docs-page e2e.** Commit `docs(expected-actual): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Expected / Actual docs page" block of `tests/e2e/expected-actual.spec.ts`, with its `.fixme` removed.** Commit `docs(expected-actual): add docs page, demo, states and navigation entry`, push, and open the PR.

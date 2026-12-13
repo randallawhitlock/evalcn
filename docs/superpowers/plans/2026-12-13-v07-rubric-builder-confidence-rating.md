@@ -26,21 +26,22 @@
 **Lessons from the 2026-12-13 review of shipped components.** That review found these bugs in components that have already shipped. Their fixes are on separate PRs, and this plan's components must not repeat them.
 
 - Records keyed by a consumer-supplied id are read through own keys only, with `Object.prototype.hasOwnProperty.call` or a `Map`, never a bare `obj[id]`. This covers Rubric Builder's issue mapping and duplicate-id checks (Task 2a), revision matching (Task 2b) and test answers (Task 5), and Confidence Rating's level lookup (Task 8). Tests use the ids "constructor", "toString", "__proto__" (built with `JSON.parse` wherever it is an object key) and "hasOwnProperty".
-- No library API that a consumer on `lib` ES2021 can't typecheck: no `Object.hasOwn`, `Array.prototype.at`, `structuredClone` or `Intl.Segmenter` without a documented requirement.
+- No library API that a consumer on `lib` ES2021 can't typecheck, without a documented requirement: for example no `Object.hasOwn`, `Array.prototype.at`, `Array.prototype.findLast`, `toSorted`, `Object.groupBy` or `Intl.Segmenter`.
 - A blank-text check treats any non-string as blank: `typeof v !== "string" || v.trim() === ""`. An untyped caller gets an explicit issue, never a TypeError. This covers WP-11a's new `empty-label` checks (Task 1), every draft field and `parseDraftNumber` (Task 2a), and Confidence Rating's level values, labels, `scaleId` and reason (Task 8).
 - A `type="number"` input never gets `String(number)` as its value. Bind the number itself, or the typed string draft. Rubric Builder's number fields are text inputs bound to the draft string (Task 3a), and its tests type "1.05" and "-0.5" one character at a time.
-- Ctrl/Cmd+Enter submit uses Pairwise Compare's exact guards (`handleKeyDown` in `pairwise-compare.tsx`): ignore `repeat`, `altKey`, `shiftKey`, `isComposing`, `keyCode === 229` and an event that is already `defaultPrevented`. A held key submits once (Tasks 3a and 9).
+- Ctrl/Cmd+Enter submit uses Pairwise's event guards plus its `!isDisabled` check (`handleKeyDown` and `canSubmit` in `pairwise-compare.tsx`). It ignores `repeat`, `altKey`, `shiftKey`, `isComposing`, `keyCode === 229` and an event that is already `defaultPrevented`, and it calls nothing while `disabled`, `submitting` or a submit is pending. A held key submits once (Tasks 3a and 9).
 - A submit error is hidden while `submitting` is true or the component's own submit is pending, and shows again once both clear. Pending wins, as in Pairwise Compare (Tasks 3a and 9).
 - A live-region announcement is keyed (`{ text, key }`, rendered as `<p key={key}>` inside a stable live region, as Review Queue does), so an identical message repeated back to back is announced again. This covers Rubric Builder's move, removal and test announcements (Tasks 3a, 4 and 5) and Confidence Rating's reason notice (Task 9).
 - Each repeated control's accessible name is distinct, for example "Remove criterion 2, Accuracy" rather than a bare "Remove". Rubric Builder's per-criterion, per-anchor and per-option controls follow Task 3a's naming rule.
-- Completion and payload helpers agree for every input, including an untouched draft (`emptyRubricBuilderValue()`, `EMPTY_CONFIDENCE_VALUE`). Tasks 2a and 8 test that the payload is non-null exactly when completion is complete.
+- Completion and payload helpers agree for every input, including an untouched draft (`emptyRubricBuilderValue()`, `EMPTY_CONFIDENCE_VALUE`). Tasks 2a and 8 test that the payload is non-null exactly when completion is complete. A composition with no draft for an item falls back to the same empty value in its completion and in its save (Tasks 10 and 11).
+- Every landmark across a docs page's example and its states has a unique role and name. PR #27's `docs-landmarks.test.tsx` checks this for every slug. Give each state's component, and any wrapped `RubricScorerResult` rubric, its own label (Tasks 7 and 11).
 
 ## Review Focus
 
 1. A rubric whose two criteria both have blank ids. Expected: the scorer reports each issue with its own `criterionIndex`, and the builder marks each criterion's own id field, not just the first. Pinned in Tasks 1 and 2a.
 2. A numeric field left as "-" or "" while other fields are valid. Expected: one `not-a-number` issue on that field only. There's no duplicate `non-finite-bound` issue for it, the decision is `null`, and Save is blocked with the summary. Pinned in Task 2a.
 3. A test result that resolves after the draft changed, after the picked sample changed, or after the builder unmounted. Expected: the result says "Tested on: {label}", with "This result is for an earlier version of the rubric." or "This result is for {label}, not the sample now selected." as they apply, and after unmount no state update and no console error. Pinned in Task 5.
-4. `rubricToBuilderValue` on an incoming rubric with duplicate criterion ids or a duplicate option value. Expected: those ids and values come in editable (not locked), so the person can fix them, while valid existing ones stay locked. Pinned in Task 2a.
+4. `rubricToBuilderValue` on an incoming rubric with duplicate criterion ids or a duplicate option value. Expected: those ids and values come in editable (not locked), so the person can fix them, while valid existing ones stay locked. The lock is set at load time, so a new criterion that copies a locked id gets the duplicate issue and the locked one stays locked. Pinned in Task 2a.
 5. Confidence Rating with `reason: { requiredAtOrBelow: "fair" }` when the level changes from "fair" to "very" after a reason was typed. Expected: the reason is kept in the value, it's no longer required, completion becomes complete, and the decision includes it. Pinned in Task 8.
 6. A published rubric with Accuracy on 1-5, against a draft with 1-10, against one whose only change is the step, and against one that adds a categorical option. Expected: the first is a breaking `criterion-score` change, "Accuracy's range changed from 1-5 to 1-10.". The other two are `presentation` changes, because the scorer neither rejects off-step values nor normalizes an option against the others. Pinned in Task 2b.
 7. Number fields holding "0x10", "1,000", "1e999" and " 4 ". Expected: the first three are `not-a-number` with "Enter a decimal number, such as 4, -1 or 0.5.", and the last parses to 4 while the field still shows " 4 ". Pinned in Task 2a.
@@ -148,10 +149,16 @@ it("emits the same number of issues per existing code as before", () => {
 ```ts
 export type DraftOrigin = "existing" | "new";
 export interface AnchorDraft { key: string; value: string; label: string; description: string }
-export interface OptionDraft { key: string; origin: DraftOrigin; value: string; label: string; description: string; score: string }
+export interface OptionDraft {
+  key: string; origin: DraftOrigin; value: string; label: string; description: string; score: string;
+  /** Set by rubricToBuilderValue when the value was non-blank and unique at load time. Edits never change it. */
+  valueLocked: boolean;
+}
 interface CriterionDraftBase {
   key: string; origin: DraftOrigin; id: string; label: string; description: string;
   weight: string; required: boolean; allowNotApplicable: boolean;
+  /** Set by rubricToBuilderValue when the id was non-blank and unique at load time. Edits never change it. */
+  idLocked: boolean;
 }
 export type CriterionDraft = CriterionDraftBase & (
   | { kind: "numeric"; min: string; max: string; step: string;
@@ -184,16 +191,19 @@ export function rubricToBuilderValue(rubric: Rubric): RubricBuilderValue;
 export function parseDraftNumber(text: string): number | null;
 export function getRubricBuilderCompletion(value: RubricBuilderValue): RubricBuilderCompletion;
 export function getRubricBuilderDecision(value: RubricBuilderValue): Rubric | null;
-/** Per criterion key, the weight's share of the total, or null when its weight doesn't parse or the total is 0. */
+/** Per criterion key, the weight's share of the total over the criteria that can join the aggregate,
+ *  or null when the criterion can't join it, its weight doesn't parse, or the total is 0. */
 export function getWeightShares(value: RubricBuilderValue): ReadonlyMap<string, number | null>;
+/** The criterion's idLocked flag. */
 export function isIdLocked(value: RubricBuilderValue, criterionKey: string): boolean;
+/** The option's valueLocked flag. */
 export function isOptionValueLocked(criterion: CriterionDraft, optionKey: string): boolean;
 export function slugFromLabel(label: string): string;
 ```
 
 Rules the tests pin:
 - Defaults for `newCriterionDraft`:
-  - Common: `weight: "1"`, `required: true`, `allowNotApplicable: false`, `origin: "new"`, and empty `id`, `label` and `description`.
+  - Common: `weight: "1"`, `required: true`, `allowNotApplicable: false`, `origin: "new"`, `idLocked: false`, and empty `id`, `label` and `description`. New options have `valueLocked: false`.
   - Numeric: `min: "1"`, `max: "5"`, `step: ""`, `direction: "higher-is-better"`, no anchors.
   - Boolean: empty labels and descriptions, `scored: false`, `trueScore: "1"`, `falseScore: "0"`.
   - Categorical: two blank new options, `scored: false`.
@@ -206,20 +216,24 @@ Rules the tests pin:
 - Parsing the draft. A required number (`min`, `max`, `weight`, an anchor's value, or a score when `scored`) that `parseDraftNumber` rejects fails as `not-a-number` on that field, with the message "Enter a decimal number, such as 4, -1 or 0.5." A blank `step` means no step, and a non-blank `step` that doesn't parse is `not-a-number` too. A failed field is passed to `validateRubric` as `NaN`, and any `validateRubric` issue on a field that already has a `not-a-number` issue is dropped.
 - Conversion:
   - Empty `description` is omitted. `step` is omitted when blank.
-  - A boolean with both labels blank omits `labels`, and the same goes for `descriptions`. Otherwise `labels` is passed with both strings as typed, so a single blank label reaches `validateRubric`'s `empty-label`.
+  - A boolean with both labels blank omits `labels`. Otherwise `labels` is passed with both strings as typed, so a single blank label reaches `validateRubric`'s `empty-label`.
+  - Descriptions are optional per side. A blank one is omitted (`{ true: "…" }`), and `descriptions` is omitted when both are blank.
   - `scores` is passed only when `scored`. A categorical criterion that is `scored` puts `score` on every option, and one that isn't puts it on none.
   - The rubric's `label` is omitted when blank.
   - Rubric-level "rubric-id" maps from `empty-rubric-id`.
 - Mapping: `criterionIndex` gives the criterion key by position, and `index` gives the anchor or option key by position. `field` carries over.
-- Ids are counted in a `Map`, never in a plain object keyed by id, for duplicate marking and for locking. So "constructor", "toString", "__proto__" and "hasOwnProperty" are ordinary ids.
+- Ids are counted in a `Map`, never in a plain object keyed by id, for duplicate marking and for the load-time locks. So "constructor", "toString", "__proto__" and "hasOwnProperty" are ordinary ids.
+- A duplicate id goes on every criterion that carries it, except a locked one. So when a new criterion copies a locked id, only the new criterion gets `duplicate-criterion-id`. Option values work the same way within a criterion.
 - A draft field that isn't a string, from an untyped caller, is blank, and never a TypeError. A number field gets `not-a-number`. A blank optional text field is omitted, and a blank required one reaches `validateRubric`, whose blank checks report it.
 - `rubricToBuilderValue`:
   - Every criterion and option is `origin: "existing"`, and every number becomes `String(n)`.
+  - `idLocked` is true for a criterion whose id is non-blank and unique in the incoming rubric. `valueLocked` is true for an option whose value is non-blank and unique within its criterion.
   - Boolean `scored` is `scores !== undefined`. Categorical `scored` is whether every option has a `score`.
   - The round trip `getRubricBuilderDecision(rubricToBuilderValue(r))` deep-equals `r` for every valid rubric in `fixtures/rubrics.ts`, apart from optional fields that were `undefined`. `String(n)` always matches the decimal syntax for a finite `n`, including exponent forms such as "1e+21".
-- Locking: `isIdLocked` is true when the criterion is `existing`, its id is non-blank, and no other criterion in `value` has the same id. `isOptionValueLocked` is the same, within the criterion's options.
+- Locking is decided at load time, by origin and validity, and never recomputed from the current draft. `isIdLocked` and `isOptionValueLocked` return the stored flags. So typing a new criterion's id to match a locked one can't unlock it, which is owner decision 3.
 - `slugFromLabel`: lowercase it, replace each run of characters outside `[a-z0-9]` with "-", trim leading and trailing "-", and cut it to 64 characters. So "Factual accuracy (strict)" becomes "factual-accuracy-strict", and "" stays "".
-- `getWeightShares` is overflow-safe. A valid weight is one that `parseDraftNumber` accepts and that is at least 0. Divide every valid weight by the largest valid weight before summing, the same way `scoreRubric` does. Each valid weight's share is its scaled weight over the scaled sum. When there is no valid weight, or the largest is 0, every share is `null`. An invalid weight's share is `null`.
+- `getWeightShares` counts only criteria that can join the aggregate: numeric, or boolean or categorical with `scored`. Every other criterion's share is `null`, and the zero-total note in Task 3a uses the same set. Weight doesn't decide membership, so a counted weight of 0 has a share of 0.
+- `getWeightShares` is overflow-safe. Among the counted criteria, a valid weight is one that `parseDraftNumber` accepts and that is at least 0. Divide every valid weight by the largest valid weight before summing, the same way `scoreRubric` does. Each valid weight's share is its scaled weight over the scaled sum. When there is no valid weight, or the largest is 0, every share is `null`. An invalid weight's share is `null`.
 
 - [ ] **Step 1: Write the failing tests**, one `it` per rule above, with the exact values given. Add:
 
@@ -252,8 +266,17 @@ it("computes weight shares without overflow", () => {
   expect([...getWeightShares(withWeights(["0", "0"])).values()]).toEqual([null, null]);
   expect([...getWeightShares(withWeights(["2", "-1"])).values()]).toEqual([1, null]);
 });
+it("leaves criteria that can't join the aggregate out of the shares", () => {
+  // numeric weight "2" plus an unscored boolean weight "3":
+  expect([...getWeightShares(withCriteria([numericDraft({ weight: "2" }), booleanDraft({ weight: "3" })])).values()])
+    .toEqual([1, null]);
+});
 it("marks both criteria when two share an id", () => {});
 it("leaves duplicate incoming ids unlocked and unique ones locked", () => {});
+it("keeps an existing id locked when a new criterion copies it", () => {
+  // rubricToBuilderValue of a rubric with "accuracy", then add newCriterionDraft("numeric") with id "accuracy":
+  // the existing criterion is still locked and has no issue; only the new one gets duplicate-criterion-id on id.
+});
 it("round-trips every valid fixture rubric", () => {});
 it("treats ids that name Object.prototype members as ordinary ids", () => {
   // rubricToBuilderValue of a valid rubric whose criteria have the ids "constructor", "toString",
@@ -272,7 +295,7 @@ it("returns a decision exactly when the draft is complete", () => {
 });
 ```
 
-  `withCriterion`, `numericDraft` and `withWeights` are local helpers that build drafts from `newCriterionDraft`. `invalid(...)` returns an `invalid` completion's issues.
+  `withCriterion`, `withCriteria`, `numericDraft`, `booleanDraft` and `withWeights` are local helpers that build drafts from `newCriterionDraft`. `invalid(...)` returns an `invalid` completion's issues.
 - [ ] **Step 2: Run them and see them fail.** `pnpm vitest run tests/unit/rubric-builder-state.test.ts`
 - [ ] **Step 3: Implement the module.** `createDraftKey` uses `globalThis.crypto?.randomUUID?.()` and falls back to a module counter (`"draft-" + n`). Keys never reach the decision.
 - [ ] **Step 4: Run the tests.** Expect PASS.
@@ -327,7 +350,7 @@ Rules:
 - Compare effective values: weight `?? DEFAULT_WEIGHT` (1), `required ?? true`, `allowNotApplicable ?? false`, `step ?? 1`, boolean labels `?? "Yes"` / `?? "No"`. So `weight: undefined` against `weight: 1` is no change.
 - A criterion "can join the aggregate" when its effective weight is above 0 and it is numeric, or boolean with `scores`, or categorical with scores on its options.
 - When a criterion's kind changes, report `kind-changed` and the common-field changes (weight, `required`, `allowNotApplicable`, wording), and skip the kind-specific checks.
-- Order: `rubric-id-changed`, `rubric-label-changed`, then each criterion of `previous` in its order (`criterion-removed`, or its changes in the table's order, with options in `previous`'s order and then the added ones in `next`'s order), then each criterion only in `next`, in `next`'s order, then `criteria-reordered`. Split the list by scope into the two arrays, keeping that order.
+- Order: `rubric-id-changed`, `rubric-label-changed`, then each criterion of `previous` in its order (`criterion-removed`, or its changes with the codes in the table's order, and within an option-level code, such as `score-changed` or `option-removed`, the options in `previous`'s order and then the added ones in `next`'s order), then each criterion only in `next`, in `next`'s order, then `criteria-reordered`. Split the list by scope into the two arrays, keeping that order.
 - `comparable` is `breakingChanges.length === 0`.
 - Criteria order and option order count as changed when the ids (or values) present in both, taken in `previous`'s order, aren't in the same order in `next`.
 
@@ -337,7 +360,7 @@ The changes (exact message copy; `{label}` is the criterion's label in `next`, o
 | --- | --- | --- | --- |
 | `criterion-removed` | criterion-score | an id in `previous` isn't in `next` | "{label} was removed." |
 | `kind-changed` | criterion-score | same id, different `kind` | "{label}'s type changed from {Number scale\|Yes / No\|Choice} to {Number scale\|Yes / No\|Choice}." |
-| `range-changed` | criterion-score | numeric `min` or `max` differs | "{label}'s range changed from {min}-{max} to {min}-{max}." |
+| `range-changed` | criterion-score | numeric `min` or `max` differs | "{label}'s range changed from {min}-{max} to {min}-{max}." When either bound of either range is negative: "{label}'s range changed from {min} to {max}, and is now {min} to {max}." |
 | `direction-changed` | criterion-score | numeric `direction` differs | "{label}'s direction changed: {higher\|lower} is now better." |
 | `mapping-added` | criterion-score | boolean gains `scores`, or categorical options gain scores | "{label} now counts toward the score." |
 | `mapping-removed` | criterion-score | the reverse | "{label} no longer counts toward the score." |
@@ -366,7 +389,11 @@ A weight change counts as breaking even on a criterion that can't join the aggre
 const accuracy = { id: "accuracy", label: "Accuracy", kind: "numeric", min: 1, max: 5, direction: "higher-is-better" } as const;
 const tone = {
   id: "tone", label: "Tone", kind: "categorical",
-  options: [{ value: "warm", label: "Warm", score: 1 }, { value: "flat", label: "Flat", score: 0 }],
+  options: [
+    { value: "warm", label: "Warm", score: 1 },
+    { value: "flat", label: "Flat", score: 0 },
+    { value: "neutral", label: "Neutral", score: 0.5 },
+  ],
 } as const;
 const previous: Rubric = { id: "helpfulness-v1", criteria: [accuracy, tone] };
 const revise = (criteria: Rubric["criteria"]): Rubric => ({ ...previous, criteria });
@@ -378,6 +405,11 @@ it("calls a widened range a breaking criterion-score change", () => {
       message: "Accuracy's range changed from 1-5 to 1-10." }],
     nonBreakingChanges: [],
   });
+});
+it("writes a range with a negative bound with words, not a hyphen", () => {
+  expect(breaking(compareRubricRevisions(previous, revise([{ ...accuracy, min: -5, max: 5 }, tone]))))
+    .toEqual([{ code: "range-changed", criterionId: "accuracy", scope: "criterion-score",
+      message: "Accuracy's range changed from 1 to 5, and is now -5 to 5." }]);
 });
 it("calls a direction flip breaking", () => {
   expect(breaking(compareRubricRevisions(previous, revise([{ ...accuracy, direction: "lower-is-better" }, tone]))))
@@ -413,13 +445,14 @@ it("doesn't break on a step change, because the scorer never checks the step", (
     message: "Accuracy's step changed from 1 to 0.5." }]);
 });
 it("doesn't break on an added option, because each option's score stands alone", () => {
-  const withNeutral = { ...tone, options: [...tone.options, { value: "neutral", label: "Neutral", score: 0.5 }] };
-  expect(nonBreaking(compareRubricRevisions(previous, revise([accuracy, withNeutral]))))
-    .toEqual([{ code: "option-added", criterionId: "tone", optionValue: "neutral", scope: "presentation",
-      message: "Tone has a new option, Neutral." }]);
+  const withCurt = { ...tone, options: [...tone.options, { value: "curt", label: "Curt", score: 0.25 }] };
+  expect(nonBreaking(compareRubricRevisions(previous, revise([accuracy, withCurt]))))
+    .toEqual([{ code: "option-added", criterionId: "tone", optionValue: "curt", scope: "presentation",
+      message: "Tone has a new option, Curt." }]);
 });
 it("breaks on a removed option, a changed option score and a disallowed not-applicable", () => {
-  // tone without "flat" → option-removed "Tone's option Flat was removed.", criterion-score.
+  // tone without "flat" (warm and neutral remain, so the rubric stays valid) → option-removed
+  // "Tone's option Flat was removed.", criterion-score.
   // flat score 0 → 0.25 → score-changed, optionValue "flat", "Tone's score for Flat changed from 0 to 0.25."
   // accuracy allowNotApplicable true in previous, false in next → not-applicable-removed; the reverse is
   // not-applicable-added, presentation.
@@ -496,8 +529,8 @@ Structure (exact copy in quotes):
   - Number scale: "Lowest", "Highest", "Step (optional)", "Better is" (radios "Higher", "Lower"), and the anchor rows.
   - Yes / No: "Yes label", "No label", the two descriptions, the checkbox "Counts toward the score", then "Score for yes" and "Score for no".
   - Choice: the option rows, each with "Value", "Label", "Description" and "Score" (shown when "Counts toward the score" is checked). A locked option value is read-only with the hint "Saved scores use this value, so it can't change."
-- Number fields are `<input type="text" inputMode="decimal">`, so the browser never rewrites what was typed, and Task 2a's syntax decides what parses.
-- The weight line under Weight reads "{p}% of the total" from `getWeightShares`, with one decimal and trailing ".0" dropped. When the share is null it reads "No share yet". When every weight parses and the total is 0, a note at the top reads "No criterion has weight, so the score will be empty."
+- Number fields are `<input type="text">` with no `inputMode`, so the browser never rewrites what was typed, and Task 2a's syntax decides what parses. A decimal keypad can lack "-" and "e", and in some locales offers "," but no ".", so it couldn't type every number the syntax accepts. The default text keyboard can.
+- The weight line under Weight reads "{p}% of the total" from `getWeightShares`, with one decimal and trailing ".0" dropped. A Yes / No or Choice criterion that isn't scored reads "Doesn't count toward the score" instead. Any other null share reads "No share yet". When every counted criterion's weight parses and their total is 0, or no criterion counts, a note at the top reads "No criterion has weight, so the score will be empty."
 - Per criterion: the buttons "Move up", "Move down" (disabled at the ends) and "Remove criterion". Anchors and options get the same buttons, named for them. Below the last criterion: "Add criterion", a `<select>` for the type plus a button. Focus goes to the new criterion's Label field.
 - Every repeated control has a distinct accessible name. It keeps its visible text and adds a visually hidden suffix that names the item by position:
   - Criterion buttons: "Move up criterion 2, Accuracy", "Move down criterion 2, Accuracy" and "Remove criterion 2, Accuracy", with "Untitled" for a blank label.
@@ -510,6 +543,7 @@ Structure (exact copy in quotes):
 - Form submit: "Save rubric", or "Saving…" while pending or while `submitting`. It calls `onSubmit(rubric, publishedRubric === undefined ? null : compareRubricRevisions(publishedRubric, rubric))`. A second submit while pending does nothing. A rejected `onSubmit` keeps the draft and shows "Couldn't save the rubric. Your changes are still here." in an alert, then calls `onError`. Pending wins: the alert is hidden while `submitting` is true or a submit is pending, and shows again once both clear.
 - Ctrl+Enter or Cmd+Enter calls `requestSubmit()` on the form, with Pairwise Compare's guards: nothing happens on `repeat`, with `altKey` or `shiftKey`, during composition (`isComposing` or `keyCode === 229`), or when the event is already `defaultPrevented`.
 - `disabled` disables every control. Nothing is removed from the DOM.
+- While `disabled`, `submitting` or a submit is pending, the controls and Save are disabled, and neither Ctrl+Enter nor the submit handler calls `onSubmit`. This is Pairwise Compare's `!isDisabled` check. Completeness stays out of this guard, because an incomplete submit shows its issues.
 
 Removal and kind change in this task go straight through. Task 4 puts them behind confirmation. The "Changes from the published rubric" section is Task 3b's.
 
@@ -525,6 +559,7 @@ it("fills a blank id from the label on blur, and never overwrites a typed id", a
 it("shows a locked id as read-only with the reason", () => {});
 it("shows each weight's share of the total", () => {
   // weights 2, 3 → "40% of the total", "60% of the total"
+  // a numeric weight 2 plus an unscored Yes / No weight 3 → "100% of the total" and "Doesn't count toward the score"
 });
 it("adds a criterion of the chosen type and focuses its label", async () => {});
 it("moves a criterion, keeps focus on the moved criterion, and announces it", async () => {});
@@ -561,6 +596,10 @@ it("hides the save error while a submit is pending", async () => {
   // Rerender without submitting: the alert is back. Submit again with a deferred onSubmit: no alert while pending.
 });
 it("submits with Ctrl+Enter from a field", async () => {});
+it("calls nothing on Ctrl+Enter while submitting or disabled", async () => {
+  // a complete draft rendered with submitting: Ctrl+Enter fired on the form → onSubmit not called, and the form's
+  // submit event doesn't call it either. The same with disabled, where the fields can't take focus.
+});
 it("submits once for a held Ctrl+Enter, and ignores modified or composing presses", async () => {
   // keydown Ctrl+Enter, then two with repeat: true → onSubmit called once.
   // Ctrl+Alt+Enter, Ctrl+Shift+Enter, isComposing: true, or keyCode 229 → not called.
@@ -585,18 +624,19 @@ it("has no axe violations, valid and invalid", async () => {});
 - Consumes: Task 2b's `compareRubricRevisions` and Task 3a's `publishedRubric` prop.
 
 Rules (exact copy):
-- With `publishedRubric`, a `<section aria-labelledby>` sits after the criteria (and after the test group, when there is one), before the submit button. Its heading is an `<h3>`, "Changes from the published rubric". Its body is a `<div role="status">`, which is polite. It is never `role="alert"`.
-- The body, by case:
+- With `publishedRubric`, a `<section aria-labelledby>` sits after the criteria (and after the test group, when there is one), before the submit button. Its heading is an `<h3>`, "Changes from the published rubric". Under it, a `<p role="status">` holds only the summary sentence. It is polite and never `role="alert"`. Any list, and the line about other changes, render right after it, outside the live region. So typing in a field re-reads at most the summary, never the whole list.
+- The summary sentence, and what follows it, by case:
   - The draft isn't complete: "Fix the problems above to compare with the published rubric."
-  - The comparison is `invalid` with side `previous`: "The published rubric isn't valid, so the changes can't be listed." Then a list of its issue messages. (Side `next` can't happen here, because the draft is complete.)
+  - The comparison is `invalid` with side `previous`: "The published rubric isn't valid, so the changes can't be listed." Then, outside the region, a list of its issue messages. (Side `next` can't happen here, because the draft is complete.)
   - No changes at all: "No changes from the published rubric."
-  - Breaking changes: "{k} changes affect scores saved against the published rubric:" ("1 change affects …"), then a `<ul>` with each breaking change's `message`, then "{n} other changes don't affect saved scores." ("1 other change doesn't …"), left out when `n` is 0.
+  - Breaking changes: "{k} changes affect scores saved against the published rubric:" ("1 change affects …"). Then, outside the region, a `<ul>` with each breaking change's `message`, then "{n} other changes don't affect saved scores." ("1 other change doesn't …"), left out when `n` is 0.
   - Only non-breaking changes: "{n} changes don't affect scores saved against the published rubric." ("1 change doesn't …").
 - The section never blocks saving. It adds no `aria-invalid`, no entry in the validation summary, and no disabled state. Save works whatever it says.
 - Without `publishedRubric`, nothing renders.
 
 - [ ] **Step 1: Write the failing tests.** One `it` per rule. They include:
-  - Published Accuracy 1-5 and a draft with 1-10: the status region holds "1 change affects scores saved against the published rubric:" and "Accuracy's range changed from 1-5 to 1-10.". No alert role is in the section. Clicking Save calls `onSubmit` with a `compared`, `comparable: false` revision.
+  - Published Accuracy 1-5 and a draft with 1-10: the status element's text is "1 change affects scores saved against the published rubric:", and the list after it holds "Accuracy's range changed from 1-5 to 1-10.". No alert role is in the section.
+  - Editing Highest from "10" to "100" changes the list to "Accuracy's range changed from 1-5 to 1-100." and leaves the status element's text as it was. Clicking Save calls `onSubmit` with a `compared`, `comparable: false` revision.
   - A label-only change: "1 change doesn't affect scores saved against the published rubric."
   - An incomplete draft: the hint, and no list.
   - An invalid published rubric: the sentence and its issue messages.
@@ -680,9 +720,10 @@ Rules (exact copy):
   - Resolving after unmount: spy on `console.error` and expect no calls.
   - The aggregate shown equals `scoreRubric`'s.
   - Running the same test twice with the same response announces "Test finished. …" twice, the second time as a new `<p>`.
-  - A rubric whose criteria have the ids "constructor", "toString", "__proto__" and "hasOwnProperty", with a response that answers all four, renders a result with all four answers. This needs the Rubric Scorer review fix for own-key reads in `rubric-scorer.tsx`, which is on its own PR. If that hasn't merged, this task waits for it.
+  - A rubric whose criteria have the ids "constructor", "toString", "__proto__" and "hasOwnProperty", with a response that answers all four, renders a result with all four answers.
+  - The same rubric with "constructor" optional and left unanswered: the result shows it as "Not scored" and nothing throws. Today's `RubricScorerResult` reads `value[criterionId]`, which finds `Object.prototype.constructor` here, so this case needs PR #30, the Rubric Scorer review fix for own-key reads in `rubric-scorer.tsx`. If PR #30 hasn't merged, this task waits for it.
 - [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Implement.** Use a mounted ref, a pending ref and the request counter. Never compare by `JSON.stringify` of the draft, because it holds keys.
+- [ ] **Step 3: Implement.** Use a mounted ref, a pending ref and the request counter. Never compare by `JSON.stringify` of the draft, because it holds keys. Put a code comment on the counter's check: the pending ref already stops a second request while one is in flight, so the branch that ignores an earlier response is a defensive guard that no test can reach, and it has none on purpose.
 - [ ] **Step 4: Run the tests and `pnpm check`.** Expect PASS.
 - [ ] **Step 5: Commit.** `feat(rubric-builder): add optional test run scored by Rubric Scorer's own code, tied to its sample`
 
@@ -709,13 +750,19 @@ test("writes a two-criterion rubric and saves it from the keyboard alone at 320p
   // with ids slugged from their labels, and saved-revision is null. No sideways page scroll.
 });
 test("confirms a type change on an existing criterion, names the saved-score impact, and lists it as breaking", async ({ page }) => {
-  // start=existing&published=1: change a criterion's type, confirm; the "Changes from the published rubric" status
-  // lists "{label}'s type changed from … to …."; Save still works and saved-revision has comparable false.
+  // start=existing&published=1: change the categorical criterion to Yes / No, confirm. A Yes / No criterion with blank
+  // labels and no scores is complete, so the draft stays complete. The "Changes from the published rubric" section
+  // lists "{label}'s type changed from Choice to Yes / No."; Save still works and saved-revision has comparable false.
 });
 test("runs a test, names the sample, and marks the result stale after an edit", async ({ page }) => {
   // test=1: "Tested on: {label}"; edit a label → "This result is for an earlier version of the rubric."
 });
 test("has no axe violations in light and dark themes, with issues showing", async ({ page }) => {});
+
+test.describe.fixme("Rubric Builder docs page", () => {
+  // Visits /docs/rubric-builder and runs axe in light and dark, skipping Firefox as the Rubric Scorer docs page
+  // block does. Task 7 adds the page and removes .fixme.
+});
 ```
 
 - [ ] **Step 4: Run** the registry test, `pnpm registry:build`, this spec plus the Rubric Scorer and Workbench specs, and `pnpm smoke`. Expect PASS. The smoke app installs both the scorer and the builder, so the scoring file is written twice with identical content.
@@ -731,9 +778,9 @@ test("has no axe violations in light and dark themes, with issues showing", asyn
   - The states `RubricBuilderEmptyState`, `RubricBuilderExistingState`, `RubricBuilderInvalidState`, `RubricBuilderConfirmState`, `RubricBuilderPublishedChangesState`, `RubricBuilderTestResultState`, `RubricBuilderStaleTestState`, `RubricBuilderRejectedTestState`, `RubricBuilderRejectedSaveState` and `RubricBuilderNarrowState`.
   - A `"rubric-builder"` entry in `componentDocs`.
 
-- [ ] **Step 1: Write the failing state tests.** Each state's promise is asserted inside its container. The published-changes state shows a breaking change and the count of the others. The stale-test state shows both "This result is for an earlier version of the rubric." and "This result is for an earlier version of this sample.". Each passes axe, and each state has its own `label`, so headings and landmarks are unique.
+- [ ] **Step 1: Write the failing state tests.** Each state's promise is asserted inside its container. The published-changes state shows a breaking change and the count of the others. The stale-test state shows all three labels: "This result is for an earlier version of the rubric.", "This result is for an earlier version of this sample." and "This result is for {label}, not the sample now selected.". Each passes axe, and each state has its own `label`, so headings and landmarks are unique. Each test-result state's rubric has its own `label` too, and so does the demo's `RubricScorer`, because `RubricScorerResult` is a region named by its rubric's label. Only `RubricBuilderPublishedChangesState` passes `publishedRubric`, so the page has one "Changes from the published rubric" region.
 - [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Write the demo and the states.** The builder keeps its pending confirmation and its test record as internal state, so the confirm and stale-test states need small wrappers. After mount, the confirm wrapper clicks an existing criterion's "Remove criterion" button through a ref, so the confirmation is already open on first view. The stale-test wrapper runs a test against an instant fake `onTest`, then edits the draft and the sample's content.
+- [ ] **Step 3: Write the demo and the states.** The builder keeps its pending confirmation and its test record as internal state, so the confirm and stale-test states need small wrappers. After mount, the confirm wrapper clicks an existing criterion's "Remove criterion" button through a ref, so the confirmation is already open on first view. The stale-test wrapper runs a test against an instant fake `onTest`, then edits the draft and the sample's content, and picks another sample.
 - [ ] **Step 4: Add the docs entry.**
   - Props: the rows listed under Task 3a's props table.
   - Install note: the block installs Rubric Scorer's two files too, so if you edited your copy of them, merge by hand.
@@ -741,8 +788,8 @@ test("has no axe violations in light and dark themes, with issues showing", asyn
     - Why the value is a draft.
     - `rubricToBuilderValue` and `getRubricBuilderDecision`.
     - Number fields accept decimal numbers only ("Enter a decimal number, such as 4, -1 or 0.5."), and keep what was typed.
-    - Locked ids and option values.
-    - Weight shares assume every criterion is scored.
+    - Locked ids and option values, decided when the rubric is loaded.
+    - Weight shares count only criteria that can join the aggregate, and assume each of those is scored and applicable. A Yes / No or Choice criterion that isn't scored reads "Doesn't count toward the score".
     - `publishedRubric` and `compareRubricRevisions`: what counts as breaking, and that `comparable: false` (in the section, or in `onSubmit`'s `revision`) is the cue to issue a new rubric id or version.
     - `onTest` receives the whole sample, and the result says which sample and which version it was for.
   - Keyboard rows: Tab order, Ctrl+Enter, Escape in a confirmation.
@@ -754,7 +801,7 @@ test("has no axe violations in light and dark themes, with issues showing", asyn
     - A weight change is reported as breaking even on a criterion that can't join the aggregate, and even when every weight is scaled by the same factor, which leaves the aggregate unchanged.
     - A step change isn't breaking, because the scorer never checks the step. It can change which values Rubric Scorer offers as radios, so a saved off-step answer may have no matching radio when it is reopened. Its score doesn't change.
 - [ ] **Step 5: Docs navigation and README.**
-- [ ] **Step 6: Run `pnpm check`, the docs-page unit test and the docs-page e2e.** Commit `docs(rubric-builder): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Rubric Builder docs page" block of `tests/e2e/rubric-builder.spec.ts`, with its `.fixme` removed.** Commit `docs(rubric-builder): add docs page, demo, states and navigation entry`, push, and open the PR.
 
 ---
 
@@ -930,6 +977,7 @@ Rendering (exact copy):
 - Invalid config: an alert with each issue's text, and no radios.
 - Form mode: `<form noValidate>`, a "Save" button ("Saving…" while pending), and one submit at a time. A rejection keeps the value, shows "Couldn't save. Your rating is still here." in an alert, then calls `onError`. Pending wins: the alert is hidden while `submitting` is true or a submit is pending, and shows again once both clear.
 - Ctrl+Enter or Cmd+Enter calls `requestSubmit()` on the form, with Pairwise Compare's guards: nothing happens on `repeat`, with `altKey` or `shiftKey`, during composition (`isComposing` or `keyCode === 229`), or when the event is already `defaultPrevented`.
+- While `disabled`, `submitting` or a submit is pending, the controls and Save are disabled, and neither Ctrl+Enter nor the submit handler calls `onSubmit`. This is Pairwise Compare's `!isDisabled` check. Completeness stays out of this guard, because an incomplete submit shows its issues.
 
 **Props table** (for Task 11's docs): `scale`, `value`, `onValueChange`, `label`, `required`, `reason`, `scaleId`, `mode`, `onSubmit`, `onError`, `submitting`, `showValidation`, `disabled`, `className`.
 
@@ -943,6 +991,7 @@ Rendering (exact copy):
   - The double-submit guard.
   - Ctrl+Enter submits. A held Ctrl+Enter (one keydown, then two with `repeat: true`) submits once. Ctrl+Alt+Enter, Ctrl+Shift+Enter, `isComposing: true` and `keyCode` 229 don't submit.
   - A rejected save keeps the value.
+  - Ctrl+Enter fired on the form with `submitting` calls nothing, and neither does the form's submit event. The same with `disabled`.
   - The save error is hidden while `submitting` is true, and while a second, deferred submit is pending. It shows again once both clear.
   - With `reason={{ requiredAtOrBelow: "fair" }}`: pick "Fairly confident", then "Very confident", then "Slightly confident". "A reason is needed for this level." is announced twice, the second time as a new `<p>`.
   - Embedded mode has no form element.
@@ -959,10 +1008,10 @@ Rendering (exact copy):
 
 **Interfaces:**
 - Produces:
-  - `confidenceMetadata` and `confidenceQueueItems`: three synthetic responses, each with a two-criterion rubric.
+  - `confidenceMetadata` and `confidenceQueueItems`: three synthetic responses, each with a two-criterion rubric. The third item's rubric has only optional criteria, and its rating is optional (`required={false}`).
   - Route `/examples/confidence-rating`:
     - `layout=alone` renders form mode with `reason={{ requiredAtOrBelow: "fair" }}` and `scaleId="evalcn-confidence-5"`.
-    - `layout=queue` renders a `ReviewQueue` whose `renderItem` shows an embedded `RubricScorer` and an embedded `ConfidenceRating`. Its `getCompletion` needs both to be complete, and its saves are shown in `data-testid="saved"`.
+    - `layout=queue` renders a `ReviewQueue` whose `renderItem` shows an embedded `RubricScorer` and an embedded `ConfidenceRating`. Its `getCompletion` needs both to be complete, and its saves are shown in `data-testid="saved"`. For an item with no draft, `getCompletion` and the save both fall back to `{}` for the rubric and `EMPTY_CONFIDENCE_VALUE` for the rating, so the two can't disagree.
     - Also `width` and `theme`.
 
 - [ ] **Step 1: Add the registry item and its test entries.** One `registry:component` with its two files.
@@ -977,7 +1026,16 @@ test("rates confidence with a required reason from the keyboard alone at 320px",
 test("completes a queue item only when the rubric and the confidence are both done", async ({ page }) => {
   // layout=queue: Save with only the rubric answered shows the queue's incomplete message; after rating, it saves and advances.
 });
+test("saves an all-optional item untouched", async ({ page }) => {
+  // layout=queue, on the third item: Save without touching anything saves, with no error alert. data-testid="saved"
+  // holds the rubric decision for {} and the rating decision { level: null }.
+});
 test("has no axe violations in light and dark themes", async ({ page }) => {});
+
+test.describe.fixme("Confidence Rating docs page", () => {
+  // Visits /docs/confidence-rating and runs axe in light and dark, skipping Firefox as the Rubric Scorer docs page
+  // block does. Task 11 adds the page and removes .fixme.
+});
 ```
 
 - [ ] **Step 4: Run** the registry test, `pnpm registry:build`, the spec and `pnpm smoke`. Expect PASS.
@@ -988,7 +1046,7 @@ test("has no axe violations in light and dark themes", async ({ page }) => {});
 **Files:** the docs rows of the WP-12 file structure.
 
 **Interfaces:**
-- Produces: `ConfidenceRatingDemo` (the queue layout from Task 10), `ConfidenceUnratedState`, `ConfidenceReasonRequiredState`, `ConfidenceOptionalClearedState`, `ConfidenceClearedRequiredReasonState`, `ConfidenceInvalidScaleState`, `ConfidenceThreeLevelState`, `ConfidenceNarrowState`, and a `"confidence-rating"` entry in `componentDocs`.
+- Produces: `ConfidenceRatingDemo` (the queue layout from Task 10, with the same fallbacks for an item with no draft), `ConfidenceUnratedState`, `ConfidenceReasonRequiredState`, `ConfidenceOptionalClearedState`, `ConfidenceClearedRequiredReasonState`, `ConfidenceInvalidScaleState`, `ConfidenceThreeLevelState`, `ConfidenceNarrowState`, and a `"confidence-rating"` entry in `componentDocs`.
 
 - [ ] **Step 1: Write the failing state tests**, each asserting its promise in its own container, plus axe. `ConfidenceClearedRequiredReasonState` is optional, cleared, with `reason="required"`: the textarea is labelled "Why?" (no "(required)"), and its completion is `complete`.
 - [ ] **Step 2: Run them and see them fail.**
@@ -1005,4 +1063,4 @@ test("has no axe violations in light and dark themes", async ({ page }) => {});
   - What your app still has to do: keep one scale across a study so the ratings can be compared, and give each scale configuration its own `scaleId`.
   - Known limitations: no numeric mapping, and the Workbench doesn't include it yet.
 - [ ] **Step 5: Docs navigation and README.**
-- [ ] **Step 6: Run `pnpm check`, the docs-page unit test and the docs-page e2e.** Commit `docs(confidence-rating): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Confidence Rating docs page" block of `tests/e2e/confidence-rating.spec.ts`, with its `.fixme` removed.** Commit `docs(confidence-rating): add docs page, demo, states and navigation entry`, push, and open the PR.

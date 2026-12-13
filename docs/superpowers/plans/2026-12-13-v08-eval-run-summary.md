@@ -25,8 +25,9 @@
 **Lessons from the 2026-12-13 review of shipped components.** That review found these bugs in components that have already shipped. Their fixes are on separate PRs, and this block must not repeat them.
 
 - Records keyed by a consumer-supplied id are read through own keys only, with `Object.prototype.hasOwnProperty.call` or a `Map`, never a bare `obj[id]`. This covers metric pairing and the duplicate-id check (Task 1). Tests use the metric ids "constructor", "toString", "__proto__" and "hasOwnProperty".
-- No library API that a consumer on `lib` ES2021 can't typecheck: no `Object.hasOwn`, `Array.prototype.at`, `structuredClone` or `Intl.Segmenter` without a documented requirement.
+- No library API that a consumer on `lib` ES2021 can't typecheck, without a documented requirement: for example no `Object.hasOwn`, `Array.prototype.at`, `Array.prototype.findLast`, `toSorted`, `Object.groupBy` or `Intl.Segmenter`.
 - A blank-text check treats any non-string as blank: `typeof v !== "string" || v.trim() === ""`. An untyped caller gets the explicit error, never a TypeError. This covers run ids, metric ids, units, method ids and dataset ids (Task 1). Metric labels go through Score Delta's `empty-label` check, which follows the same rule.
+- Every landmark across a docs page's example and its states has a unique role and name. PR #27's `docs-landmarks.test.tsx` checks this for every slug. Give each state's component its own label. The block is a `<section>` named by its `label`, and its tiles, Score Delta's and its own not-compared tiles, are `role="group"`, not landmarks, so the "Pass rate" tile in every state doesn't repeat a landmark name (Tasks 2 and 4).
 
 ## Review Focus
 
@@ -265,11 +266,11 @@ Rendering (exact copy):
 - Metric tiles, one per paired metric, in a list (`<ul role="list">`) that reflows by container width (1, 2 or 3 columns at `@sm` and `@2xl`):
   - `compare`: `ScoreDelta layout="tile"` with `baseline={baselineValue}`.
   - `no-baseline`: `ScoreDelta layout="tile"` with `baseline={null}`.
-  - `not-compared`: the block's own tile. It is a `<section aria-labelledby>` with the metric's label as its heading, then the run's value, formatted as Score Delta would (`formatShare(value, precision)` for a share, `format(value)` for a number) or "No result" when it is `null`. Under it is one line per reason, and there is no glyph, no verdict and no tint:
+  - `not-compared`: the block's own tile. It is a `<div role="group" aria-labelledby>`, the same element as Score Delta's tile, with the metric's label as its heading, then the run's value, formatted as Score Delta would (for a share, `metric.format ? metric.format(value) : formatShare(value, metric.precision)`, and for a number, `metric.format(value)`) or "No result" when it is `null`. Under it is one line per reason, and there is no glyph, no verdict and no tint:
     - `different-datasets`: "Not compared: the runs used different datasets."
     - `different-units`: "Not compared: this run measures {label} in {run unit}, the baseline in {baseline unit}." The label goes in as given, never re-cased.
     - `different-methods`: "Not compared: this run uses a different method."
-- "Only in baseline": a heading and a list of those metrics' labels and formatted baseline values, shown only when any exist.
+- "Only in baseline": a heading and a list of those metrics' labels and baseline values, formatted the same way as the not-compared tile's, shown only when any exist.
 
 - [ ] **Step 1: Write the failing behavior tests**
 
@@ -278,7 +279,7 @@ it("states the pass-rate formula in words", () => {
   // erroredCases "exclude", skipped 2: "Errored cases are left out. 2 skipped cases are not counted."
 });
 it("shows a delta tile for the pass rate and for each metric", () => {
-  // getAllByRole("region") names include "Pass rate" and each metric label.
+  // getAllByRole("group") names include "Pass rate" and each metric label. The only region is the block itself.
 });
 it("notes different case totals even when the pass rate is unchanged", () => {});
 it("says once that there's no baseline", () => {});
@@ -286,7 +287,7 @@ it("shows no case counts and no bar when counts is null", () => {});
 it("lists metrics only the baseline has", () => {});
 it("shows a metric in different units without a delta or verdict", () => {
   // label "Latency", run unit "ms", baseline unit "s", format (n) => `${n} ms`, value 120:
-  // the Latency region shows "120 ms" and "Not compared: this run measures Latency in ms, the baseline in s.",
+  // the Latency group shows "120 ms" and "Not compared: this run measures Latency in ms, the baseline in s.",
   // and no "better", "worse", "higher", "lower" or "unchanged" inside it.
 });
 it("says a different method stops the comparison", () => {
@@ -295,8 +296,12 @@ it("says a different method stops the comparison", () => {
 it("states the dataset match, and compares nothing across different datasets", () => {
   // same: "Same dataset: tickets-v2." and verdict words in the tiles.
   // different: "Different datasets: this run used tickets-v2, the baseline tickets-v3.", and the pass rate and every
-  // metric region say "Not compared: the runs used different datasets." with no verdict words.
+  // metric group say "Not compared: the runs used different datasets." with no verdict words.
   // not confirmed: "Dataset match not confirmed." and verdict words in the tiles.
+});
+it("formats a share with its own format when it isn't compared", () => {
+  // share metric "Refusals", value 0.82, format (n) => n.toFixed(2), different datasets: its group shows "0.82",
+  // not "82.0%". The same metric only in the baseline lists "0.82" too.
 });
 it("shows configuration errors in an alert and nothing else", () => {});
 it("never renders NaN, Infinity or 0% for a run with nothing graded", () => {});
@@ -334,6 +339,11 @@ test("compares nothing across different datasets", async ({ page }) => {
   // datasets."; dataset=unconfirmed: "Dataset match not confirmed." and verdict words again.
 });
 test("has no axe violations in light and dark themes", async ({ page }) => {});
+
+test.describe.fixme("Eval Run Summary docs page", () => {
+  // Visits /docs/eval-run-summary and runs axe in light and dark, skipping Firefox as the Rubric Scorer docs page
+  // block does. Task 4 adds the page and removes .fixme.
+});
 ```
 
 - [ ] **Step 4: Run** the registry test, `pnpm registry:build`, this spec and the Score Delta spec, and `pnpm smoke`. Expect PASS. Score Delta's files are installed twice with identical content.
@@ -366,4 +376,4 @@ test("has no axe violations in light and dark themes", async ({ page }) => {});
     - No unit conversion. Units and method ids compare exactly as given, so "ms" and "MS" differ.
     - No deltas across different datasets.
 - [ ] **Step 5: Docs navigation and README.**
-- [ ] **Step 6: Run `pnpm check`, the docs-page unit test and the docs-page e2e.** Commit `docs(eval-run-summary): add docs page, demo, states and navigation entry`, push, and open the PR.
+- [ ] **Step 6: Run `pnpm check`, `tests/unit/docs-page.test.tsx`, and the "Eval Run Summary docs page" block of `tests/e2e/eval-run-summary.spec.ts`, with its `.fixme` removed.** Commit `docs(eval-run-summary): add docs page, demo, states and navigation entry`, push, and open the PR.
