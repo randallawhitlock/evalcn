@@ -227,8 +227,8 @@ export function getWorkbenchCompletion(
 }
 
 /**
- * null while incomplete or invalid, when the item has no revision, or when the
- * draft's kind doesn't match.
+ * null while incomplete or invalid, or when the item has no revision. A draft
+ * of the other kind counts as no draft, as in getWorkbenchCompletion.
  */
 export function getWorkbenchJudgment(
   item: WorkbenchItem,
@@ -249,8 +249,10 @@ export function getWorkbenchJudgment(
       ? null
       : { itemId: item.id, revision: item.revision, kind: "pairwise", decision };
   }
-  if (item.kind === "rubric" && draft?.kind === "rubric") {
-    const decision = getRubricScorerDecision(item.rubric, draft.value, {
+  if (item.kind === "rubric") {
+    // The same fallback as getWorkbenchCompletion: no draft is no answers.
+    const own = draft?.kind === "rubric" ? draft.value : {};
+    const decision = getRubricScorerDecision(item.rubric, own, {
       responseId: item.response.id,
     });
     return decision === null
@@ -449,9 +451,14 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
     return stayed;
   }
 
-  function clearChanged(id: string) {
+  /**
+   * Forgets the item's unsaved mark. With `identity`, only if the mark is for
+   * that identity, so a save never clears an edit made for other content.
+   */
+  function clearChanged(id: string, identity?: string) {
     setChanged((current) => {
       if (!current.has(id)) return current;
+      if (identity !== undefined && current.get(id) !== identity) return current;
       const next = new Map(current);
       next.delete(id);
       return next;
@@ -483,7 +490,14 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
       items={items}
       getCompletion={(item) => getWorkbenchCompletion(item, draftFor(item))}
       onComplete={async (item) => {
-        const record = matchingRecord(drafts, item);
+        // An item the reviewer never touched has no record: it saves as no
+        // answers, which is complete when nothing in it is required.
+        const identity = draftIdentity(item);
+        const record =
+          matchingRecord(drafts, item) ??
+          (identity === null
+            ? undefined
+            : { draft: emptyWorkbenchDraft(item), identity });
         const judgment = getWorkbenchJudgment(item, record?.draft);
         if (record === undefined || judgment === null) {
           throw new Error(`Item "${item.id}" has no complete judgment to save.`);
@@ -509,7 +523,7 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
         ) {
           savedRef.current.set(item.id, record);
         }
-        clearChanged(item.id);
+        clearChanged(item.id, record.identity);
       }}
       isDirty={(item) => draftFor(item) !== undefined && changed.has(item.id)}
       onDraftDiscard={discard}

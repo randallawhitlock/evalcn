@@ -43,6 +43,19 @@ const rubricItem: WorkbenchRubricItem = {
   },
 };
 
+const allOptionalRubricItem: WorkbenchRubricItem = {
+  kind: "rubric",
+  id: "opt1",
+  revision: "r1",
+  response: { id: "ox1", content: "Optional rubric response" },
+  rubric: {
+    id: "notes",
+    criteria: [
+      { id: "flagged", kind: "boolean", label: "Anything to flag", scores: { true: 0, false: 1 }, required: false },
+    ],
+  },
+};
+
 const duplicateCriteriaPair: WorkbenchPairItem = {
   ...pair,
   criteria: [
@@ -182,6 +195,22 @@ describe("getWorkbenchJudgment", () => {
   it("returns null for an item with an empty or whitespace-only revision, however complete the draft", () => {
     expect(getWorkbenchJudgment({ ...pair, revision: "" }, completePairDraft)).toBeNull();
     expect(getWorkbenchJudgment({ ...rubricItem, revision: "  " }, completeRubricDraft)).toBeNull();
+  });
+});
+
+describe("completion and judgment helpers agree", () => {
+  it("for an undefined draft, on a pair and on an all-optional rubric item", () => {
+    for (const item of [pair, rubricItem, allOptionalRubricItem]) {
+      expect(getWorkbenchJudgment(item, undefined) !== null).toBe(
+        getWorkbenchCompletion(item, undefined).complete,
+      );
+    }
+    expect(getWorkbenchCompletion(allOptionalRubricItem, undefined)).toEqual({ complete: true });
+    expect(getWorkbenchJudgment(allOptionalRubricItem, undefined)).toMatchObject({
+      itemId: "opt1",
+      kind: "rubric",
+    });
+    expect(getWorkbenchJudgment(pair, undefined)).toBeNull();
   });
 });
 
@@ -325,6 +354,39 @@ describe("HumanReviewWorkbench", () => {
     );
     expect(await screen.findByText("Rubric response")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /Overall/ })).not.toBeInTheDocument();
+  });
+
+  it("saves an untouched item whose rubric has only optional criteria, and advances", async () => {
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    const onError = vi.fn();
+    const items = [allOptionalRubricItem, pair];
+    function Host() {
+      const [activeId, setActiveId] = useState<string | null>("opt1");
+      const [statuses, setStatuses] = useState<ReviewStatuses>({});
+      return (
+        <HumanReviewWorkbench
+          items={items}
+          activeId={activeId}
+          onActiveIdChange={(id) => setActiveId(id)}
+          statuses={statuses}
+          onError={onError}
+          onSaveJudgment={async (judgment) => {
+            recorder.saves.push(judgment);
+            setStatuses((current) => ({ ...current, [judgment.itemId]: "completed" }));
+          }}
+        />
+      );
+    }
+    render(<Host />);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(recorder.saves).toHaveLength(1));
+    expect(recorder.saves[0]).toMatchObject({ itemId: "opt1", revision: "r1", kind: "rubric" });
+    expect(recorder.saves[0]).toEqual(getWorkbenchJudgment(allOptionalRubricItem, emptyWorkbenchDraft(allOptionalRubricItem)));
+    expect(await screen.findByText("Alpha text")).toBeInTheDocument();
+    expect(screen.queryByText(/was not saved/)).not.toBeInTheDocument();
+    expect(onError).not.toHaveBeenCalled();
+    expect(recorder.saves).toHaveLength(1);
   });
 
   it("keeps the draft and the active item when the save is rejected, and sends the same judgment again", async () => {
