@@ -150,7 +150,7 @@ function ReviewRun({
           return (
             <PairwiseCompare
               mode="embedded"
-              title={item.title}
+              title={`${item.title} (Interactive demo)`}
               prompt={item.prompt}
               responseA={item.responseA}
               responseB={item.responseB}

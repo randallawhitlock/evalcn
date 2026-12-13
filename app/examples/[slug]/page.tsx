@@ -10,7 +10,7 @@ import {
   reviewQueueStatusFixtures,
 } from "../../../fixtures/review-items";
 import { rubricFixtures } from "../../../fixtures/rubrics";
-import { workbenchItems } from "../../../fixtures/workbench-items";
+import { workbenchItems, workbenchOptionalItems } from "../../../fixtures/workbench-items";
 import {
   spanInitialValues,
   spanSources,
@@ -72,6 +72,8 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  * human-review-workbench accepts width, theme and:
  *   state=fresh|finished                starting statuses; finished starts
  *                                       every item completed; default fresh
+ *   items=optional                      two rubric items with no required
+ *                                       criterion, from workbenchOptionalItems
  *   fail=<itemId>                       the fake backend rejects this item's
  *                                       save; an id from fixtures/workbench-items.ts
  *
@@ -397,10 +399,14 @@ function WorkbenchPage({ query }: { query: SearchParams }) {
   const stateParam = single(query, "state") ?? "fresh";
   const state = workbenchStates.find((item) => item === stateParam);
 
+  const itemsParam = single(query, "items");
+  if (itemsParam !== undefined && itemsParam !== "optional") notFound();
+  const items = itemsParam === "optional" ? workbenchOptionalItems : workbenchItems;
+
   const failParam = single(query, "fail");
   const failIds: string[] = [];
   if (failParam !== undefined) {
-    if (!workbenchItems.some((item) => item.id === failParam)) notFound();
+    if (!items.some((item) => item.id === failParam)) notFound();
     failIds.push(failParam);
   }
 
@@ -415,7 +421,7 @@ function WorkbenchPage({ query }: { query: SearchParams }) {
   const initialStatuses =
     state === "finished"
       ? Object.fromEntries(
-          workbenchItems.map((item) => [item.id, "completed" as const])
+          items.map((item) => [item.id, "completed" as const])
         )
       : {};
 
@@ -433,8 +439,8 @@ function WorkbenchPage({ query }: { query: SearchParams }) {
 
       <HumanReviewWorkbenchExample
         // A new state starts a fresh workbench.
-        key={`${state}-${failIds.join()}`}
-        items={workbenchItems}
+        key={`${state}-${itemsParam ?? ""}-${failIds.join()}`}
+        items={items}
         initialStatuses={initialStatuses}
         width={parseWidth(single(query, "width"))}
         failIds={failIds}

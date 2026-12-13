@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { useState } from "react";
+import { Suspense, use, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -371,6 +371,35 @@ describe("SpanAnnotator", () => {
     expect(onChange).toHaveBeenLastCalledWith([first, last]);
   });
 
+  it("doesn't make a new Intl.Segmenter for each selection", async () => {
+    const original = Object.getOwnPropertyDescriptor(Intl, "Segmenter");
+    const Real = Intl.Segmenter;
+    let made = 0;
+    class Counting extends Real {
+      constructor(...args: ConstructorParameters<typeof Intl.Segmenter>) {
+        super(...args);
+        made += 1;
+      }
+    }
+    Object.defineProperty(Intl, "Segmenter", { value: Counting, configurable: true, writable: true });
+    try {
+      const { container } = render(<Harness />);
+      const block = textBlock(container);
+      await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+      expect(statusLine("Selected: “museum”")).toBeInTheDocument();
+      const afterFirst = made;
+
+      // Each selection snaps to graphemes and shortens its quote for the status line.
+      await select(pointAt(block, "opened"), pointAt(block, "opened", 6));
+      await select(pointAt(block, "Tickets"), pointAt(block, "Tickets", 7));
+      expect(statusLine("Selected: “Tickets”")).toBeInTheDocument();
+      expect(made).toBe(afterFirst);
+    } finally {
+      if (original) Object.defineProperty(Intl, "Segmenter", original);
+    }
+    expect(Intl.Segmenter).toBe(Real);
+  });
+
   it("refuses a selection that overlaps a span, and allows one that touches it", async () => {
     const user = userEvent.setup();
     const existing = spanOver("1990", "error");
@@ -713,6 +742,164 @@ describe("SpanAnnotator", () => {
     expect(screen.queryByText("Submitting annotations.")).not.toBeInTheDocument();
   });
 
+  it("submits with Ctrl+Enter or Cmd+Enter in form mode, once per press", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const year = [spanOver("1990", "error")];
+    render(<Harness initial={year} onSubmit={onSubmit} />);
+
+    // From the keyboard textarea, where a plain Enter moves to the tag buttons instead.
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(getSpanAnnotatorDecision(source, tags, year));
+    expect(await screen.findByText("Annotations submitted.")).toBeInTheDocument();
+    expect(textarea).toHaveFocus();
+
+    // A held key repeats, and the repeats don't submit again.
+    let handled = true;
+    await act(async () => {
+      handled = fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true, repeat: true });
+    });
+    expect(handled).toBe(true);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    // From the submit button, Cmd+Enter submits once: the button doesn't also press itself.
+    act(() => submit().focus());
+    await act(async () => {
+      handled = fireEvent.keyDown(submit(), { key: "Enter", metaKey: true });
+    });
+    expect(handled).toBe(false);
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(onSubmit).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves Ctrl+Enter alone with Alt or Shift, while composing, once handled, and when submit is off", async () => {
+    const onSubmit = vi.fn();
+    const year = [spanOver("1990", "error")];
+    const { rerender } = render(<Harness initial={year} onSubmit={onSubmit} />);
+    const toggle = keyboardToggle();
+    act(() => toggle.focus());
+
+    const leftAlone = [
+      { key: "Enter", ctrlKey: true, altKey: true },
+      { key: "Enter", ctrlKey: true, shiftKey: true },
+      { key: "Enter", metaKey: true, altKey: true },
+      { key: "Enter", metaKey: true, shiftKey: true },
+      { key: "Enter", ctrlKey: true, isComposing: true },
+      // Safari reports the keydown that ends IME composition as 229.
+      { key: "Enter", ctrlKey: true, keyCode: 229 },
+      { key: "Enter", ctrlKey: true, repeat: true },
+      { key: "Enter", metaKey: true, repeat: true },
+    ];
+    for (const init of leftAlone) {
+      expect(fireEvent.keyDown(toggle, init), JSON.stringify(init)).toBe(true);
+    }
+
+    // A handler closer to the key already took it.
+    const takeKey = (event: Event) => event.preventDefault();
+    toggle.addEventListener("keydown", takeKey);
+    fireEvent.keyDown(toggle, { key: "Enter", ctrlKey: true });
+    toggle.removeEventListener("keydown", takeKey);
+
+    // Submit is off while the annotator is disabled, and so is the shortcut.
+    rerender(<Harness initial={year} onSubmit={onSubmit} disabled />);
+    const listHeading = screen.getByRole("heading", { name: "Tagged spans" });
+    expect(fireEvent.keyDown(listHeading, { key: "Enter", ctrlKey: true })).toBe(true);
+
+    await act(async () => {});
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("has no Ctrl+Enter or Cmd+Enter shortcut in embedded mode", () => {
+    const hostSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form aria-label="Host form" onSubmit={hostSubmit}>
+        <SpanAnnotator
+          mode="embedded"
+          source={source}
+          tags={tags}
+          value={[spanOver("1990", "error")]}
+          onValueChange={noop}
+        />
+      </form>,
+    );
+    fireEvent.click(keyboardToggle());
+    const textarea = responseTextarea();
+    expect(fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })).toBe(true);
+    expect(textarea).toHaveFocus();
+    expect(hostSubmit).not.toHaveBeenCalled();
+  });
+
+  it("hides a failed submit's error while submitting is set, and shows it again once it clears", async () => {
+    const user = userEvent.setup();
+    const year = [spanOver("1990", "error")];
+    const onSubmit = () => Promise.reject(new Error("down"));
+    const { rerender } = render(<Harness initial={year} onSubmit={onSubmit} />);
+    await user.click(submit());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not submit. Try again.");
+
+    // The consumer's own save is pending: pending wins over the earlier error.
+    rerender(<Harness initial={year} onSubmit={onSubmit} submitting />);
+    expect(submit()).toHaveTextContent("Submitting...");
+    expect(submit()).toBeDisabled();
+    expect(screen.getByText("Submitting annotations.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Could not submit. Try again.")).not.toBeInTheDocument();
+
+    rerender(<Harness initial={year} onSubmit={onSubmit} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not submit. Try again.");
+    expect(submit()).toHaveTextContent("Submit annotations");
+  });
+
+  it("announces a repeated message again, as a new node in the same live region", async () => {
+    const user = userEvent.setup();
+    render(<Harness source={{ ...source, text: "Paris is big. Paris is old." }} />);
+    const region = screen
+      .getAllByRole("status")
+      .find((element) => element.classList.contains("sr-only"));
+    if (!region) throw new Error("no announcement region");
+
+    // What a screen reader is handed: each node added to the live region.
+    const announced: string[] = [];
+    const collect = (records: MutationRecord[]) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) announced.push(node.textContent ?? "");
+      }
+    };
+    const observer = new MutationObserver(collect);
+    observer.observe(region, { childList: true, subtree: true, characterData: true });
+
+    // The same quote with the same tag, twice: "Paris" at 0-5 and at 14-19.
+    const message = "Tagged “Paris” as Factual error.";
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    selectInTextarea(textarea, 0, 5);
+    await user.click(tagButton("ERR Factual error"));
+    const first = screen.getByText(message);
+    selectInTextarea(textarea, 14, 19);
+    await user.click(tagButton("ERR Factual error"));
+    const second = screen.getByText(message);
+    expect(screen.getByText("2 spans tagged")).toBeInTheDocument();
+    collect(observer.takeRecords());
+    expect(announced).toEqual([message, message]);
+    expect(second).not.toBe(first);
+    expect(first).not.toBeInTheDocument();
+    expect(region).toContainElement(second);
+
+    // Two removals with the same label and quote are both announced too.
+    const removed = "Removed the Factual error span “Paris”.";
+    await user.click(screen.getByRole("button", { name: "Remove span 1, Factual error" }));
+    await user.click(screen.getByRole("button", { name: "Remove span 1, Factual error" }));
+    expect(screen.getByText("No spans tagged")).toBeInTheDocument();
+    collect(observer.takeRecords());
+    observer.disconnect();
+    expect(announced).toEqual([message, message, removed, removed]);
+    expect(region).toContainElement(screen.getByText(removed));
+  });
+
   it("has no axe violations with spans, with issues and empty", async () => {
     const withSpans = render(
       <Harness initial={[spanOver("1990", "error"), spanOver("meals", "unclear")]} />,
@@ -878,18 +1065,18 @@ describe("SpanAnnotator", () => {
     expect(textarea.selectionEnd).toBe(value.indexOf("Its"));
   });
 
-  it("leaves Shift+Enter, Ctrl+Enter and composing Enter alone", () => {
+  it("leaves Shift+Enter, Alt+Enter and composing Enter alone", () => {
     render(<Harness />);
     fireEvent.click(keyboardToggle());
     const textarea = responseTextarea();
     selectInTextarea(textarea, 2, 5);
     expect(statusLine("Selected: “The”")).toBeInTheDocument();
 
+    // Ctrl+Enter and Cmd+Enter are the form's submit shortcut, tested above;
+    // in embedded mode they are left alone too.
     const leftAlone = [
       { key: "Enter", shiftKey: true },
-      { key: "Enter", ctrlKey: true },
       { key: "Enter", altKey: true },
-      { key: "Enter", metaKey: true },
       { key: "Enter", isComposing: true },
       { key: "Escape", isComposing: true },
       { key: "Process" },
@@ -1608,6 +1795,136 @@ describe("SpanAnnotator when the source changes", () => {
     rerender(<PerSource current={{ ...source }} />);
     expect(statusLine("Selected: “museum”")).toBeInTheDocument();
     expect(tagButton("UNC Unclear")).toBeEnabled();
+  });
+
+  it("doesn't finish a change again when a Suspense boundary hides the annotator and shows it again", async () => {
+    function Blocker({ promise }: { promise: Promise<void> | null }) {
+      if (promise !== null) use(promise);
+      return null;
+    }
+    function Host({ current, promise }: { current: SpanSource; promise: Promise<void> | null }) {
+      return (
+        <Suspense fallback={<p>Loading</p>}>
+          <PerSource current={current} />
+          <Blocker promise={promise} />
+        </Suspense>
+      );
+    }
+
+    // A committed change of revision, then a new selection in the text.
+    const revised = { ...source, revision: "r3" };
+    const { container, rerender } = render(<Host current={source} promise={null} />);
+    rerender(<Host current={revised} promise={null} />);
+    await selectMuseum(container);
+    expect(document.getSelection()?.toString()).toBe("museum");
+
+    // A sibling suspends in an urgent update. React hides the content that is
+    // already shown, which removes its layout effects, and creates them again
+    // when it shows the content again.
+    let resolve: () => void = () => {};
+    const promise = new Promise<void>((done) => (resolve = done));
+    await act(async () => {
+      rerender(<Host current={revised} promise={promise} />);
+    });
+    expect(screen.getByText("Loading")).toBeInTheDocument();
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+    expect(screen.queryByText("Loading")).not.toBeInTheDocument();
+
+    // The revision change was finished once, when it was committed. Showing
+    // the annotator again leaves the new selection alone.
+    expect(document.getSelection()?.toString()).toBe("museum");
+    expect(statusLine("Selected: “museum”")).toBeInTheDocument();
+    expect(tagButton("UNC Unclear")).toBeEnabled();
+  });
+
+  /**
+   * Where focus is just before the change decides what happens: focus inside
+   * that the change takes away moves to the toggle, and focus anywhere else
+   * stays where it is.
+   */
+  describe("focus when only the text changes", () => {
+    // The same id and revision, with another text.
+    const corrected: SpanSource = { ...source, text: source.text.replace("1990", "1991") };
+
+    it("moves focus from a control the change turns off to the toggle", async () => {
+      const { container, rerender } = render(<PerSource current={source} />);
+      await selectMuseum(container);
+      act(() => tagButton("UNC Unclear").focus());
+
+      rerender(<PerSource current={corrected} />);
+      expectNothingPending();
+      expect(keyboardToggle()).toHaveFocus();
+    });
+
+    it("leaves focus that was outside, even when the host removes it in the same render", async () => {
+      function WithNext({ current, showNext }: { current: SpanSource; showNext: boolean }) {
+        return (
+          <>
+            <PerSource current={current} />
+            {showNext && <button type="button">Next response</button>}
+          </>
+        );
+      }
+
+      const { container, rerender } = render(<WithNext current={source} showNext />);
+      await selectMuseum(container);
+      const outside = screen.getByRole("button", { name: "Outside" });
+      act(() => outside.focus());
+      rerender(<WithNext current={corrected} showNext />);
+      expectNothingPending();
+      expect(outside).toHaveFocus();
+
+      act(() => screen.getByRole("button", { name: "Next response" }).focus());
+      rerender(<WithNext current={source} showNext={false} />);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("leaves focus that went from the annotator to the page before the change", () => {
+      const { rerender } = render(<PerSource current={source} />);
+      // As a click on empty page space does.
+      act(() => keyboardToggle().focus());
+      act(() => keyboardToggle().blur());
+      expect(document.activeElement).toBe(document.body);
+
+      rerender(<PerSource current={corrected} />);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("leaves focus that dropped to the page when an earlier render removed the focused textarea", () => {
+      const { rerender } = render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      expect(responseTextarea()).toHaveFocus();
+      // Disabling ends keyboard mode and removes the textarea. No blur event fires.
+      rerender(<Harness disabled />);
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(document.body);
+
+      rerender(<Harness source={corrected} />);
+      expect(keyboardToggle()).toBeEnabled();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("still moves focus that was inside when the window lost focus before the change", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<PerSource current={source} />);
+      await user.click(keyboardToggle());
+      const textarea = responseTextarea();
+      expect(textarea).toHaveFocus();
+
+      // Switching windows blurs the textarea, and it stays the page's active element.
+      act(() => {
+        textarea.dispatchEvent(new FocusEvent("blur"));
+        textarea.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      });
+      expect(textarea).toHaveFocus();
+
+      // The new text replaces the textarea. Keyboard mode stays on.
+      rerender(<PerSource current={{ ...source, text: "A corrected reply. It has two sentences." }} />);
+      expect(screen.getByRole("button", { name: "Done selecting" })).toHaveFocus();
+    });
   });
 });
 

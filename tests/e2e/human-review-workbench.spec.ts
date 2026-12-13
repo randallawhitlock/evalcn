@@ -80,7 +80,12 @@ async function chooseWithKeyboard(
 
 async function savedJudgments(page: Page) {
   const text = await page.getByTestId("saved-judgments").innerText();
-  return JSON.parse(text) as { itemId: string; revision: string; kind: string }[];
+  return JSON.parse(text) as {
+    itemId: string;
+    revision: string;
+    kind: string;
+    decision?: unknown;
+  }[];
 }
 
 test.describe("Human Review Workbench", () => {
@@ -194,6 +199,31 @@ test.describe("Human Review Workbench", () => {
       )
     ).toBe(false);
     await expect(page.getByRole("button", { name: /^Save/ })).toBeEnabled();
+  });
+
+  test("saves an untouched item whose rubric has only optional criteria", async ({
+    page,
+  }) => {
+    await gotoExample(page, { items: "optional" });
+
+    const live = page.locator("[aria-live]").filter({ hasText: /item/i });
+    await expect(page.getByRole("region", { name: "Item 1 of 2" })).toBeVisible();
+    await page.getByRole("button", { name: /^Save/ }).click();
+
+    await expect(live).toContainText("Saved item 1.");
+    await expect(page.getByRole("region", { name: "Item 2 of 2" })).toBeVisible();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /\S/ })
+    ).toHaveCount(0);
+    const judgments = await savedJudgments(page);
+    expect(judgments.map((judgment) => judgment.itemId)).toEqual(["wb-optional-1"]);
+    expect(judgments[0].kind).toBe("rubric");
+    expect(judgments[0]).toMatchObject({
+      decision: {
+        criteria: [{ criterionId: "needs-follow-up", answer: { status: "unscored" } }],
+        aggregate: null,
+      },
+    });
   });
 
   // All axe rules, including color-contrast, scoped to the harness so that

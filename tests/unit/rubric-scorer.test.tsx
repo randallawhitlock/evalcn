@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { useState } from "react";
@@ -154,15 +154,12 @@ describe("RubricScorer", () => {
     );
 
     expect(
-      screen.getAllByRole("button", { name: "Clear answer" }),
-    ).toHaveLength(2);
+      screen
+        .getAllByRole("button", { name: /^Clear answer/ })
+        .map((button) => button.textContent),
+    ).toEqual(["Clear answer for Cites a source", "Clear answer for Length score"]);
     await user.click(
-      within(screen.getByRole("group", { name: /Cites a source/ })).getByRole(
-        "button",
-        {
-          name: "Clear answer",
-        },
-      ),
+      screen.getByRole("button", { name: "Clear answer for Cites a source" }),
     );
     expect(onValueChange).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -491,14 +488,17 @@ describe("RubricScorer review regressions", () => {
     // Browsers drop focus from a control when it is disabled.
     act(() => submit().blur());
     await act(async () => fail(new Error("down")));
-    expect(
-      await screen.findByText("Could not submit. Try again."),
-    ).toBeInTheDocument();
+    // Pending wins: the failure waits while the consumer's submit is pending.
+    expect(screen.queryByText("Could not submit. Try again.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Submitting..." })).toBeDisabled();
     expect(document.body).toHaveFocus();
 
     rerender(
       <Harness initial={complete} onSubmit={onSubmit} submitting={false} />,
     );
+    expect(
+      await screen.findByText("Could not submit. Try again."),
+    ).toBeInTheDocument();
     await waitFor(() => expect(submit()).toHaveFocus());
   });
 
@@ -554,4 +554,116 @@ describe("RubricScorerResult", () => {
     );
     expect(screen.getByText(/provisional/)).toBeInTheDocument();
   });
+});
+
+describe("RubricScorer number input", () => {
+  it("stores typed decimals and negatives exactly, one character at a time", async () => {
+    const user = userEvent.setup();
+    const seen: RubricScorerValue[] = [];
+    function Probe() {
+      const [value, setValue] = useState<RubricScorerValue>({});
+      return (
+        <RubricScorer
+          mode="embedded"
+          rubric={numericRubric({ min: -50, max: 50, step: 0.01 })}
+          value={value}
+          onValueChange={(next) => {
+            seen.push(next);
+            setValue(next);
+          }}
+        />
+      );
+    }
+    render(<Probe />);
+    const input = screen.getByRole("spinbutton");
+    const stored = () => seen[seen.length - 1]?.score?.answer;
+
+    await user.type(input, "1.05");
+    expect(stored()).toEqual({ status: "scored", value: 1.05 });
+    expect(input).toHaveValue(1.05);
+
+    await user.clear(input);
+    expect(stored()).toEqual({ status: "unscored" });
+    await user.type(input, "-0.5");
+    expect(stored()).toEqual({ status: "scored", value: -0.5 });
+    expect(input).toHaveValue(-0.5);
+  });
+});
+
+describe("RubricScorer ids named like Object.prototype members", () => {
+  const ids = ["constructor", "toString", "__proto__", "hasOwnProperty"];
+
+  function protoRubric(id: string): Rubric {
+    return {
+      id: "proto",
+      criteria: [
+        {
+          id,
+          kind: "boolean",
+          label: "Boolean one",
+          scores: { true: 1, false: 0 },
+        },
+        {
+          id: `${id}-radio`,
+          kind: "numeric",
+          label: "Radio one",
+          min: 0,
+          max: 3,
+          direction: "higher-is-better",
+        },
+      ],
+    };
+  }
+
+  for (const id of ids) {
+    it(`renders form mode, embedded mode and the result for "${id}"`, async () => {
+      const user = userEvent.setup();
+      const r = protoRubric(id);
+
+      const form = render(<Harness rubric={r} />);
+      expect(screen.getByRole("group", { name: /Boolean one/ })).toBeInTheDocument();
+      expect(submit()).toBeDisabled();
+      form.unmount();
+
+      const embedded = render(<Harness rubric={r} mode="embedded" />);
+      expect(screen.getByRole("group", { name: /Boolean one/ })).toBeInTheDocument();
+      embedded.unmount();
+
+      render(<RubricScorerResult rubric={r} value={{}} />);
+      expect(screen.getByText(/Aggregate/)).toBeInTheDocument();
+      expect(screen.getByText(/provisional/)).toBeInTheDocument();
+      cleanup();
+
+      const onSubmit = vi.fn();
+      render(<Harness rubric={r} onSubmit={onSubmit} />);
+      await user.click(
+        within(screen.getByRole("group", { name: /Boolean one/ })).getByRole(
+          "radio",
+          { name: /Yes/ },
+        ),
+      );
+      await user.click(
+        within(screen.getByRole("group", { name: /Radio one/ })).getByRole(
+          "radio",
+          { name: "2" },
+        ),
+      );
+      expect(submit()).toBeEnabled();
+      await user.click(submit());
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      const decision = onSubmit.mock.calls[0]![0] as RubricScorerDecision;
+      expect(decision.aggregate).toBeCloseTo((1 + 2 / 3) / 2, 10);
+      cleanup();
+
+      render(
+        <RubricScorerResult
+          rubric={r}
+          value={Object.fromEntries([
+            [id, { answer: { status: "scored", value: true }, rationale: "" }],
+          ])}
+        />,
+      );
+      expect(screen.getByText(/Answer: Yes/)).toBeInTheDocument();
+    });
+  }
 });

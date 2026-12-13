@@ -135,3 +135,60 @@ export const workbenchItems: readonly WorkbenchItem[] = [
     rubric: workbenchRubric,
   },
 ];
+
+/**
+ * Items whose rubric has no required criterion, so a reviewer with nothing to
+ * note can save one without touching it. Kept apart from workbenchItems so the
+ * demo and its counts stay as they are; the end-to-end harness loads it with
+ * items=optional.
+ */
+export const workbenchOptionalItems: readonly WorkbenchItem[] = [
+  {
+    id: "wb-optional-1",
+    revision: "r1",
+    kind: "rubric",
+    prompt: "Name one primary color.",
+    response: {
+      id: "wb-optional-1-r",
+      label: "Response",
+      content: "Red is a primary color.",
+    },
+    rubric: {
+      id: "synthetic-optional-notes-v1",
+      label: "Optional notes (synthetic)",
+      criteria: [
+        {
+          id: "needs-follow-up",
+          kind: "boolean",
+          label: "Needs follow-up",
+          scores: { true: 0, false: 1 },
+          required: false,
+        },
+      ],
+    },
+  },
+  {
+    id: "wb-optional-2",
+    revision: "r1",
+    kind: "rubric",
+    prompt: "Name one even number.",
+    response: {
+      id: "wb-optional-2-r",
+      label: "Response",
+      content: "Four is an even number.",
+    },
+    rubric: {
+      id: "synthetic-optional-notes-v1",
+      label: "Optional notes (synthetic)",
+      criteria: [
+        {
+          id: "needs-follow-up",
+          kind: "boolean",
+          label: "Needs follow-up",
+          scores: { true: 0, false: 1 },
+          required: false,
+        },
+      ],
+    },
+  },
+];

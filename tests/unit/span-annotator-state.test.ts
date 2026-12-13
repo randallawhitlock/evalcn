@@ -127,6 +127,33 @@ describe("span annotator state", () => {
     ]);
   });
 
+  it("reports a non-string id, revision, label or code from an untyped caller instead of throwing", () => {
+    for (const bad of [null, undefined, 5]) {
+      // An untyped caller, such as plain JavaScript or JSON, can pass anything.
+      const loose = bad as unknown as string;
+      expect(validateSpanConfig({ ...source, id: loose }, tags)).toEqual([{ code: "empty-source-id" }]);
+      expect(validateSpanConfig({ ...source, revision: loose }, tags)).toEqual([
+        { code: "empty-revision" },
+      ]);
+      expect(validateSpanConfig(source, [tags[0]!, { ...tags[1]!, id: loose }])).toEqual([
+        { code: "empty-tag-id", index: 1 },
+      ]);
+      expect(validateSpanConfig(source, [tags[0]!, { ...tags[1]!, label: loose }])).toEqual([
+        { code: "empty-tag-label", tagId: "note" },
+      ]);
+      expect(validateSpanConfig(source, [tags[0]!, { ...tags[1]!, code: loose }])).toEqual([
+        { code: "empty-tag-code", tagId: "note" },
+      ]);
+      expect(validateSpans(source, tags, [span(0, 3, { id: loose })])).toEqual([
+        { code: "empty-span-id", index: 0 },
+      ]);
+      expect(getSpanAnnotatorCompletion({ ...source, id: loose }, tags, [])).toEqual({
+        status: "invalid-config",
+        issues: [{ code: "empty-source-id" }],
+      });
+    }
+  });
+
   it("reports the first failing check per span, in input order", () => {
     const spans: Span[] = [
       span(0, 3, { id: "" }),
@@ -210,6 +237,19 @@ describe("span annotator state", () => {
     expect(validateSpans(source, tags, [span(0, 5), span(5, 8)])).toEqual([]);
   });
 
+  it("reports every overlap, including one with a span that already overlaps another", () => {
+    // B overlaps A, and C sits inside B but past the end of A.
+    expect(validateSpans(source, tags, [span(0, 5), span(2, 10), span(6, 8)])).toEqual([
+      { code: "overlap", spanId: "2-10", otherSpanId: "0-5" },
+      { code: "overlap", spanId: "6-8", otherSpanId: "2-10" },
+    ]);
+    // A span that ends first doesn't hide the longer one from a later span.
+    expect(validateSpans(source, tags, [span(0, 10), span(2, 5), span(6, 8)])).toEqual([
+      { code: "overlap", spanId: "2-5", otherSpanId: "0-10" },
+      { code: "overlap", spanId: "6-8", otherSpanId: "0-10" },
+    ]);
+  });
+
   it("snaps to grapheme boundaries", () => {
     const family = "👨\u200D👩\u200D👧";
     const emoji = `a${family}b`;
@@ -264,6 +304,53 @@ describe("span annotator state", () => {
       if (original) Object.defineProperty(Intl, "Segmenter", original);
     }
     expect(typeof Intl.Segmenter).toBe("function");
+  });
+
+  it("makes one grapheme and one sentence segmenter, and new ones when Intl.Segmenter is replaced", () => {
+    const original = Object.getOwnPropertyDescriptor(Intl, "Segmenter");
+    const Real = Intl.Segmenter;
+    /** A real Segmenter that records the granularity of each one made. */
+    function counting() {
+      const made: (string | undefined)[] = [];
+      class Counting extends Real {
+        constructor(...args: ConstructorParameters<typeof Intl.Segmenter>) {
+          super(...args);
+          made.push(args[1]?.granularity);
+        }
+      }
+      return { Counting, made };
+    }
+    const install = (value: unknown) =>
+      Object.defineProperty(Intl, "Segmenter", { value, configurable: true, writable: true });
+
+    const text = "a\u{1F600}b. Two.";
+    const first = counting();
+    install(first.Counting);
+    try {
+      for (let round = 0; round < 3; round += 1) {
+        expect(snapToGraphemes(text, { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
+        expect(isGraphemeBoundary(text, 2)).toBe(false);
+        expect(sentenceRangeAt(text, 0)).toEqual({ start: 0, end: 6 });
+      }
+      expect(first.made).toEqual(["grapheme", "sentence"]);
+
+      // A polyfill or a test can replace the constructor: the next call uses the new one.
+      const second = counting();
+      install(second.Counting);
+      expect(snapToGraphemes(text, { start: 2, end: 2 })).toEqual({ start: 1, end: 3 });
+      expect(sentenceRangeAt(text, 8)).toEqual({ start: 6, end: 10 });
+      expect(second.made).toEqual(["grapheme", "sentence"]);
+      expect(first.made).toHaveLength(2);
+
+      // Removing it still gives the documented fallback and TypeError.
+      install(undefined);
+      expect(snapToGraphemes("éx", { start: 0, end: 1 })).toEqual({ start: 0, end: 1 });
+      expect(() => sentenceRangeAt(text, 0)).toThrow(TypeError);
+    } finally {
+      if (original) Object.defineProperty(Intl, "Segmenter", original);
+    }
+    expect(Intl.Segmenter).toBe(Real);
+    expect(snapToGraphemes("éx", { start: 0, end: 1 })).toEqual({ start: 0, end: 2 });
   });
 
   it("finds the sentence around an offset", () => {
