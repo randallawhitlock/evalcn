@@ -178,6 +178,29 @@
       ],
       "categories": ["evaluation", "ai"],
       "meta": { "since": "0.5.0" }
+    },
+    {
+      "name": "expected-actual",
+      "type": "registry:component",
+      "title": "Expected / Actual",
+      "author": "evalcn",
+      "description": "Accessible field-by-field comparison of an expected JSON value with an actual one, on a native table: the verdict in words, differences first, optional number tolerance, matching fields on request, and limits on size you can raise.",
+      "dependencies": [],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "registry/evalcn/ui/expected-actual.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/expected-actual.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/expected-actual-state.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/expected-actual-state.ts"
+        }
+      ],
+      "categories": ["evaluation", "ai"],
+      "meta": { "since": "0.6.0" }
     }
   ]
 }

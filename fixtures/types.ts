@@ -7,6 +7,7 @@
  * `registry/evalcn/ui/pairwise-compare.tsx`.
  */
 
+import type { JsonValue } from "../registry/evalcn/ui/expected-actual";
 import type { CompareResponse } from "../registry/evalcn/ui/pairwise-compare";
 
 export type EvaluatorType = "human" | "llm" | "code";
@@ -90,4 +91,17 @@ export interface LeaderboardEntry {
   label: string;
   sampleSize?: number;
   metrics: Readonly<Record<string, number | null>>;
+}
+
+/**
+ * One synthetic case in the Expected / Actual fixtures. The component takes
+ * `expected` and `actual` directly; this shape exists only for the demo and
+ * the end-to-end harness.
+ */
+export interface ExpectedActualFixture {
+  id: string;
+  label: string;
+  expected: JsonValue;
+  actual: JsonValue;
+  tolerance?: number;
 }
