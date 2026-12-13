@@ -39,19 +39,21 @@ function Narrow({ children }: { children: ReactNode }) {
 /**
  * A small controlled host for the states below: it owns the active id, the
  * statuses and the drafts, as a consumer would, and renders each item with
- * Pairwise Compare in embedded mode. Each instance takes its own label and
- * starts on its own item, because the docs page also holds the main demo on
- * the first item and no two regions on a page may share a name.
+ * Pairwise Compare in embedded mode. Each instance takes its own label and a
+ * short example name. The name goes into every embedded comparison's title, so
+ * the regions stay uniquely named even when two examples show the same item.
  */
 function QueueHost({
   label,
+  exampleName,
   items,
   initialStatuses,
   initialDrafts,
   failIds,
-  activeId: initialActiveId,
+  activeId: initialActiveId
 }: {
   label: string;
+  exampleName: string;
   items: readonly ReviewFixtureItem[];
   initialStatuses: ReviewStatuses;
   initialDrafts?: Readonly<Record<string, Draft>>;
@@ -98,7 +100,7 @@ function QueueHost({
         return (
           <PairwiseCompare
             mode="embedded"
-            title={item.title}
+            title={`${item.title} (${exampleName})`}
             prompt={item.prompt}
             responseA={item.responseA}
             responseB={item.responseB}
@@ -129,6 +131,7 @@ export function ReviewQueueEmptyState() {
   return (
     <QueueHost
       label="Synthetic review queue, empty"
+      exampleName="Empty"
       items={[]}
       initialStatuses={{}}
     />
@@ -140,6 +143,7 @@ export function ReviewQueueInvalidState() {
   return (
     <QueueHost
       label="Synthetic review queue, invalid ids"
+      exampleName="Invalid ids"
       items={[first, first]}
       initialStatuses={{}}
     />
@@ -160,6 +164,7 @@ export function ReviewQueueRejectedSaveState() {
       </p>
       <QueueHost
         label="Synthetic review queue, rejected save"
+        exampleName="Rejected save"
         activeId={failingId}
         items={reviewQueueFixtures}
         initialStatuses={reviewQueueStatusFixtures.fresh}
@@ -174,6 +179,7 @@ export function ReviewQueueFinishedState() {
   return (
     <QueueHost
       label="Synthetic review queue, finished"
+      exampleName="Finished"
       activeId={lastItem.id}
       items={reviewQueueFixtures}
       initialStatuses={reviewQueueStatusFixtures.finished}
@@ -186,6 +192,7 @@ export function ReviewQueueNarrowState() {
     <Narrow>
       <QueueHost
         label="Synthetic review queue, narrow"
+        exampleName="Narrow"
         activeId={thirdItem.id}
         items={reviewQueueFixtures}
         initialStatuses={reviewQueueStatusFixtures.fresh}
