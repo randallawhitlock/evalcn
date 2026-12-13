@@ -423,18 +423,36 @@ interface RubricScorerDecision {
 }
 
 // What validateRubric reports for a rubric it rejects.
+type RubricIssueCode =
+  | "empty-rubric-id"
+  | "no-criteria"
+  | "empty-criterion-id"
+  | "duplicate-criterion-id"
+  | "non-finite-bound"
+  | "max-not-above-min"
+  | "range-too-wide"
+  | "invalid-step"
+  | "invalid-anchor"
+  | "invalid-weight"
+  | "too-few-options"
+  | "empty-option-value"
+  | "duplicate-option-value"
+  | "partial-mapping"
+  | "mapping-out-of-range"
+  | "empty-label";
+
 type RubricIssueField =
   | "id" | "label" | "weight" | "min" | "max" | "step"
   | "anchor-value" | "anchor-label" | "option-value" | "option-label"
   | "option-score" | "true-label" | "false-label" | "true-score" | "false-score";
 
 interface RubricIssue {
-  code: RubricIssueCode; // for example "empty-label" or "invalid-anchor"
+  code: RubricIssueCode;
   criterionId: string | null; // null for rubric-level issues
   message: string;
-  criterionIndex?: number; // position in rubric.criteria, on every criterion-level issue
+  criterionIndex?: number; // zero-based position in rubric.criteria, on every criterion-level issue
   field?: RubricIssueField; // which part of the criterion
-  index?: number; // which anchor or option
+  index?: number; // zero-based position of the anchor or option
 }`;
 
 /*
@@ -1765,7 +1783,7 @@ export const componentDocs = {
       <>
         From 0.7.0, labels on criteria, anchors, options and Yes / No labels
         must not be empty. A rubric that left one blank used to render a
-        control with no name. It&apos;s now rejected with{" "}
+        control with no name, or a choice named only by its number. It&apos;s now rejected with{" "}
         <code>empty-label</code>.
       </>,
       "Two scorers with the same rubric label on one page repeat the form landmark's name (axe reports landmark-unique), so give each scorer on a page a distinct rubric label.",

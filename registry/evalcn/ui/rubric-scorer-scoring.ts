@@ -158,10 +158,10 @@ export interface RubricIssue {
   /** null for rubric-level issues. */
   criterionId: string | null;
   message: string;
-  /** Position in rubric.criteria. Present on every criterion-level issue. */
+  /** Zero-based position in rubric.criteria. Present on every criterion-level issue. */
   criterionIndex?: number;
   field?: RubricIssueField;
-  /** Position of the anchor or option the issue is about. */
+  /** Zero-based position of the anchor or option the issue is about. */
   index?: number;
 }
 
@@ -334,7 +334,7 @@ function validateBooleanCriterion(
   report: Report,
 ): void {
   const { id, scores, labels } = criterion;
-  if (labels !== undefined) {
+  if (labels !== undefined && labels !== null) {
     const name = nameOf(criterion);
     const of = name === null ? "" : ` of "${name}"`;
     if (isBlank(labels.true)) {
@@ -354,6 +354,12 @@ function validateBooleanCriterion(
     report(
       "partial-mapping",
       `Criterion "${id}": scores must map both true and false, or neither.`,
+      {
+        field:
+          scores.true === undefined || scores.true === null
+            ? "true-score"
+            : "false-score",
+      },
     );
   } else if (!mapped.every(isUnitInterval)) {
     report(

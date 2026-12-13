@@ -340,7 +340,10 @@ describe("issue locations and empty labels", () => {
       { code: "mapping-out-of-range", field: "false-score" },
     ]);
     expect(bool({ true: 1 })).toMatchObject([
-      { code: "partial-mapping", criterionIndex: 0 },
+      { code: "partial-mapping", criterionIndex: 0, field: "false-score" },
+    ]);
+    expect(bool({ false: 0 })).toMatchObject([
+      { code: "partial-mapping", criterionIndex: 0, field: "true-score" },
     ]);
   });
 
@@ -465,6 +468,45 @@ describe("issue locations and empty labels", () => {
     expect(validateRubric(rubric)).toEqual({ valid: true });
   });
 
+  it("treats labels: null as absent, as before the label checks", () => {
+    const rubric = rubricOf({
+      kind: "boolean",
+      id: "b",
+      label: "B",
+      labels: null,
+    } as unknown as RubricCriterion);
+    expect(validateRubric(rubric)).toEqual({ valid: true });
+    expect(scoreRubric(rubric, {}).status).toBe("scored");
+    expect(getRubricScorerCompletion(rubric, {}).status).toBe("incomplete");
+  });
+
+  it("reports non-string Yes / No labels without throwing", () => {
+    const rubric = rubricOf({
+      kind: "boolean",
+      id: "b",
+      label: "B",
+      labels: { true: 5, false: null },
+    } as unknown as RubricCriterion);
+    expect(invalidIssues(rubric).map((i) => [i.code, i.field])).toEqual([
+      ["empty-label", "true-label"],
+      ["empty-label", "false-label"],
+    ]);
+  });
+
+  it("reports a null anchor label at its index", () => {
+    const rubric = rubricOf(
+      numeric("a", {
+        anchors: [
+          { value: 1, label: "Low" },
+          { value: 5, label: null as unknown as string },
+        ],
+      }),
+    );
+    expect(invalidIssues(rubric)).toMatchObject([
+      { code: "empty-label", field: "anchor-label", index: 1 },
+    ]);
+  });
+
   it("still accepts a rubric with no label of its own", () => {
     expect(validateRubric({ id: "r", criteria: [numeric("a")] })).toEqual({
       valid: true,
@@ -523,7 +565,18 @@ describe("issue locations and empty labels", () => {
     ];
     const counts: Record<string, number> = {};
     for (const rubric of cases) {
-      for (const code of issueCodes(rubric)) counts[code] = (counts[code] ?? 0) + 1;
+      for (const issue of invalidIssues(rubric)) {
+        counts[issue.code] = (counts[issue.code] ?? 0) + 1;
+        // The location contract: criterion-level issues carry their position,
+        // and anchor / option fields carry the index.
+        const rubricLevel =
+          issue.code === "empty-rubric-id" || issue.code === "no-criteria";
+        expect(typeof issue.criterionIndex === "number").toBe(!rubricLevel);
+        const indexed =
+          issue.field?.startsWith("anchor-") === true ||
+          issue.field?.startsWith("option-") === true;
+        expect(issue.index !== undefined).toBe(indexed);
+      }
     }
     // Captured by running these same cases against validateRubric before this change.
     expect(counts).toEqual({
