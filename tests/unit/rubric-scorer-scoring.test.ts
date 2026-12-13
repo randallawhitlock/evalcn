@@ -475,3 +475,37 @@ describe("numeric overflow", () => {
     expect(result.status === "scored" && result.aggregate).toBeCloseTo(2 / 3, 12);
   });
 });
+
+describe("prototype-named criterion ids", () => {
+  for (const id of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    it(`reads "${id}" from own keys only`, () => {
+      const rubric = rubricOf(numeric(id));
+      expect(getRubricScorerCompletion(rubric, {})).toEqual({
+        status: "incomplete",
+        unscored: [id],
+      });
+      expect(getRubricScorerDecision(rubric, {})).toBeNull();
+      const own: RubricScorerValue = Object.fromEntries([
+        [id, { answer: { status: "scored", value: 5 }, rationale: " why " }],
+      ]);
+      expect(getRubricScorerCompletion(rubric, own)).toEqual({ status: "complete" });
+      expect(getRubricScorerDecision(rubric, own)?.criteria[0]).toMatchObject({
+        criterionId: id,
+        normalized: 1,
+        rationale: "why",
+      });
+    });
+  }
+});
+
+describe("untyped ids", () => {
+  it("reports null and undefined ids as empty, without throwing", () => {
+    for (const bad of [null, undefined, 5]) {
+      const rubric = { id: "r", criteria: [numeric(bad as unknown as string)] };
+      expect(issueCodes(rubric)).toContain("empty-criterion-id");
+      const noId = { id: bad as unknown as string, criteria: [numeric("a")] };
+      expect(issueCodes(noId)).toContain("empty-rubric-id");
+      expect(scoreRubric(rubric, {}).status).toBe("invalid-rubric");
+    }
+  });
+});

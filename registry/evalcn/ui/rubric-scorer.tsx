@@ -42,7 +42,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import {
-  getRubricScorerCompletion,
+  completionFromScore,
   getRubricScorerDecision,
   scoreRubric,
   type AnswerIssue,
@@ -167,7 +167,11 @@ function valueOf(
   value: RubricScorerValue,
   criterionId: string,
 ): CriterionValue {
-  return value[criterionId] ?? UNSCORED;
+  // Own keys only: an id such as "constructor" must not read an inherited
+  // member of Object.prototype.
+  return Object.prototype.hasOwnProperty.call(value, criterionId)
+    ? (value[criterionId] ?? UNSCORED)
+    : UNSCORED;
 }
 
 /** Decimal places needed to write n exactly, including exponent forms such as 1e-7. */
@@ -559,8 +563,11 @@ function CriterionFields({
               // must not block a parent form over an off-step value.
               step="any"
               value={
+                // A number, never a string: React compares a number input's
+                // value loosely against a number, but strictly against a
+                // string, which rewrites "1.0" to "1" and mangles "1.05".
                 answer.status === "scored" && typeof answer.value === "number"
-                  ? String(answer.value)
+                  ? answer.value
                   : ""
               }
               onChange={(event) => {
@@ -622,7 +629,8 @@ function CriterionFields({
             focusRing,
           )}
         >
-          Clear answer
+          Clear answer{" "}
+          <span className="sr-only">for {criterion.label}</span>
         </button>
       )}
 
@@ -724,8 +732,8 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   const didSubmit = current?.status === "done" && current.value === value;
   const isDisabled = disabled || isSubmitting;
 
-  const completion = getRubricScorerCompletion(rubric, value);
   const score = scoreRubric(rubric, value);
+  const completion = completionFromScore(rubric, score);
   const canSubmit = !isDisabled && completion.status === "complete";
 
   // The failed submission whose focus has been dealt with.
@@ -955,7 +963,7 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
       >
         {body}
 
-        {current?.status === "error" && (
+        {current?.status === "error" && !isSubmitting && (
           <p
             role="alert"
             data-slot="rubric-scorer-error"
@@ -1020,8 +1028,8 @@ export function RubricScorerResult({
 }: RubricScorerResultProps): React.JSX.Element {
   const id = useId();
   const headingId = `${id}-heading`;
-  const completion = getRubricScorerCompletion(rubric, value);
   const score = scoreRubric(rubric, value);
+  const completion = completionFromScore(rubric, score);
 
   const shell = (children: ReactNode) => (
     <div
