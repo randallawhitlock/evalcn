@@ -145,11 +145,23 @@ export function ConfidenceRating(
   const externalSubmitting =
     props.mode === "embedded" ? false : (props.submitting ?? false);
 
-  const id = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
+  const legendId = `${id}-legend`;
+  const legendRef = useRef<HTMLLegendElement>(null);
   const groupName = `${id}-level`;
   const levelMessageId = `${id}-level-message`;
   const reasonId = `${id}-reason`;
   const reasonMessageId = `${id}-reason-message`;
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    const legend = legendRef.current;
+    if (legend && legend.id !== legendId) setIdsDiffer(true);
+  }, [legendId]);
 
   const [attempted, setAttempted] = useState(false);
   const [status, setStatus] = useState<"idle" | "pending" | "error" | "saved">("idle");
@@ -332,7 +344,11 @@ export function ConfidenceRating(
         aria-describedby={levelDescribedBy}
         className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
       >
-        <legend className="mb-2 max-w-full min-w-0 p-0 text-sm font-medium [overflow-wrap:anywhere]">
+        <legend
+          ref={legendRef}
+          id={legendId}
+          className="mb-2 max-w-full min-w-0 p-0 text-sm font-medium [overflow-wrap:anywhere]"
+        >
           {label}
           {required ? " (required)" : ""}
         </legend>

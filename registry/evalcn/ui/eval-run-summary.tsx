@@ -29,7 +29,7 @@
  * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
 
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -176,7 +176,21 @@ function CountsBar({ counts, cases }: { counts: EvalRunCounts; cases: number }):
 export function EvalRunSummary(props: EvalRunSummaryProps): React.JSX.Element {
   const { label, run, erroredCases, passRateTolerance, className } = props;
   const baseline = props.baseline ?? null;
-  const headingId = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
+  const headingId = `${id}-heading`;
+  const labelledRef = useRef<HTMLElement | null>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    const labelled = labelledRef.current;
+    if (labelled && labelled.getAttribute("aria-labelledby") !== headingId) {
+      setIdsDiffer(true);
+    }
+  }, [headingId]);
 
   const model = buildEvalRunSummary({ run, baseline, erroredCases, passRateTolerance });
 
@@ -210,7 +224,7 @@ export function EvalRunSummary(props: EvalRunSummaryProps): React.JSX.Element {
     .join(" ");
 
   return (
-    <section aria-labelledby={headingId} className={cn("@container space-y-4 text-card-foreground", WRAP, className)}>
+    <section ref={labelledRef} aria-labelledby={headingId} className={cn("@container space-y-4 text-card-foreground", WRAP, className)}>
       <header className="space-y-1">
         <h2 id={headingId} className="text-lg font-semibold">
           {label}

@@ -30,7 +30,7 @@
  */
 
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -136,8 +136,24 @@ export function ExpectedActual({
   limits,
   className,
 }: ExpectedActualProps) {
-  const headingId = useId();
-  const captionId = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
+  const headingId = `${id}-heading`;
+  const captionId = `${id}-caption`;
+  const labelledRef = useRef<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    // The heading, where nothing is labelled by it yet.
+    const shown =
+      labelledRef.current?.getAttribute("aria-labelledby") ?? headingRef.current?.id;
+    if (shown !== undefined && shown !== headingId && shown !== captionId) setIdsDiffer(true);
+  }, [headingId, captionId]);
+
   const [showMatches, setShowMatches] = useState(defaultShowMatches);
   const maxRowsLimit = limits?.maxRows;
   const maxValueLimit = limits?.maxValueLength;
@@ -154,14 +170,14 @@ export function ExpectedActual({
 
   const rootClass = cn("@container rounded-xl border bg-card text-card-foreground", className);
   const heading = (
-    <h2 id={headingId} className="text-base font-semibold">
+    <h2 ref={headingRef} id={headingId} className="text-base font-semibold">
       {label}
     </h2>
   );
 
   if (result.status === "invalid") {
     return (
-      <section data-slot="expected-actual" aria-labelledby={headingId} className={rootClass}>
+      <section ref={labelledRef} data-slot="expected-actual" aria-labelledby={headingId} className={rootClass}>
         <div className="space-y-3 p-4 @min-[32rem]:p-6">
           {heading}
           <div role="alert" className="space-y-1 text-sm text-destructive">
@@ -182,7 +198,7 @@ export function ExpectedActual({
 
   if (result.status === "too-large") {
     return (
-      <section data-slot="expected-actual" aria-labelledby={headingId} className={rootClass}>
+      <section ref={labelledRef} data-slot="expected-actual" aria-labelledby={headingId} className={rootClass}>
         <div className="space-y-3 p-4 @min-[32rem]:p-6">
           {heading}
           <p role="alert" className="text-sm text-destructive">
@@ -247,6 +263,9 @@ export function ExpectedActual({
       ) : (
         <>
           <div
+            ref={(element) => {
+              labelledRef.current = element;
+            }}
             role="region"
             aria-labelledby={captionId}
             tabIndex={0}

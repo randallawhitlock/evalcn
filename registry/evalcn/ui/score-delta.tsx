@@ -29,7 +29,7 @@
  * Keep this notice below "use client": the shadcn CLI drops comments above it.
  */
 
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -108,7 +108,21 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
   const baselineLabel = props.baselineLabel ?? "baseline";
   const layout = props.layout ?? "inline";
   const precision = props.kind === "share" ? props.precision : undefined;
-  const labelId = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
+  const labelId = `${id}-label`;
+  const labelledRef = useRef<HTMLDivElement>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    const labelled = labelledRef.current;
+    if (labelled && labelled.getAttribute("aria-labelledby") !== labelId) {
+      setIdsDiffer(true);
+    }
+  }, [labelId]);
 
   const result = getScoreDelta({ label, value, baseline, kind, direction, tolerance, precision });
   const name = typeof label === "string" && label.trim() !== "" ? label : "";
@@ -196,6 +210,7 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
 
   return (
     <div
+      ref={labelledRef}
       role="group"
       aria-labelledby={labelId}
       className={cn("@container h-full space-y-1 rounded-xl border bg-card p-4 text-card-foreground", className)}

@@ -469,7 +469,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const externalSubmitting = props.mode === "embedded" ? false : (props.submitting ?? false);
   const showValidation = props.mode === "embedded" ? (props.showValidation ?? false) : false;
 
-  const id = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
   const headingId = `${id}-heading`;
   const listHeadingId = `${id}-spans`;
   const summaryId = `${id}-summary`;
@@ -497,6 +499,19 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // source can tell where focus was just before it without reading the DOM
   // while rendering.
   const focusInside = useRef(false);
+
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    // In embedded mode the root carries the name instead.
+    const labelled = formRef.current ?? rootRef.current;
+    if (labelled && labelled.getAttribute("aria-labelledby") !== headingId) {
+      setIdsDiffer(true);
+    }
+  }, [headingId]);
 
   const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingSelection | null>(null);
@@ -1059,6 +1074,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         onBlur={handleRootBlur}
       >
         <form
+          ref={formRef}
           aria-labelledby={headingId}
           aria-busy={isSubmitting}
           onSubmit={handleSubmit}
