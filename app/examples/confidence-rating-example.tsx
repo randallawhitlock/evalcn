@@ -23,14 +23,30 @@ import {
   confidenceMetadata,
   confidenceQueueItems,
   describedConfidenceScale,
+  longLabelConfidenceScale,
 } from "../../fixtures/confidence";
 import type { ConfidenceQueueItem } from "../../fixtures/types";
 import { createFakeReviewBackend } from "../../fixtures/fake-review-backend";
 
+/**
+ * "described" has levels with descriptions, "long" has long unbroken labels,
+ * and "invalid" is a one-level scale, which the component rejects.
+ */
+type ConfidenceScaleName = "default" | "described" | "long" | "invalid";
+
+const longLabel = "Confidence_in_this_review_".repeat(4);
+
+const scales = {
+  default: undefined,
+  described: describedConfidenceScale,
+  long: longLabelConfidenceScale,
+  // The rule names a level that isn't there, so the reason is long too.
+  invalid: longLabelConfidenceScale.slice(0, 1),
+} as const;
+
 export interface ConfidenceRatingExampleProps {
   layout: "alone" | "queue";
-  /** "described" uses a scale whose levels carry descriptions. */
-  scale: "default" | "described";
+  scale: ConfidenceScaleName;
   /** Container width in pixels, or null to fill the available width. */
   width: number | null;
   /** Make saving take a moment, when alone. */
@@ -87,19 +103,20 @@ export function ConfidenceRatingExample({
   );
 }
 
-function Alone({ scale, slow }: { scale: "default" | "described"; slow: boolean }) {
+function Alone({ scale, slow }: { scale: ConfidenceScaleName; slow: boolean }) {
   const [value, setValue] = useState<ConfidenceRatingValue>(EMPTY_CONFIDENCE_VALUE);
   const [saved, setSaved] = useState<ConfidenceRatingDecision | null>(null);
   const described = scale === "described";
+  const long = scale === "long" || scale === "invalid";
 
   return (
     <>
       <ConfidenceRating
-        label="Confidence in this review"
+        label={long ? longLabel : "Confidence in this review"}
         value={value}
         onValueChange={setValue}
-        scale={described ? describedConfidenceScale : undefined}
-        reason={{ requiredAtOrBelow: "fair" }}
+        scale={scales[scale]}
+        reason={{ requiredAtOrBelow: scale === "invalid" ? longLabel : long ? "low" : "fair" }}
         // The default scale keeps its own id. A scale with other levels gets another.
         scaleId={described ? "evalcn-confidence-5-described" : "evalcn-confidence-5"}
         onSubmit={async (decision) => {

@@ -350,7 +350,9 @@ function RubricIssues({
       <p className="font-medium">This rubric cannot be used.</p>
       <ul className="list-disc space-y-1 pl-5">
         {issues.map((issue, index) => (
-          <li key={index}>{issue.message}</li>
+          <li key={index} className="[overflow-wrap:anywhere]">
+            {issue.message}
+          </li>
         ))}
       </ul>
     </div>
@@ -388,7 +390,7 @@ function Context({
           data-slot="rubric-scorer-response"
           className="min-w-0 rounded-lg border p-4"
         >
-          <h3 className="mb-3 text-sm font-semibold">
+          <h3 className="mb-3 text-sm font-semibold [overflow-wrap:anywhere]">
             {response.label ?? "Response"}
           </h3>
           <div
@@ -595,7 +597,7 @@ function CriterionFields({
       aria-describedby={criterion.description ? descriptionId : undefined}
       className="min-w-0 space-y-3 rounded-lg border p-4"
     >
-      <legend className="px-1 text-sm font-medium">
+      <legend className="max-w-full min-w-0 px-1 text-sm font-medium [overflow-wrap:anywhere]">
         <span id={labelId}>{criterion.label}</span>{" "}
         <span className="font-normal text-muted-foreground">
           ({required ? "required" : "optional"})
@@ -755,14 +757,17 @@ function CriterionFields({
           id={issueId(index)}
           role="alert"
           data-slot="rubric-scorer-issue"
-          className="text-sm text-destructive"
+          className="text-sm text-destructive [overflow-wrap:anywhere]"
         >
           {issue.message}
         </p>
       ))}
 
       <div className="space-y-1">
-        <label htmlFor={rationaleId} className="block text-sm font-medium">
+        <label
+          htmlFor={rationaleId}
+          className="block text-sm font-medium [overflow-wrap:anywhere]"
+        >
           Rationale for {criterion.label}{" "}
           <span className="font-normal text-muted-foreground">(optional)</span>
         </label>
@@ -958,7 +963,7 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
         id={headingId}
         // Takes focus after a submit, when submit itself can't.
         tabIndex={isForm ? -1 : undefined}
-        className={cn("rounded-sm text-lg font-semibold", focusRing)}
+        className={cn("rounded-sm text-lg font-semibold [overflow-wrap:anywhere]", focusRing)}
       >
         {rubric.label ?? "Score against the rubric"}
       </h2>
@@ -1090,11 +1095,11 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <p
               id={statusId}
               data-slot="rubric-scorer-status"
-              className="text-sm"
+              className="text-sm [overflow-wrap:anywhere]"
             >
               {statusText}
             </p>
@@ -1159,7 +1164,7 @@ export function RubricScorerResult({
         aria-labelledby={headingId}
         className="space-y-5 p-4 @min-[32rem]:p-6"
       >
-        <h2 id={headingId} className="text-lg font-semibold">
+        <h2 id={headingId} className="text-lg font-semibold [overflow-wrap:anywhere]">
           {rubric.label ?? "Rubric result"}
         </h2>
         {children}
@@ -1195,7 +1200,7 @@ export function RubricScorerResult({
               data-slot="rubric-scorer-result-criterion"
               className="min-w-0 space-y-1 rounded-lg border p-4"
             >
-              <dt className="text-sm font-medium">{criterion.label}</dt>
+              <dt className="text-sm font-medium [overflow-wrap:anywhere]">{criterion.label}</dt>
               <dd className="text-sm [overflow-wrap:anywhere]">
                 Answer: {describeAnswer(criterion, current.answer)}
               </dd>
@@ -1215,7 +1220,7 @@ export function RubricScorerResult({
                 </dd>
               )}
               {issues.map((issue, index) => (
-                <dd key={index} className="text-sm text-destructive">
+                <dd key={index} className="text-sm text-destructive [overflow-wrap:anywhere]">
                   {issue.message}
                 </dd>
               ))}

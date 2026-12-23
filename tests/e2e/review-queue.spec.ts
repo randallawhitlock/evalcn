@@ -259,6 +259,17 @@ test.describe("Review Queue", () => {
     await expect(itemRegion(page, 1)).toBeFocused();
   });
 
+  test("wraps a long unbroken label and message in a 320px container", async ({ page }) => {
+    await gotoExample(page, { width: "320", long: "1" });
+    await page.getByRole("button", { name: "Save and continue" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: /not complete/ })).toBeVisible();
+
+    const { scrollWidth, clientWidth } = await page
+      .locator('[data-slot="review-queue"]')
+      .evaluate(({ scrollWidth, clientWidth }) => ({ scrollWidth, clientWidth }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+
   test("fits a 320px container", async ({ page }) => {
     await gotoExample(page, { width: "320" });
 

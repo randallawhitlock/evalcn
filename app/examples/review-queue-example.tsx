@@ -28,6 +28,8 @@ export interface ReviewQueueExampleProps {
   failIds: readonly string[];
   /** Pass `isDirty`, so leaving an item with an unsaved draft asks first. */
   trackDirty: boolean;
+  /** Use a label and a not-complete message with no place to break. */
+  longText: boolean;
 }
 
 interface Draft {
@@ -53,6 +55,7 @@ export function ReviewQueueExample({
   shortcuts,
   failIds,
   trackDirty,
+  longText,
 }: ReviewQueueExampleProps) {
   const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
   const [statuses, setStatuses] = useState<ReviewStatuses>(initialStatuses);
@@ -98,7 +101,7 @@ export function ReviewQueueExample({
         style={width === null ? undefined : { width: `${width}px`, maxWidth: "100%" }}
       >
         <ReviewQueue
-          label="Synthetic review queue"
+          label={longText ? "Synthetic_review_queue_".repeat(5) : "Synthetic review queue"}
           items={items}
           activeId={activeId}
           onActiveIdChange={(id) => setActiveId(id)}
@@ -134,7 +137,12 @@ export function ReviewQueueExample({
               rationale: draft.rationale,
             }).complete
               ? { complete: true }
-              : { complete: false, message: "Choose a preference to save." };
+              : {
+                  complete: false,
+                  message: longText
+                    ? "Choose_a_preference_".repeat(5)
+                    : "Choose a preference to save.",
+                };
           }}
           onComplete={async (item) => {
             const draft = draftOf(item.id);

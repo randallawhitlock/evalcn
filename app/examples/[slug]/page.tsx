@@ -78,6 +78,8 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   shortcuts=1                         turn the keyboard shortcuts on
  *   fail=<itemId>                       the fake backend rejects this item's
  *                                       save; an id from fixtures/review-items.ts
+ *   long=1                              a long unbroken queue label and
+ *                                       not-complete message
  *   dirty=1                             report an item as dirty while its
  *                                       draft differs from what was last saved
  *
@@ -137,9 +139,12 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       Review Queue pairing an embedded Rubric
  *                                       Scorer with an embedded Confidence
  *                                       Rating; default alone
- *   scale=default|described             alone only: the default five-level
- *                                       scale, or one whose levels carry
- *                                       descriptions; default default
+ *   scale=default|described|long|invalid
+ *                                       alone only: the default five-level
+ *                                       scale, one whose levels carry
+ *                                       descriptions, one with long unbroken
+ *                                       labels, or an invalid one with a long
+ *                                       label; default default
  *   slow=1                              alone only: saving takes a moment
  * Saved decisions show as JSON in data-testid="saved".
  */
@@ -435,6 +440,7 @@ function ReviewQueuePage({ query }: { query: SearchParams }) {
         shortcuts={parseFlag(single(query, "shortcuts"))}
         failIds={failIds}
         trackDirty={parseFlag(single(query, "dirty"))}
+        longText={parseFlag(single(query, "long"))}
       />
     </main>
   );
@@ -566,8 +572,15 @@ function ConfidenceRatingPage({ query }: { query: SearchParams }) {
   if (layoutParam !== "alone" && layoutParam !== "queue") notFound();
 
   const scaleParam = single(query, "scale") ?? "default";
-  if (scaleParam !== "default" && scaleParam !== "described") notFound();
-  if (scaleParam === "described" && layoutParam !== "alone") notFound();
+  if (
+    scaleParam !== "default" &&
+    scaleParam !== "described" &&
+    scaleParam !== "long" &&
+    scaleParam !== "invalid"
+  ) {
+    notFound();
+  }
+  if (scaleParam !== "default" && layoutParam !== "alone") notFound();
 
   return (
     <main

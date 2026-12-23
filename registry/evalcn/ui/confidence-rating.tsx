@@ -281,8 +281,8 @@ export function ConfidenceRating(
   if (issues.length > 0) {
     return (
       <div data-slot="confidence-rating" className={rootClass}>
-        <p className="px-4 pt-4 text-sm font-medium">{label}</p>
-        <div role="alert" className="flex flex-col gap-1 p-4 text-sm text-destructive">
+        <p className="px-4 pt-4 text-sm font-medium [overflow-wrap:anywhere]">{label}</p>
+        <div role="alert" className="flex flex-col gap-1 p-4 text-sm text-destructive [overflow-wrap:anywhere]">
           {issues.map((issue, index) => (
             <p key={index}>{describeConfidenceIssue(issue)}</p>
           ))}
@@ -304,7 +304,7 @@ export function ConfidenceRating(
         aria-describedby={levelDescribedBy}
         className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
       >
-        <legend className="mb-2 p-0 text-sm font-medium">
+        <legend className="mb-2 max-w-full min-w-0 p-0 text-sm font-medium [overflow-wrap:anywhere]">
           {label}
           {required ? " (required)" : ""}
         </legend>
@@ -317,7 +317,9 @@ export function ConfidenceRating(
                 data-slot="confidence-rating-level"
                 data-selected={selected ? "" : undefined}
                 className={cn(
-                  "relative flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-md text-sm @xs:flex-1",
+                  // Breaking a word is a last resort: "anywhere" would let the
+                  // segments shrink below their words instead of wrapping.
+                  "relative flex min-h-11 max-w-full cursor-pointer flex-col justify-center gap-0.5 rounded-md text-sm [overflow-wrap:break-word] @xs:flex-1",
                   "has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
                   "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
                   selected
@@ -349,7 +351,7 @@ export function ConfidenceRating(
                       <path d="M3 8.5l3.5 3.5L13 4.5" />
                     </svg>
                   )}
-                  {level.label}
+                  <span className="min-w-0">{level.label}</span>
                 </span>
                 {level.description && (
                   <span className="text-xs text-muted-foreground">

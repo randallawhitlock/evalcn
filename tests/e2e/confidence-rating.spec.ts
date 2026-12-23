@@ -109,6 +109,43 @@ test.describe("Confidence Rating", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("wraps long unbroken labels in a 320px container", async ({ page }) => {
+    await gotoExample(page, { width: "320", scale: "long" });
+    await pickLevel(page, /^Low/);
+    await expectNoHorizontalOverflow(page);
+    // Side by side in a wider container, too.
+    await gotoExample(page, { width: "500", scale: "long" });
+    await pickLevel(page, /^Low/);
+    await expectNoHorizontalOverflow(page);
+
+    await gotoExample(page, { width: "320", scale: "invalid" });
+    await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("never breaks a word that fits, at any width", async ({ page }) => {
+    for (const width of ["320", "400", "500", "600", "700"]) {
+      await gotoExample(page, { width });
+      const broken = await page.locator("fieldset label").evaluateAll((labels) =>
+        labels.flatMap((label) => {
+          const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+          const found: string[] = [];
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            for (const word of (node.textContent ?? "").matchAll(/\S+/g)) {
+              const range = document.createRange();
+              range.setStart(node, word.index);
+              range.setEnd(node, word.index + word[0].length);
+              if (range.getClientRects().length > 1) found.push(word[0]);
+            }
+          }
+          return found;
+        })
+      );
+      expect.soft(broken, `${width}px`).toEqual([]);
+    }
+  });
+
   test("returns focus to Save after a slow save", async ({ page }) => {
     await gotoExample(page, { slow: "1" });
     await pickLevel(page, "Certain");

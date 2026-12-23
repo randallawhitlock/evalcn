@@ -398,7 +398,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   );
 
   const heading = (
-    <h2 id={headingId} className="text-base font-semibold">
+    <h2
+      id={headingId}
+      className="text-base font-semibold [overflow-wrap:anywhere]"
+    >
       {label}
     </h2>
   );
@@ -412,7 +415,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       >
         <div className="space-y-3 p-4 @min-[32rem]:p-6">
           {heading}
-          <div role="alert" className="space-y-1 text-sm text-destructive">
+          <div role="alert" className="space-y-1 text-sm text-destructive [overflow-wrap:anywhere]">
             {configErrors.map((error, index) => (
               <p key={index}>{describeConfigError(error)}</p>
             ))}
@@ -894,7 +897,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           {renderItem(activeItem, context)}
         </section>
         {activeError !== undefined && (
-          <p role="alert" className="text-sm text-destructive">
+          <p
+            role="alert"
+            className="text-sm text-destructive [overflow-wrap:anywhere]"
+          >
             {activeError}
           </p>
         )}

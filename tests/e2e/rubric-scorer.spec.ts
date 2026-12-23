@@ -160,6 +160,22 @@ test.describe("Rubric Scorer", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("wraps long unbroken labels and messages in a 320px container", async ({ page }) => {
+    await gotoExample(page, { width: "320", fixture: "long-labels" });
+    await expect(page.getByRole("heading", { name: /^Rubricunbroken/ })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    // The result shows the label as a term, and an answer's issue message.
+    await gotoExample(page, { width: "320", fixture: "long-labels", readonly: "1" });
+    await expect(page.getByText(/is not one of the options/)).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    // Every reason an invalid rubric is rejected for.
+    await gotoExample(page, { width: "320", fixture: "long-invalid" });
+    await expect(page.getByText(/must be a finite number, 0 or above/).first()).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+
   test("fits a 320px container with the unmapped rubric", async ({ page }) => {
     await gotoExample(page, { width: "320", fixture: "unmapped" });
 
