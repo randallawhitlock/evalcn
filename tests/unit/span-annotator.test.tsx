@@ -434,6 +434,14 @@ describe("SpanAnnotator", () => {
     expect(onChange).toHaveBeenLastCalledWith([before, existing, after]);
   });
 
+  it("shows an alert, not a crash, when the source text isn't a string", () => {
+    for (const bad of [undefined, null, 42]) {
+      const { unmount } = render(<Harness source={{ ...source, text: bad as unknown as string }} />);
+      expect(screen.getByRole("alert")).toHaveTextContent("The source text has to be a string.");
+      unmount();
+    }
+  });
+
   it("shows span issues in an alert, draws no highlights and blocks submit", async () => {
     const user = userEvent.setup();
     const stale: Span = { ...spanOver("1990", "error"), revision: "r1" };

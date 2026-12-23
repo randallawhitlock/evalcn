@@ -1333,6 +1333,7 @@ type SpanAnnotatorCompletion =
 type SpanConfigIssue =
   | { code: "empty-source-id" }
   | { code: "empty-revision" }
+  | { code: "invalid-text" }
   | { code: "no-tags" }
   | { code: "empty-tag-id"; index: number }
   | { code: "duplicate-tag-id"; tagId: string }
@@ -4043,8 +4044,9 @@ export const componentDocs = {
             <code>text</code>, a non-blank <code>revision</code> and an
             optional <code>label</code> for the heading. An empty{" "}
             <code>text</code> is allowed and shows &quot;Empty response&quot;.
-            An id or revision that is empty or only whitespace is rejected
-            with an alert that says why. A new <code>id</code> or{" "}
+            An id or revision that is empty or only whitespace, or a{" "}
+            <code>text</code> that isn&apos;t a string, is rejected with an
+            alert that says why. A new <code>id</code> or{" "}
             <code>revision</code> starts afresh, even when the text is the
             same: the selection is dropped, keyboard mode ends and the last
             announcement is cleared. If that removes or disables the control
