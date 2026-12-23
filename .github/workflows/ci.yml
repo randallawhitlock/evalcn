@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        prefs: [base]
+        prefs: [base, mask, pw166]
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - if: matrix.prefs == 'pw166'
+        run: pnpm add -D @playwright/test@1.66.1
       - run: pnpm exec playwright install --with-deps firefox
       - run: pnpm build
       - name: probes
@@ -27,8 +29,8 @@ jobs:
           mkdir -p /tmp/cores && chmod 777 /tmp/cores
           sudo sysctl -w kernel.core_pattern=/tmp/cores/core.%e.%p fs.suid_dumpable=1
           ulimit -c unlimited
-          VARIANT=${{ matrix.prefs }} DEBUG=pw:browser pnpm exec playwright test -c diag.config.ts --repeat-each=8 > /tmp/out.log 2>&1 || true
-          VARIANT=${{ matrix.prefs }} pnpm exec playwright test -c diag.config.ts --repeat-each=8 --reporter=json 2>/dev/null > /tmp/out.json || true
+          VARIANT=${{ matrix.prefs }} DEBUG=pw:browser pnpm exec playwright test -c diag.config.ts --repeat-each=2 > /tmp/out.log 2>&1 || true
+          VARIANT=${{ matrix.prefs }} pnpm exec playwright test -c diag.config.ts --repeat-each=25 --reporter=json 2>/dev/null > /tmp/out.json || true
           node -e '
             const c={};const w=s=>{(s.suites??[]).forEach(w);(s.specs??[]).forEach(p=>p.tests.forEach(t=>t.results.forEach(r=>{const k=(c[p.title]??={n:0,crash:0,other:0});k.n++;if(r.status!=="passed"){const m=JSON.stringify(r.errors);/crash/i.test(m)?k.crash++:k.other++}})))};
             w(JSON.parse(require("fs").readFileSync("/tmp/out.json")));
@@ -38,13 +40,4 @@ jobs:
         run: |
           grep -i "signal\|crash\|assert\|MOZ_" /tmp/out.log | sort | uniq -c | sort -rn | head -20 | cut -c1-300
           ls -la /tmp/cores | head; sudo dmesg | grep -i "segfault\|traps" | tail -12
-          sudo apt-get install -y gdb >/dev/null
-          FF=$(ls -d ~/.cache/ms-playwright/firefox-*/firefox)
-          grep "\[diag\] anchored" /tmp/out.log | sort | uniq -c
-          file $FF/libxul.so; cat $FF/application.ini | head -20; ls $FF | head -40
-          sudo chmod a+r /tmp/cores/*; i=0
-          for c in /tmp/cores/*; do i=$((i+1)); mv "$c" /tmp/cores/dump$i; done
-          for c in $(ls -rt /tmp/cores/dump* | head -8); do
-            echo "=== $c"
-            gdb -batch -ex "set pagination off" -ex "p \$_siginfo._sifields._sigfault" -ex "info registers" -ex "x/14i \$pc-28" -ex "bt 45" -ex "info sharedlibrary xul" $FF/firefox $c 2>&1 | grep -v "New LWP\|^warning" | head -130
-          done
+          grep '\[diag\]' /tmp/out.log | sort | uniq -c
