@@ -263,6 +263,28 @@ describe("ModelLeaderboard", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  it("gives the focusable scroll region a visible focus ring", () => {
+    render(<ModelLeaderboard {...base} />);
+    expect(screen.getByRole("region")).toHaveClass("focus-visible:ring-2", "focus-visible:ring-ring");
+  });
+
+  it("alerts on malformed entries instead of throwing", () => {
+    const bad = entries.map((e) => (e.id === "b" ? { ...e, metrics: null, sampleCount: "5" } : e)) as unknown as LeaderboardEntry[];
+    render(<ModelLeaderboard {...base} entries={bad} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/metrics of "b"/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/sample count of "b"/);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("shows No interval when the interval is left out", () => {
+    const loose = entries.map((e) =>
+      e.id === "b" ? { ...e, metrics: { score: { value: 0.8 }, latency: { value: 100 } } } : e,
+    ) as unknown as LeaderboardEntry[];
+    render(<ModelLeaderboard {...base} entries={loose} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByText("No interval").length).toBeGreaterThan(0);
+  });
+
   it("says so when there are no entries", () => {
     render(<ModelLeaderboard {...base} entries={[]} />);
     expect(screen.getByText("No models to show yet.")).toBeInTheDocument();

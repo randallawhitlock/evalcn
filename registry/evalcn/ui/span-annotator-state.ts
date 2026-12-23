@@ -68,6 +68,7 @@ export interface SpanRange {
 export type SpanConfigIssue =
   | { code: "empty-source-id" }
   | { code: "empty-revision" }
+  | { code: "invalid-text" }
   | { code: "no-tags" }
   | { code: "empty-tag-id"; index: number }
   | { code: "duplicate-tag-id"; tagId: string }
@@ -112,6 +113,8 @@ export function validateSpanConfig(
   // Blank means empty or whitespace only. A valid id is never trimmed.
   if (isBlank(source.id)) issues.push({ code: "empty-source-id" });
   if (isBlank(source.revision)) issues.push({ code: "empty-revision" });
+  // The empty string is a valid text. Anything that isn't a string is not.
+  if (typeof source.text !== "string") issues.push({ code: "invalid-text" });
   if (tags.length === 0) issues.push({ code: "no-tags" });
 
   const ids = new Set<string>();
@@ -160,6 +163,8 @@ export function validateSpans(
   spans: SpanAnnotatorValue,
 ): readonly SpanIssue[] {
   const issues: SpanIssue[] = [];
+  // Not a string is reported by validateSpanConfig. Here it only keeps this from throwing.
+  const text = typeof source.text === "string" ? source.text : "";
   const tagIds = new Set(tags.map((tag) => tag.id));
   const seen = new Set<string>();
   const clean: Span[] = [];
@@ -192,15 +197,15 @@ export function validateSpans(
       });
     } else if (!Number.isInteger(span.start) || !Number.isInteger(span.end)) {
       issues.push({ code: "non-integer-offset", spanId: span.id });
-    } else if (span.start < 0 || span.end > source.text.length) {
+    } else if (span.start < 0 || span.end > text.length) {
       issues.push({ code: "out-of-range", spanId: span.id });
     } else if (span.start >= span.end) {
       issues.push({ code: "empty-span", spanId: span.id });
-    } else if (source.text.slice(span.start, span.end) !== span.quote) {
+    } else if (text.slice(span.start, span.end) !== span.quote) {
       issues.push({ code: "quote-mismatch", spanId: span.id });
-    } else if (splitsSurrogatePair(source.text, span.start)) {
+    } else if (splitsSurrogatePair(text, span.start)) {
       issues.push({ code: "splits-surrogate-pair", spanId: span.id, edge: "start" });
-    } else if (splitsSurrogatePair(source.text, span.end)) {
+    } else if (splitsSurrogatePair(text, span.end)) {
       issues.push({ code: "splits-surrogate-pair", spanId: span.id, edge: "end" });
     } else if (!tagIds.has(span.tagId)) {
       issues.push({ code: "unknown-tag", spanId: span.id, tagId: span.tagId });
@@ -229,6 +234,8 @@ export function describeSpanConfigIssue(issue: SpanConfigIssue): string {
       return "The source text needs an id.";
     case "empty-revision":
       return "The source text needs a revision.";
+    case "invalid-text":
+      return "The source text has to be a string.";
     case "no-tags":
       return "Add at least one tag to annotate with.";
     case "empty-tag-id":

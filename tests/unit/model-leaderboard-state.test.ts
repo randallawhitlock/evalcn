@@ -292,3 +292,58 @@ describe("metric ids that match Object.prototype members", () => {
     expect(getEntryMetric(entry("b", 2), id)).toBeUndefined();
   });
 });
+
+describe("validateLeaderboard untyped input", () => {
+  const loose = (value: unknown) => value as never;
+
+  it("counts a missing interval as null", () => {
+    const e = entry("a", 1, { metrics: { score: loose({ value: 0.5 }) } });
+    expect(validateLeaderboard({ entries: [e], metrics })).toEqual([]);
+    const noValue = entry("a", 1, { metrics: { score: loose({ value: null }) } });
+    expect(validateLeaderboard({ entries: [noValue], metrics })).toEqual([]);
+  });
+
+  it("rejects a missing, string, fractional or negative sample count, and accepts null and 0", () => {
+    const bad = [undefined, "12", 1.5, -1].map((sampleCount, i) => entry(`e${i}`, i + 1, { sampleCount: loose(sampleCount) }));
+    expect(validateLeaderboard({ entries: bad, metrics })).toEqual(
+      bad.map((e) => ({ type: "invalid-sample-count", entryId: e.id })),
+    );
+    expect(validateLeaderboard({ entries: [entry("a", 1, { sampleCount: null }), entry("b", 2, { sampleCount: 0 })], metrics })).toEqual([]);
+  });
+
+  it("rejects metrics that isn't an object, never throwing", () => {
+    for (const bad of [null, undefined, 5, "x", [] as unknown]) {
+      const e = entry("a", 1, { metrics: loose(bad) });
+      expect(validateLeaderboard({ entries: [e], metrics }), String(bad)).toEqual([{ type: "invalid-entry-metrics", entryId: "a" }]);
+    }
+  });
+
+  it("rejects a metric entry that isn't an object, never throwing or showing NaN", () => {
+    for (const bad of [null, 5, "x", true]) {
+      const e = entry("a", 1, { metrics: { score: loose(bad) } });
+      expect(validateLeaderboard({ entries: [e], metrics }), String(bad)).toEqual([
+        { type: "invalid-metric-value", entryId: "a", metricId: "score" },
+      ]);
+    }
+  });
+
+  it("rejects an unknown metric direction", () => {
+    const odd = [{ ...metrics[0], direction: loose("sideways") }, { ...metrics[1], direction: loose(undefined) }];
+    expect(validateLeaderboard({ entries: [], metrics: odd })).toEqual([
+      { type: "invalid-direction", metricId: "score" },
+      { type: "invalid-direction", metricId: "latency" },
+    ]);
+  });
+
+  it("describes the new errors in words", () => {
+    expect(describeLeaderboardError({ type: "invalid-entry-metrics", entryId: "a" })).toBe(
+      'The metrics of "a" have to be an object that maps metric ids to values.',
+    );
+    expect(describeLeaderboardError({ type: "invalid-metric-value", entryId: "a", metricId: "m" })).toBe(
+      'The value of "m" for "a" has to be an object with a value and an interval.',
+    );
+    expect(describeLeaderboardError({ type: "invalid-direction", metricId: "m" })).toBe(
+      'The metric "m" has to be higher-is-better or lower-is-better.',
+    );
+  });
+});

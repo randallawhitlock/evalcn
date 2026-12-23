@@ -127,6 +127,21 @@ describe("span annotator state", () => {
     ]);
   });
 
+  it("reports source text that isn't a string as invalid-text, never throwing", () => {
+    for (const bad of [null, undefined, 5, {}, ["x"]]) {
+      const broken = { ...source, text: bad as unknown as string };
+      expect(validateSpanConfig(broken, tags)).toEqual([{ code: "invalid-text" }]);
+      expect(getSpanAnnotatorCompletion(broken, tags, [])).toEqual({
+        status: "invalid-config",
+        issues: [{ code: "invalid-text" }],
+      });
+      expect(getSpanAnnotatorDecision(broken, tags, [])).toBeNull();
+      expect(() => validateSpans(broken, tags, [])).not.toThrow();
+    }
+    expect(validateSpanConfig({ ...source, text: "" }, tags)).toEqual([]);
+    expect(describeSpanConfigIssue({ code: "invalid-text" })).toBe("The source text has to be a string.");
+  });
+
   it("reports a non-string id, revision, label or code from an untyped caller instead of throwing", () => {
     for (const bad of [null, undefined, 5]) {
       // An untyped caller, such as plain JavaScript or JSON, can pass anything.
