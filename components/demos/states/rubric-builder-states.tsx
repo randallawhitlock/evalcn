@@ -77,12 +77,32 @@ interface Script {
 function Scripted({ script, children }: { script: (script: Script) => Promise<void>; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const alive = useRef(false);
+  const stepping = useRef(false);
   const started = useRef(false);
+  const scrollStart = useRef({ x: 0, y: 0 });
 
+  // Everything the script adds to the page goes when the state does, not when
+  // a step ends: a step can outlast the page, and a test's window with it.
   useEffect(() => {
+    const root = ref.current;
+    if (root === null) return;
     alive.current = true;
+    if (!started.current) scrollStart.current = { x: window.scrollX, y: window.scrollY };
+
+    // The builder moves focus into a confirmation, and focus() scrolls it
+    // into view. Give both back as they happen, before anything is painted.
+    const drop = (event: FocusEvent) => {
+      if (stepping.current && event.target instanceof HTMLElement) event.target.blur();
+    };
+    const restore = () => {
+      if (stepping.current) window.scrollTo(scrollStart.current.x, scrollStart.current.y);
+    };
+    root.addEventListener("focusin", drop);
+    window.addEventListener("scroll", restore);
     return () => {
       alive.current = false;
+      root.removeEventListener("focusin", drop);
+      window.removeEventListener("scroll", restore);
     };
   }, []);
 
@@ -90,31 +110,21 @@ function Scripted({ script, children }: { script: (script: Script) => Promise<vo
     const root = ref.current;
     if (root === null || started.current) return;
     started.current = true;
-    // Kept, because a step can outlast the page, and a test's window with it.
-    const view = window;
-    const { scrollX, scrollY } = view;
 
+    // Once the state is gone, the scroll position belongs to the next page.
+    const restore = () => {
+      if (alive.current) window.scrollTo(scrollStart.current.x, scrollStart.current.y);
+    };
     const step = async (action: () => void) => {
       if (!alive.current || !root.isConnected) return;
-      // Once the state is gone, the scroll position belongs to the next page.
-      const restore = () => {
-        if (alive.current) view.scrollTo(scrollX, scrollY);
-      };
-      // The builder moves focus into a confirmation, and focus() scrolls it
-      // into view. Give both back as they happen, before anything is painted.
-      const drop = (event: FocusEvent) => {
-        if (event.target instanceof HTMLElement) event.target.blur();
-      };
-      root.addEventListener("focusin", drop);
-      view.addEventListener("scroll", restore);
+      stepping.current = true;
       try {
         action();
         // At once, before the next state on the page notes where it was.
         restore();
         await new Promise((resolve) => setTimeout(resolve, 50));
       } finally {
-        root.removeEventListener("focusin", drop);
-        view.removeEventListener("scroll", restore);
+        stepping.current = false;
         restore();
       }
     };
