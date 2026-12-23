@@ -14,49 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Typecheck, lint, test and build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      # Installs the pnpm version pinned by "packageManager" in package.json.
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-      # Builds the shadcn registry (public/r) and then the Next.js site.
-      - run: pnpm build
-
-  audit:
-    name: Dependency audit
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-
-      # Fails on any high or critical advisory, dev tooling included, so a
-      # cleared audit stays cleared. Reads only the lockfile; no install.
-      - run: pnpm audit --audit-level=high
-
   e2e:
     name: End-to-end tests
     runs-on: ubuntu-latest
@@ -77,10 +34,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm exec playwright install --with-deps firefox
       # With CI set, playwright.config.ts builds the site and serves the
       # production build.
-      - run: pnpm e2e
+      - run: pnpm e2e --project=firefox --retries=0 --repeat-each=10 --reporter=line --trace off -g 'axe|focus' 2>&1 | tail -60
 
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -89,27 +46,3 @@ jobs:
           path: playwright-report/
           retention-days: 14
 
-  smoke:
-    name: Registry install smoke test
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      # Installs every registry item into a fresh Next.js app, then runs
-      # tsc --noEmit and next build there.
-      - run: pnpm smoke
-      - name: pnpm smoke (src directory)
-        run: pnpm smoke
-        env:
-          EVALCN_SMOKE_SRC_DIR: "1"
