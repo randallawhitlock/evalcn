@@ -168,7 +168,7 @@ const addButtonClass = cn(
 
 /** Move and remove: there are many of them, so they stay quiet until hovered or focused. */
 const quietButtonClass = cn(
-  "min-h-11 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
+  "min-h-11 rounded-md px-2 py-2 text-sm whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
   focusRing,
 );
 
@@ -603,7 +603,7 @@ function MoveAndRemove({
   const rest = which.slice(noun.length + 1);
 
   return (
-    <div className="-mx-3 flex flex-wrap">
+    <div className="-mx-2 flex shrink-0">
       <button
         id={`${id}-up`}
         type="button"
@@ -628,7 +628,9 @@ function MoveAndRemove({
         onClick={onRemove}
         className={quietButtonClass}
       >
-        Remove {noun} <span className="sr-only">{rest}</span>
+        {/* The noun is still read out in a narrow container, where it isn't drawn. */}
+        Remove <span className="@max-[40rem]:sr-only">{noun}</span>{" "}
+        <span className="sr-only">{rest}</span>
       </button>
     </div>
   );
@@ -754,7 +756,7 @@ interface CriterionEditorProps {
   issues: readonly RubricBuilderIssue[];
   disabled: boolean;
   /** The open confirmation, when it is about this criterion, and where it goes. */
-  confirmation: { at: "type" | "criterion" | { itemKey: string }; element: ReactNode } | null;
+  confirmation: { at: "criterion" | { itemKey: string }; element: ReactNode } | null;
   onChange: (next: CriterionDraft) => void;
   /** The person left the Label field. Returns whether that fills a blank id. */
   onLabelLeft: () => boolean;
@@ -913,6 +915,14 @@ function CriterionEditor({
             onChange({ ...criterion, allowNotApplicable })
           }
         />
+        {(criterion.kind === "boolean" || criterion.kind === "categorical") && (
+          <CheckboxField
+            text="Counts toward the score"
+            suffix={suffix}
+            checked={criterion.scored}
+            onChange={(scored) => onChange({ ...criterion, scored })}
+          />
+        )}
       </div>
     </div>
   );
@@ -923,8 +933,11 @@ function CriterionEditor({
     itemIndex: number,
     fields: ReactNode,
   ) => (
-    <li key={item.key} className="space-y-2 border-t pt-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 pr-3">
+    <li
+      key={item.key}
+      className="space-y-2 border-t pt-2 first:border-t-0 first:pt-0"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
         <p className="text-sm font-medium">
           {noun === "anchor" ? "Anchor" : "Option"} {itemIndex + 1}
         </p>
@@ -945,23 +958,10 @@ function CriterionEditor({
     </li>
   );
 
-  const countsField = (
-    scored: boolean,
-    onScoredChange: (scored: boolean) => void,
-  ) => (
-    <div>
-      <CheckboxField
-        text="Counts toward the score"
-        suffix={suffix}
-        checked={scored}
-        onChange={onScoredChange}
-      />
-      {scored && (
-        <p className="text-xs text-muted-foreground">
-          Each score is a number from 0 to 1.
-        </p>
-      )}
-    </div>
+  const scoreRange = (
+    <p className="text-xs text-muted-foreground">
+      Each score is a number from 0 to 1.
+    </p>
   );
 
   const addItem = (noun: "anchor" | "option") => (
@@ -1153,9 +1153,7 @@ function CriterionEditor({
         <p className="text-xs text-muted-foreground">
           Leave both labels blank to use Yes and No.
         </p>
-        {countsField(criterion.scored, (scored) =>
-          onChange({ ...criterion, scored }),
-        )}
+        {criterion.scored && scoreRange}
         {criterion.scored && (
           <div className={fieldGridClass}>
             <TextField
@@ -1185,9 +1183,7 @@ function CriterionEditor({
   } else if (criterion.kind === "categorical") {
     details = (
       <>
-        {countsField(criterion.scored, (scored) =>
-          onChange({ ...criterion, scored }),
-        )}
+        {criterion.scored && scoreRange}
         {criterion.options.length > 0 && (
           <ol className="space-y-3">
             {criterion.options.map((option, itemIndex) => {
@@ -1274,10 +1270,23 @@ function CriterionEditor({
       aria-describedby={unplaced.length > 0 ? `${id}-general` : undefined}
       className="min-w-0 rounded-lg border p-4"
     >
-      <legend className="max-w-full px-1 text-sm font-semibold [overflow-wrap:anywhere]">
+      {/* Floated, a legend is laid out like any other block, so the actions
+          can sit beside it. A long label pushes them below. */}
+      <legend className="float-left max-w-full py-3 pr-4 text-sm font-semibold [overflow-wrap:anywhere]">
         Criterion {n}: {name}
       </legend>
-      <div className="space-y-4">
+      <div className="float-left clear-both @min-[40rem]:float-right @min-[40rem]:clear-none">
+        <MoveAndRemove
+          id={id}
+          noun="criterion"
+          which={`criterion ${n}, ${name}`}
+          index={index}
+          total={total}
+          onMove={onMove}
+          onRemove={onRemove}
+        />
+      </div>
+      <div className="clear-both space-y-4 pt-2">
         {unplaced.length > 0 && (
           <div
             id={`${id}-general`}
@@ -1292,23 +1301,11 @@ function CriterionEditor({
             ))}
           </div>
         )}
-        {confirmation?.at === "type" && confirmation.element}
+        {confirmation?.at === "criterion" && confirmation.element}
         {common}
         {details !== null && (
           <div className="space-y-4 border-t pt-4">{details}</div>
         )}
-        {confirmation?.at === "criterion" && confirmation.element}
-        <div className="border-t pt-2">
-          <MoveAndRemove
-            id={id}
-            noun="criterion"
-            which={`criterion ${n}, ${name}`}
-            index={index}
-            total={total}
-            onMove={onMove}
-            onRemove={onRemove}
-          />
-        </div>
       </div>
     </fieldset>
   );
@@ -2048,9 +2045,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     if (pendingEdit?.criterionKey !== criterion.key) return null;
     const words = describePendingEdit(pendingEdit, criterion, index);
     if (words === null) return null;
-    const { action, itemKey } = pendingEdit;
-    const at: "type" | "criterion" | { itemKey: string } =
-      action !== "remove" ? "type" : itemKey === null ? "criterion" : { itemKey };
+    const { itemKey } = pendingEdit;
+    const at: "criterion" | { itemKey: string } = itemKey === null ? "criterion" : { itemKey };
     return {
       at,
       element: (
