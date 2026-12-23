@@ -2083,3 +2083,28 @@ describe("SpanAnnotator keyboard textarea", () => {
     expect(tagButton("UNS Unsupported claim")).toBeEnabled();
   });
 });
+
+describe("SpanAnnotator with a consumer's own submitting state", () => {
+  it("never claims success when onSubmit returns nothing", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    function Driven() {
+      const [submitting, setSubmitting] = useState(false);
+      finish = () => setSubmitting(false);
+      return (
+        <Harness
+          initial={[]}
+          submitting={submitting}
+          onSubmit={() => setSubmitting(true)}
+        />
+      );
+    }
+    render(<Driven />);
+    await user.click(submit());
+    await waitFor(() => expect(submit()).toBeDisabled());
+    // The consumer's save failed. The component was never told.
+    await act(async () => finish());
+    expect(submit()).toBeEnabled();
+    expect(screen.queryByText("Annotations submitted.")).not.toBeInTheDocument();
+  });
+});

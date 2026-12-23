@@ -10,6 +10,9 @@ import {
 } from "../../registry/evalcn/ui/rubric-scorer";
 import type { RubricFixture } from "../../fixtures/rubrics";
 
+/** "keep" and "next" take 60ms. "slow" takes 600ms, then keeps the answers. */
+type AfterSubmit = "keep" | "next" | "slow";
+
 export interface RubricScorerExampleProps {
   fixture: RubricFixture;
   /** Container width in pixels, or null to fill the available width. */
@@ -17,7 +20,9 @@ export interface RubricScorerExampleProps {
   /** Show the read-only result of the fixture's partial value instead. */
   readOnly: boolean;
   /** Make submitting take a moment, then keep the answers or go to a next response. */
-  after?: "keep" | "next";
+  after?: AfterSubmit;
+  /** Change the response id alone on a window event, as a background update would. */
+  swap: boolean;
 }
 
 /**
@@ -30,6 +35,7 @@ export function RubricScorerExample({
   width,
   readOnly,
   after,
+  swap,
 }: RubricScorerExampleProps) {
   const [value, setValue] = useState<RubricScorerValue>({});
   const [submitted, setSubmitted] = useState<RubricScorerDecision | null>(null);
@@ -38,8 +44,15 @@ export function RubricScorerExample({
   /** How many times onSubmit was called. */
   const [submits, setSubmits] = useState(0);
 
+  useEffect(() => {
+    if (!swap) return;
+    const next = () => setRound((current) => current + 1);
+    window.addEventListener("evalcn:next-response", next);
+    return () => window.removeEventListener("evalcn:next-response", next);
+  }, [swap]);
+
   async function submit(decision: RubricScorerDecision) {
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await new Promise((resolve) => setTimeout(resolve, after === "slow" ? 600 : 60));
     setSubmitted(decision);
     if (after === "next") {
       setValue({});

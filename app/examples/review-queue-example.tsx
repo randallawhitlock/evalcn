@@ -30,6 +30,8 @@ export interface ReviewQueueExampleProps {
   trackDirty: boolean;
   /** Use a label and a not-complete message with no place to break. */
   longText: boolean;
+  /** Add a control of the consumer's own to each item. */
+  plusButton: boolean;
 }
 
 interface Draft {
@@ -56,6 +58,7 @@ export function ReviewQueueExample({
   failIds,
   trackDirty,
   longText,
+  plusButton,
 }: ReviewQueueExampleProps) {
   const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
   const [statuses, setStatuses] = useState<ReviewStatuses>(initialStatuses);
@@ -63,6 +66,8 @@ export function ReviewQueueExample({
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
   const [saved, setSaved] = useState<Readonly<Record<string, Draft>>>({});
   const [decisions, setDecisions] = useState<readonly PairwiseDecision[]>([]);
+
+  const [presses, setPresses] = useState(0);
 
   // Lets tests wait for hydration before they interact with the controls.
   const [hydrated, setHydrated] = useState(false);
@@ -162,21 +167,32 @@ export function ReviewQueueExample({
           renderItem={(item, context) => {
             const draft = draftOf(item.id);
             return (
-              <PairwiseCompare
-                mode="embedded"
-                title={item.title}
-                prompt={item.prompt}
-                responseA={item.responseA}
-                responseB={item.responseB}
-                value={draft.value}
-                onValueChange={(value) => setDraft(item.id, { ...draft, value })}
-                rationale={draft.rationale}
-                onRationaleChange={(rationale) =>
-                  setDraft(item.id, { ...draft, rationale })
-                }
-                showValidation={context.showValidation}
-                disabled={context.disabled}
-              />
+              <>
+                <PairwiseCompare
+                  mode="embedded"
+                  title={item.title}
+                  prompt={item.prompt}
+                  responseA={item.responseA}
+                  responseB={item.responseB}
+                  value={draft.value}
+                  onValueChange={(value) => setDraft(item.id, { ...draft, value })}
+                  rationale={draft.rationale}
+                  onRationaleChange={(rationale) =>
+                    setDraft(item.id, { ...draft, rationale })
+                  }
+                  showValidation={context.showValidation}
+                  disabled={context.disabled}
+                />
+                {plusButton && (
+                  <button
+                    type="button"
+                    className="mt-2 min-h-11 rounded-md border border-input px-3"
+                    onClick={() => setPresses((current) => current + 1)}
+                  >
+                    Plus {presses}
+                  </button>
+                )}
+              </>
             );
           }}
         />

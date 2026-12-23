@@ -758,14 +758,14 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
     // Focus stays on, or comes back to, the submit button, so a held Enter
-    // would save item after item. One press counts once. In a text area or editor a held
-    // Enter still adds lines.
+    // would save item after item. One press counts once. An input submits the
+    // form too. Anything else in the item is the consumer's own.
     if (
       event.repeat &&
       event.key === "Enter" &&
       !event.nativeEvent.isComposing &&
-      !(event.target instanceof HTMLTextAreaElement) &&
-      !(event.target instanceof HTMLElement && event.target.isContentEditable)
+      (event.target === submitRef.current ||
+        event.target instanceof HTMLInputElement)
     ) {
       event.preventDefault();
       return;

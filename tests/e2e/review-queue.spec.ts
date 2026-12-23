@@ -82,6 +82,18 @@ async function openItemList(page: Page) {
   return details;
 }
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Review Queue", () => {
   test("completes the whole queue with the keyboard alone", async ({ page }) => {
     await gotoExample(page);
@@ -257,6 +269,13 @@ test.describe("Review Queue", () => {
     await button(/^Undo/).focus();
     for (let presses = 0; presses < 6; presses++) await page.keyboard.press("Enter");
     await expect(itemRegion(page, 1)).toBeFocused();
+  });
+
+  test("leaves a held Enter to the consumer's own controls", async ({ page }) => {
+    await gotoExample(page, { plus: "1" });
+    await page.getByRole("button", { name: /^Plus/ }).focus();
+    await holdEnter(page);
+    await expect(page.getByRole("button", { name: "Plus 25" })).toBeVisible();
   });
 
   test("wraps a long unbroken label and message in a 320px container", async ({ page }) => {

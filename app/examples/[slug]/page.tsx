@@ -68,7 +68,10 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   fixture=<id>                        an id from fixtures/rubrics.ts;
  *                                       default is the first rubric
  *   readonly=1                          show the read-only result
- *   after=keep|next                     as for pairwise-compare
+ *   after=keep|next|slow                as for pairwise-compare; slow is keep
+ *                                       with a 600ms submit
+ *   swap=1                              an "evalcn:next-response" event on
+ *                                       window changes the response id alone
  *
  * review-queue accepts width, theme and:
  *   state=fresh|partly-done|finished|empty|invalid
@@ -80,6 +83,8 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       save; an id from fixtures/review-items.ts
  *   long=1                              a long unbroken queue label and
  *                                       not-complete message
+ *   plus=1                              add a button to each item that counts
+ *                                       its own presses
  *   dirty=1                             report an item as dirty while its
  *                                       draft differs from what was last saved
  *
@@ -119,6 +124,7 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       CRLF line endings); default 0. Each
  *                                       source starts with its own spans.
  *   required=1                          require at least one span to submit
+ *   instant=1                           submit at once, not after a moment
  *   fail=1                              the first submit rejects; later ones
  *                                       succeed
  *   revise=1                            a CustomEvent "evalcn:span-revision"
@@ -374,7 +380,12 @@ function RubricScorerPage({ query }: { query: SearchParams }) {
         fixture={fixture}
         width={parseWidth(single(query, "width"))}
         readOnly={parseFlag(single(query, "readonly"))}
-        after={parseAfter(single(query, "after"))}
+        after={
+          single(query, "after") === "slow"
+            ? "slow"
+            : parseAfter(single(query, "after"))
+        }
+        swap={parseFlag(single(query, "swap"))}
       />
     </main>
   );
@@ -442,6 +453,7 @@ function ReviewQueuePage({ query }: { query: SearchParams }) {
         failIds={failIds}
         trackDirty={parseFlag(single(query, "dirty"))}
         longText={parseFlag(single(query, "long"))}
+        plusButton={parseFlag(single(query, "plus"))}
       />
     </main>
   );
@@ -693,6 +705,7 @@ function SpanAnnotatorPage({ query }: { query: SearchParams }) {
         initialValue={initialValue}
         required={parseFlag(single(query, "required"))}
         fail={parseFlag(single(query, "fail"))}
+        instant={parseFlag(single(query, "instant"))}
         revise={parseFlag(single(query, "revise"))}
       />
     </main>
