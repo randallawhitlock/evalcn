@@ -371,10 +371,16 @@ test.describe("Rubric Builder", () => {
     await noSidewaysScroll(page);
 
     // Add one of each kind, with a long label, then show problems and open a confirmation.
-    for (const kind of ["Y", "C", "N"]) {
-      await page.getByRole("combobox", { name: "Type of the new criterion" }).focus();
-      await page.keyboard.type(kind);
+    // By name, not by typed letter: Firefox and WebKit join letters typed close
+    // together, so "Y" then "C" would search for "YC" and leave Yes / No chosen.
+    for (const [index, kind] of ["Yes / No", "Choice", "Number scale"].entries()) {
+      await page
+        .getByRole("combobox", { name: "Type of the new criterion" })
+        .selectOption({ label: kind });
       await button(page, "Add criterion").click();
+      const type = page.getByRole("combobox", { name: `Type, criterion ${index + 4}` });
+      await expect(type.locator("option:checked")).toHaveText(kind);
+      await expect(field(page, `Label, criterion ${index + 4}`)).toBeFocused();
       await page.keyboard.type("A long label that has to wrap rather than push the page wider than its container");
     }
     await save(page).click();
