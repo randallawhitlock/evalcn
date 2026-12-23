@@ -402,6 +402,8 @@ const itemDomId = (criterionId: string, index: number) =>
   `${criterionId}-i${index}`;
 
 /** The first that can take focus: enabled, and not in a closed criterion. */
+function T(m: string) { if (typeof window !== "undefined") (window as unknown as { log?: string[] }).log?.push(`${performance.now().toFixed(1)}   >> ${m}`); }
+
 function firstEnabled(
   doc: Document,
   ids: readonly string[],
@@ -1916,6 +1918,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   }, [publishedRubric, value]);
   const shares = useMemo(() => getWeightShares(value), [value]);
 
+  T(`render n=${value.criteria.length} pendingEdit=${pendingEdit !== null}`);
+  useEffect(() => { T(`passive n=${value.criteria.length} find=${pendingFocus.current !== null} region=${regionRef.current !== null}`); });
   const isPending = status === "pending";
   const isSaving = isPending || externalSubmitting;
   const isDisabled = disabled || isSaving;
@@ -1945,6 +1949,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     const doc = regionRef.current?.ownerDocument;
     if (find === null || !doc) return;
     const target = find(doc, criteria);
+    T(`effect n=${criteria.length} target=${target?.id ?? "null"} add=${doc.getElementById(`${id}-add`)?.matches(":disabled")}/${doc.getElementById(`${id}-add`)?.matches("[hidden] *")}`);
     if (target === null) return;
     pendingFocus.current = null;
     target.focus();
@@ -2084,6 +2089,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   }
 
   function removeCriterion(removed: CriterionDraft) {
+    T(`removeCriterion ${removed.label} n=${criteria.length} idx=${criteria.indexOf(removed)}`);
     const index = criteria.indexOf(removed);
     // The next criterion takes its place. Without one, the previous, then Add.
     const base = criterionDomId(id, Math.min(index, criteria.length - 2));
@@ -2152,6 +2158,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
 
   // ── Destructive edits ─────────────────────────────────────────────
   function applyEdit(edit: PendingEdit) {
+    T("applyEdit");
     setPendingEdit(null);
     const criterion = criteria.find((c) => c.key === edit.criterionKey);
     if (criterion === undefined) return;

@@ -310,7 +310,7 @@ test.describe("Rubric Builder", () => {
     await expect(page.getByRole("group", { name: /^Criterion \d+:/ })).toHaveCount(0);
     await page.waitForTimeout(500);
     const state = await page.evaluate(() => ({ active: document.activeElement?.outerHTML.slice(0, 200), groups: [...document.querySelectorAll("fieldset")].length, log: (window as unknown as { log: string[] }).log.slice(-34) }));
-    if (!state.active?.includes("-add")) console.log("[diag] " + JSON.stringify(state, null, 1));
+    console.log((state.active?.includes("-add") ? "[ok] " : "[diag] ") + JSON.stringify(state, null, 1));
     await expect(button(page, "Add criterion")).toBeFocused();
   });
 
