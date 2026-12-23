@@ -799,7 +799,7 @@ interface EvalMatrixColumn {
   label: string;
   direction: MetricDirection;
   format: (value: number) => string;
-  threshold?: { value: number; label: string };
+  threshold?: { value: number; label: string } | null; // null counts as no threshold
 }
 
 // A missing value is null, never 0.
@@ -830,6 +830,7 @@ type EvalMatrixConfigError =
   | { type: "duplicate-cell"; rowId: string; columnId: string }
   | { type: "non-finite-value"; rowId: string; columnId: string }
   | { type: "invalid-threshold"; columnId: string }
+  | { type: "invalid-direction"; columnId: string }
   | { type: "unknown-sort-column"; columnId: string };`;
 
 const expectedActualUsage = `"use client";
@@ -1022,6 +1023,9 @@ type LeaderboardConfigError =
   | { type: "invalid-rank"; entryId: string; expected: readonly number[] }
   | { type: "invalid-previous-rank"; entryId: string }
   | { type: "invalid-sample-count"; entryId: string }
+  | { type: "invalid-entry-metrics"; entryId: string }
+  | { type: "invalid-metric-value"; entryId: string; metricId: string }
+  | { type: "invalid-direction"; metricId: string }
   | { type: "unknown-metric"; entryId: string; metricId: string }
   | { type: "non-finite-value"; entryId: string; metricId: string }
   | { type: "invalid-interval"; entryId: string; metricId: string }
@@ -3055,7 +3059,7 @@ export const componentDocs = {
       "Sorting reorders the rows for viewing only. Your rows and cells are not changed.",
       "Cells hold plain text from your format function. Treat model-generated text as untrusted, and don't build markup from it.",
       "One sort column at a time, and rows can't be filtered, grouped or resized.",
-      "Invalid configuration is rejected, not repaired: duplicate or empty ids, a cell that points nowhere, a repeated cell, a value that isn't a finite number, a bad threshold and an unknown sort column each show an alert that says why.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty ids, a cell that points nowhere, a repeated cell, a value that isn't a finite number, a bad threshold, an unknown direction and an unknown sort column each show an alert that says why.",
     ],
   },
   "model-leaderboard": {
@@ -3173,8 +3177,11 @@ export const componentDocs = {
             <code>metrics</code> and an optional <code>previousRank</code>.
             Duplicate or empty ids, ranks out of competition order, a metric
             that isn&apos;t listed, a value that isn&apos;t finite and an
-            interval that is reversed or has no value are rejected with an
-            alert that says why.
+            interval that is reversed or has no value, a sample count that
+            isn&apos;t a whole number or null, metrics that aren&apos;t an
+            object and a direction that isn&apos;t higher or lower are
+            rejected with an alert that says why. A missing{" "}
+            <code>interval</code> counts as null.
           </>
         ),
       },
@@ -3316,7 +3323,7 @@ export const componentDocs = {
       "No virtualization. Every row renders, so a very long list is slow. Page or window it yourself.",
       "Labels and formatted values are plain text. Treat model-generated text as untrusted, and don't build markup from it.",
       "One sort at a time, and rows can't be filtered, grouped or selected.",
-      "Invalid configuration is rejected, not repaired: duplicate or empty ids, ranks out of order, a value that isn't a finite number, a reversed interval and an unknown metric each show an alert that says why.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty ids, ranks out of order, a value that isn't a finite number, a reversed interval, a missing or fractional sample count, metrics that aren't an object, an unknown direction and an unknown metric each show an alert that says why.",
     ],
   },
   "score-delta": {
