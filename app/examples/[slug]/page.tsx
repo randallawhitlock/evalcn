@@ -9,8 +9,12 @@ import {
   reviewQueueFixtures,
   reviewQueueStatusFixtures,
 } from "../../../fixtures/review-items";
-import { rubricFixtures } from "../../../fixtures/rubrics";
-import { workbenchItems, workbenchOptionalItems } from "../../../fixtures/workbench-items";
+import { rubricFixtures, rubricHarnessFixtures } from "../../../fixtures/rubrics";
+import {
+  workbenchItems,
+  workbenchNumberItems,
+  workbenchOptionalItems,
+} from "../../../fixtures/workbench-items";
 import {
   spanInitialValues,
   spanSources,
@@ -77,6 +81,9 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       every item completed; default fresh
  *   items=optional                      two rubric items with no required
  *                                       criterion, from workbenchOptionalItems
+ *   items=number                        two items sharing a rubric with an
+ *                                       optional typed number, from
+ *                                       workbenchNumberItems
  *   fail=<itemId>                       the fake backend rejects this item's
  *                                       save; an id from fixtures/workbench-items.ts
  *
@@ -320,7 +327,9 @@ function RubricScorerPage({ query }: { query: SearchParams }) {
   const fixture =
     fixtureParam === undefined
       ? rubricFixtures[0]
-      : rubricFixtures.find((item) => item.id === fixtureParam);
+      : [...rubricFixtures, ...rubricHarnessFixtures].find(
+          (item) => item.id === fixtureParam
+        );
 
   const themeParam = single(query, "theme") ?? "light";
 
@@ -425,8 +434,14 @@ function WorkbenchPage({ query }: { query: SearchParams }) {
   const state = workbenchStates.find((item) => item === stateParam);
 
   const itemsParam = single(query, "items");
-  if (itemsParam !== undefined && itemsParam !== "optional") notFound();
-  const items = itemsParam === "optional" ? workbenchOptionalItems : workbenchItems;
+  const items =
+    itemsParam === undefined
+      ? workbenchItems
+      : itemsParam === "optional"
+        ? workbenchOptionalItems
+        : itemsParam === "number"
+          ? workbenchNumberItems
+          : notFound();
 
   const failParam = single(query, "fail");
   const failIds: string[] = [];

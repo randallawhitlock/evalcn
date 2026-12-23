@@ -409,6 +409,88 @@ function Context({
   );
 }
 
+interface NumberAnswerProps {
+  criterion: NumericCriterion;
+  answer: CriterionAnswer;
+  messageId: string;
+  onAnswer: (answer: CriterionAnswer) => void;
+}
+
+/**
+ * A typed score. The browser reports text it can't read as a number, such as
+ * "1e", as an empty value, so the answer alone can't say it is there. This
+ * reads it from the input and warns while it shows. Remount it to drop it.
+ */
+function NumberAnswer({
+  criterion,
+  answer,
+  messageId,
+  onAnswer,
+}: NumberAnswerProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [unreadable, setUnreadable] = useState(false);
+
+  // The value can also change from outside, which replaces the text.
+  useEffect(() => {
+    setUnreadable(inputRef.current?.validity.badInput ?? false);
+  }, [answer]);
+
+  return (
+    <div>
+      <label className="block text-sm">
+        <span className="mb-1 block">
+          Score from {criterion.min} to {criterion.max}
+        </span>
+        <input
+          ref={inputRef}
+          type="number"
+          min={criterion.min}
+          max={criterion.max}
+          // "any": the scoring never checks step, so native validation
+          // must not block a parent form over an off-step value.
+          step="any"
+          value={
+            // A number, never a string: React compares a number input's
+            // value loosely against a number, but strictly against a
+            // string, which rewrites "1.0" to "1" and mangles "1.05".
+            answer.status === "scored" && typeof answer.value === "number"
+              ? answer.value
+              : ""
+          }
+          aria-invalid={unreadable || undefined}
+          aria-describedby={unreadable ? messageId : undefined}
+          // onChange doesn't fire while the reported value stays empty, as it
+          // does when "e" is the first key. onInput does.
+          onInput={(event) =>
+            setUnreadable(event.currentTarget.validity.badInput)
+          }
+          onChange={(event) => {
+            const typed = event.target.value;
+            onAnswer(
+              typed === "" || Number.isNaN(event.target.valueAsNumber)
+                ? { status: "unscored" }
+                : { status: "scored", value: event.target.valueAsNumber },
+            );
+          }}
+          className={cn(
+            "min-h-11 w-40 rounded-md border bg-background px-3 py-2 text-sm",
+            focusRing,
+          )}
+        />
+      </label>
+      {unreadable && (
+        <p
+          id={messageId}
+          data-slot="rubric-scorer-unreadable"
+          className="mt-1 text-sm text-destructive"
+        >
+          Enter a number.
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface CriterionFieldsProps {
   criterion: RubricCriterion;
   current: CriterionValue;
@@ -416,6 +498,8 @@ interface CriterionFieldsProps {
   missingRequired: boolean;
   disabled: boolean;
   groupId: string;
+  /** Changes with the rubric or response, so typed text never outlives it. */
+  generation: number;
   onChange: (next: CriterionValue) => void;
 }
 
@@ -426,8 +510,12 @@ function CriterionFields({
   missingRequired,
   disabled,
   groupId,
+  generation,
   onChange,
 }: CriterionFieldsProps) {
+  // Counts the times the number input was emptied. As part of its key, it
+  // drops text that never reached the answer.
+  const [resets, setResets] = useState(0);
   const required = criterion.required ?? true;
   const choices = choicesOf(criterion);
   const { answer } = current;
@@ -436,6 +524,12 @@ function CriterionFields({
 
   function setAnswer(next: CriterionAnswer) {
     onChange({ answer: next, rationale: current.rationale });
+  }
+
+  /** Sets an answer that isn't typed, dropping whatever was typed. */
+  function replaceTyped(next: CriterionAnswer) {
+    setResets((count) => count + 1);
+    setAnswer(next);
   }
 
   const isScored = (candidate: number | boolean | string) =>
@@ -556,39 +650,13 @@ function CriterionFields({
             </ul>
           )}
 
-          <label className="block text-sm">
-            <span className="mb-1 block">
-              Score from {criterion.min} to {criterion.max}
-            </span>
-            <input
-              type="number"
-              min={criterion.min}
-              max={criterion.max}
-              // "any": the scoring never checks step, so native validation
-              // must not block a parent form over an off-step value.
-              step="any"
-              value={
-                // A number, never a string: React compares a number input's
-                // value loosely against a number, but strictly against a
-                // string, which rewrites "1.0" to "1" and mangles "1.05".
-                answer.status === "scored" && typeof answer.value === "number"
-                  ? answer.value
-                  : ""
-              }
-              onChange={(event) => {
-                const typed = event.target.value;
-                setAnswer(
-                  typed === "" || Number.isNaN(event.target.valueAsNumber)
-                    ? { status: "unscored" }
-                    : { status: "scored", value: event.target.valueAsNumber },
-                );
-              }}
-              className={cn(
-                "min-h-11 w-40 rounded-md border bg-background px-3 py-2 text-sm",
-                focusRing,
-              )}
-            />
-          </label>
+          <NumberAnswer
+            key={`${generation}-${resets}`}
+            criterion={criterion}
+            answer={answer}
+            messageId={`${groupId}-unreadable`}
+            onAnswer={setAnswer}
+          />
         </div>
       )}
 
@@ -610,7 +678,7 @@ function CriterionFields({
             name={`${groupId}-answer`}
             checked={answer.status === "not-applicable"}
             aria-labelledby={`${groupId}-na-label`}
-            onChange={() => setAnswer({ status: "not-applicable" })}
+            onChange={() => replaceTyped({ status: "not-applicable" })}
             className="size-4 shrink-0 accent-primary"
           />
           <span>
@@ -628,7 +696,7 @@ function CriterionFields({
         <button
           type="button"
           data-slot="rubric-scorer-clear"
-          onClick={() => setAnswer({ status: "unscored" })}
+          onClick={() => replaceTyped({ status: "unscored" })}
           className={cn(
             "min-h-11 rounded-md border px-3 py-2 text-sm hover:bg-accent/50",
             focusRing,
@@ -931,6 +999,7 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
             // Criterion ids can contain spaces, which would split an
             // aria-labelledby reference, so DOM ids use the index.
             groupId={`${id}-criterion-${index}`}
+            generation={generation}
             onChange={(next) => {
               clearError();
               onValueChange({ ...value, [criterion.id]: next });

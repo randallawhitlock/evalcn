@@ -249,3 +249,37 @@ export const rubricFixtures: readonly RubricFixture[] = [
     },
   },
 ];
+
+/** An optional criterion that takes a typed number, for the end-to-end harness. */
+export const optionalNumberRubric: Rubric = {
+  id: "synthetic-optional-number-v1",
+  label: "Optional number (synthetic)",
+  criteria: [
+    {
+      id: "delta",
+      kind: "numeric",
+      label: "Score delta",
+      min: -5000,
+      max: 5000,
+      direction: "higher-is-better",
+      step: 0.01,
+      required: false,
+      allowNotApplicable: true,
+    },
+  ],
+};
+
+/**
+ * Cases only the end-to-end harness loads. Kept apart from rubricFixtures, so
+ * the demo's list stays as it is.
+ */
+export const rubricHarnessFixtures: readonly RubricFixture[] = [
+  {
+    id: "optional-number",
+    label: "Optional number",
+    description: "One optional numeric criterion that takes typed numbers.",
+    rubric: optionalNumberRubric,
+    response: decimalResponse,
+    partialValue: {},
+  },
+];

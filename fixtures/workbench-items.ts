@@ -1,4 +1,5 @@
 import type { Rubric } from "../registry/evalcn/ui/rubric-scorer-scoring";
+import { optionalNumberRubric } from "./rubrics";
 import type { WorkbenchItem } from "../registry/evalcn/ui/human-review-workbench";
 
 /**
@@ -192,3 +193,21 @@ export const workbenchOptionalItems: readonly WorkbenchItem[] = [
     },
   },
 ];
+
+/**
+ * Two items that share one rubric with an optional typed number, so the
+ * end-to-end harness can check that nothing typed for one item shows on the
+ * next. Loaded with items=number.
+ */
+export const workbenchNumberItems: readonly WorkbenchItem[] = [1, 2].map((n) => ({
+  id: `wb-number-${n}`,
+  revision: "r1",
+  kind: "rubric" as const,
+  prompt: `Rewrite headline ${n} so it is shorter.`,
+  response: {
+    id: `wb-number-${n}-r`,
+    label: "Response",
+    content: `Shorter headline ${n}.`,
+  },
+  rubric: optionalNumberRubric,
+}));

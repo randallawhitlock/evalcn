@@ -226,6 +226,36 @@ test.describe("Human Review Workbench", () => {
     });
   });
 
+  test("does not carry unreadable text into the next item with the same rubric", async ({
+    page,
+  }) => {
+    await gotoExample(page, { items: "number" });
+
+    const input = page.getByRole("spinbutton", { name: /Score from/ });
+    const message = page.getByText("Enter a number.", { exact: true });
+
+    await input.pressSequentially("1e");
+    await expect(message).toBeVisible();
+    await page.keyboard.press("Control+Enter");
+
+    const second = page.getByRole("region", { name: "Item 2 of 2" });
+    await expect(second).toBeVisible();
+    await expect(second).toBeFocused();
+    await expect(message).toHaveCount(0);
+    expect(
+      await input.evaluate((element) => (element as HTMLInputElement).validity.badInput)
+    ).toBe(false);
+
+    // An answer still comes back with its item.
+    await input.pressSequentially("-0.5");
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByText("2 of 2 completed")).toBeVisible();
+    await page.getByRole("button", { name: /^Previous item/ }).click();
+    await expect(input).toHaveValue("");
+    await page.getByRole("button", { name: /^Next item/ }).click();
+    await expect(input).toHaveValue("-0.5");
+  });
+
   // All axe rules, including color-contrast, scoped to the harness so that
   // site chrome around it is not part of this component's spec.
   const scan = (page: Page) =>

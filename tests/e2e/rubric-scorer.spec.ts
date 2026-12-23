@@ -269,6 +269,49 @@ test.describe("Rubric Scorer", () => {
     await expect(input).toHaveValue("-0.5");
   });
 
+  test("warns about text that is not a number, and clears it", async ({ page }) => {
+    await gotoExample(page, { fixture: "optional-number" });
+
+    const input = page.getByRole("spinbutton", { name: /Score from/ });
+    const message = page.getByText("Enter a number.", { exact: true });
+    const rawIsBad = () =>
+      input.evaluate((element) => (element as HTMLInputElement).validity.badInput);
+
+    // From empty, where the value never changes, and after a readable number.
+    for (const text of ["e", "1e"]) {
+      await input.pressSequentially(text);
+      expect(await rawIsBad()).toBe(true);
+      await expect(message).toBeVisible();
+      await expect(input).toHaveAttribute("aria-invalid", "true");
+      await expect(input).toHaveAccessibleDescription("Enter a number.");
+
+      await page.getByRole("button", { name: /^Clear answer/ }).click();
+      await expect(message).toHaveCount(0);
+      await expect(input).not.toHaveAttribute("aria-invalid");
+      expect(await rawIsBad()).toBe(false);
+    }
+
+    // "Not applicable" replaces the text too.
+    await input.pressSequentially("1e");
+    await page.locator("label").filter({ hasText: "Not applicable" }).click();
+    await expect(message).toHaveCount(0);
+    expect(await rawIsBad()).toBe(false);
+
+    // The form can't be submitted while the text is there.
+    await input.pressSequentially("1e");
+    await page.keyboard.press("Control+Enter");
+    await expect(message).toBeVisible();
+    await expect(page.getByTestId("submitted")).toHaveText("null");
+
+    // Finishing the number removes the warning and keeps what was typed.
+    await input.pressSequentially("3");
+    await expect(message).toHaveCount(0);
+    await expect(input).toHaveValue("1e3");
+    await expect(input).toBeFocused();
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByTestId("submitted")).toContainText('"value": 1000');
+  });
+
   test("submits with Enter on the focused button and announces success", async ({
     page,
   }) => {
