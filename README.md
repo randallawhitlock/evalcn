@@ -42,7 +42,7 @@ With the default aliases this writes `components/evalcn/pairwise-compare.tsx` an
 
 `pnpm dev`, or `pnpm build` followed by `pnpm start`, serves the site at `http://localhost:3000`:
 
-- `/`: the landing page. It tells one story in three parts, compare, mark up and measure, with live examples on synthetic data, then lists every component. There is no roadmap on it; the roadmap is below.
+- `/`: the landing page. It tells one story in three parts, compare, mark up and measure, with live examples on synthetic data, then lists every component.
 - `/docs/rubric-scorer`: the Rubric Scorer documentation, with a live example on synthetic rubrics. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-scorer.json`; it writes `components/evalcn/rubric-scorer.tsx` and `components/evalcn/rubric-scorer-scoring.ts` and adds no dependencies.
 - `/docs/review-queue`: the Review Queue documentation, with a live example on synthetic response pairs. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/review-queue.json`; it writes `components/evalcn/review-queue.tsx` and `components/evalcn/review-queue-state.ts` and adds no dependencies.
 - `/docs/human-review-workbench`: the Human Review Workbench documentation, with a live example on synthetic pairs and rubric items. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/human-review-workbench.json`; it writes `human-review-workbench.tsx`, `review-queue.tsx`, `review-queue-state.ts`, `pairwise-compare.tsx`, `rubric-scorer.tsx` and `rubric-scorer-scoring.ts` into `components/evalcn/` and adds the `diff` package.
