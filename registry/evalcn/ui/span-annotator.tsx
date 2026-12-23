@@ -462,7 +462,8 @@ function nextPending(
 
 export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const { source, tags, value, onValueChange, required = false, disabled = false, className } = props;
-  const { text } = source;
+  // A text that isn't a string is reported as a config issue; an empty one keeps the hooks below from throwing.
+  const text = typeof source.text === "string" ? source.text : "";
 
   const isForm = props.mode !== "embedded";
   const externalSubmitting = props.mode === "embedded" ? false : (props.submitting ?? false);
@@ -1155,7 +1156,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
             onSelect={handleTextareaSelect}
             onKeyDown={handleTextareaKeyDown}
             className={cn(
-              "block min-h-40 w-full resize-y rounded-lg border bg-background p-3 text-sm leading-7 whitespace-pre-wrap break-words",
+              "block min-h-40 w-full resize-y rounded-lg border border-input bg-background p-3 text-sm leading-7 whitespace-pre-wrap break-words",
               focusRing,
             )}
           />

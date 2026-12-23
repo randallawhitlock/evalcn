@@ -124,6 +124,21 @@ describe("ExpectedActual", () => {
     expect(cell).toHaveTextContent("… 4 more characters not shown");
   });
 
+  it("shows invisible characters as escapes, so near-identical values read as different", () => {
+    render(<ExpectedActual label="Demo" expected="yes" actual={"yes\u200b"} />);
+    const cells = within(bodyRows()[0]).getAllByRole("cell");
+    expect(cells[0]).toHaveTextContent(/^"yes"$/);
+    expect(cells[1]).toHaveTextContent('"yes\\u200b"');
+  });
+
+  it("doesn't cut an invisible-character escape in half", () => {
+    render(<ExpectedActual label="Demo" expected={"ab\u200bc"} actual="z" limits={{ maxValueLength: 6 }} />);
+    const cell = within(bodyRows()[0]).getAllByRole("cell")[0];
+    // "ab then \u200b would need 6 more units; the cut backs up to before the whole escape.
+    expect(cell.querySelector("pre")?.textContent).toBe('"ab');
+    expect(cell).toHaveTextContent("more characters not shown");
+  });
+
   it("serializes like JSON.stringify for plain JSON, keys and -0 included", () => {
     const value = { b: 1, "2": [null, true, -0, "x\"y"], a: { "1": "o", z: [], "": {} }, "a/b": 0.5 };
     render(<ExpectedActual label="Demo" expected={value} actual={1} />);

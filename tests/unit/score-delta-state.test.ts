@@ -61,6 +61,25 @@ describe("getScoreDelta", () => {
     expect(verdict(num({ value: 101, baseline: 100, tolerance: 1 }))).toBe("unchanged");
     expect(verdict(num({ value: 101.01, baseline: 100, tolerance: 1 }))).toBe("better");
   });
+  it("treats a change exactly equal to the tolerance as unchanged, for every whole-percent pair", () => {
+    for (let a = 0; a <= 100; a += 1) {
+      for (let b = 0; b <= 100; b += 1) {
+        const gap = Math.abs(a - b);
+        const at = verdict(share({ value: a / 100, baseline: b / 100, tolerance: gap / 100 }));
+        expect(at, `${a}% vs ${b}% at ${gap} points`).toBe("unchanged");
+        if (gap >= 1) {
+          const under = verdict(share({ value: a / 100, baseline: b / 100, tolerance: (gap - 1) / 100 }));
+          expect(under, `${a}% vs ${b}% at ${gap - 1} points`).not.toBe("unchanged");
+        }
+      }
+    }
+    expect(verdict(share({ value: 0.8, baseline: 0.75, tolerance: 0.05 }))).toBe("unchanged");
+  });
+  it("keeps a huge tolerance from overflowing the slack", () => {
+    const huge = Number.MAX_VALUE;
+    expect(verdict(num({ value: huge, baseline: huge / 2, tolerance: huge / 4 }))).not.toBe("unchanged");
+    expect(verdict(num({ value: huge, baseline: huge / 2, tolerance: huge }))).toBe("unchanged");
+  });
   it("is exact with no tolerance, so float noise isn't unchanged", () => {
     const r = getScoreDelta(share({ value: 0.3, baseline: 0.1 + 0.2 }));
     expect(r).toMatchObject({ status: "compared" });
