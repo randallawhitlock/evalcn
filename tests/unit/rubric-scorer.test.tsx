@@ -667,3 +667,104 @@ describe("RubricScorer ids named like Object.prototype members", () => {
     });
   }
 });
+
+describe("RubricScorer with untyped rubric shapes", () => {
+  const nullScores = {
+    id: "r",
+    criteria: [{ id: "a", kind: "boolean", label: "Cites", scores: null }],
+  } as unknown as Rubric;
+
+  it("marks a boolean with null scores as not part of the aggregate", () => {
+    render(<Harness rubric={nullScores} />);
+    expect(screen.getByText(/Not part of the aggregate/)).toBeInTheDocument();
+    cleanup();
+    render(<RubricScorerResult rubric={nullScores} value={{}} />);
+    expect(screen.getByText("Not part of the aggregate")).toBeInTheDocument();
+  });
+
+  it("shows an alert, not a crash, for an unknown kind and options that are not a list", () => {
+    const bad = {
+      id: "r",
+      criteria: [
+        { id: "a", kind: "slider", label: "A" },
+        { id: "b", kind: "categorical", label: "B", options: null },
+      ],
+    } as unknown as Rubric;
+    render(<Harness rubric={bad} />);
+    expect(within(screen.getByRole("alert")).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+});
+
+describe("RubricScorer invalid answers", () => {
+  it("marks an unscored radio group invalid and links the message to it", async () => {
+    const { container } = render(<Harness mode="embedded" showValidation />);
+    const accuracy = screen.getByRole("radiogroup", { name: /^Accuracy/ });
+    expect(accuracy).toHaveAttribute("aria-invalid", "true");
+    expect(accuracy).toHaveAccessibleDescription("Required, not scored");
+    expect(within(accuracy).getAllByRole("radio")).toHaveLength(3);
+    expect(within(accuracy).queryByRole("textbox")).toBeNull();
+
+    // An optional criterion isn't invalid, and no plain group or radio
+    // carries aria-invalid, which ARIA 1.2 doesn't allow there.
+    expect(screen.getByRole("radiogroup", { name: /^Cites a source/ })).not.toHaveAttribute(
+      "aria-invalid",
+    );
+    expect(container.querySelectorAll("fieldset[aria-invalid], [type=radio][aria-invalid]")).toHaveLength(0);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("links an answer issue to the radio group or the number input", () => {
+    render(
+      <Harness
+        initial={{
+          accuracy: { answer: { status: "scored", value: 9 }, rationale: "" },
+          length: { answer: { status: "scored", value: 150 }, rationale: "" },
+        }}
+      />,
+    );
+    const accuracy = screen.getByRole("radiogroup", { name: /^Accuracy/ });
+    expect(accuracy).toHaveAttribute("aria-invalid", "true");
+    expect(accuracy).toHaveAccessibleDescription(/9 is outside \[1, 3\]/);
+
+    const input = screen.getByRole("spinbutton");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(/150 is outside \[0, 100\]/);
+  });
+
+  it("links the required note to a number input", () => {
+    const required: Rubric = {
+      id: "r",
+      criteria: [{ ...rubric.criteria[3]!, required: true, allowNotApplicable: false }],
+    };
+    render(<Harness rubric={required} mode="embedded" showValidation />);
+    const input = screen.getByRole("spinbutton");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription("Required, not scored");
+  });
+});
+
+describe("RubricScorer with a consumer's own submitting state", () => {
+  it("never claims success when onSubmit returns nothing", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    function Driven() {
+      const [submitting, setSubmitting] = useState(false);
+      finish = () => setSubmitting(false);
+      return (
+        <Harness
+          initial={complete}
+          submitting={submitting}
+          onSubmit={() => setSubmitting(true)}
+        />
+      );
+    }
+    render(<Driven />);
+    await user.click(submit());
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Submitting scores."));
+    // The consumer's save failed. The component was never told.
+    await act(async () => finish());
+    expect(submit()).toBeEnabled();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+});

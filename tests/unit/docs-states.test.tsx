@@ -245,9 +245,9 @@ describe("docs state demos", () => {
     const user = userEvent.setup();
     render(<WorkbenchRejectedSaveState />);
 
-    const accuracy = screen.getByRole("group", { name: /Accuracy/ });
+    const accuracy = screen.getByRole("radiogroup", { name: /Accuracy/ });
     await user.click(within(accuracy).getByRole("radio", { name: /Prefer A/ }));
-    const overall = screen.getByRole("group", { name: /Overall/ });
+    const overall = screen.getByRole("radiogroup", { name: /Overall/ });
     await user.click(within(overall).getByRole("radio", { name: /Prefer B/ }));
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
 
@@ -256,7 +256,7 @@ describe("docs state demos", () => {
     );
     expect(screen.getByRole("region", { name: /^Synthetic workbench, rejected save: Item 2 of \d+$/ })).toBeInTheDocument();
     expect(
-      within(screen.getByRole("group", { name: /Overall/ })).getByRole("radio", {
+      within(screen.getByRole("radiogroup", { name: /Overall/ })).getByRole("radio", {
         name: /Prefer B/,
       })
     ).toBeChecked();
@@ -537,7 +537,7 @@ describe("component docs content", () => {
   it("says the Confidence Rating demo's items are invented, and shows the rubric and the rating together", () => {
     render(<ConfidenceRatingDemo />);
     expect(screen.getByText(/Synthetic data\./)).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Confidence in this review/ })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: /Confidence in this review/ })).toBeInTheDocument();
     expect(screen.getByText("Accuracy")).toBeInTheDocument();
   });
 
@@ -546,7 +546,7 @@ describe("component docs content", () => {
 
     const unrated = render(<ConfidenceUnratedState />);
     expect(screen.getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
-    expect(screen.getByRole("group", { name: /Confidence, nothing picked yet/ })).toHaveAttribute(
+    expect(screen.getByRole("radiogroup", { name: /Confidence, nothing picked yet/ })).toHaveAttribute(
       "aria-invalid",
       "true"
     );
@@ -562,7 +562,7 @@ describe("component docs content", () => {
     expect(screen.getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
     expect(screen.queryByRole("button", { name: /^Clear/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Why?")).toHaveValue("Checked the main points.");
-    expect(screen.getByRole("group", { name: "Confidence, optional" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Confidence, optional" })).toBeInTheDocument();
     await user.click(screen.getAllByRole("radio")[1]);
     await user.click(screen.getByRole("button", { name: /^Clear/ }));
     expect(screen.getByLabelText("Why?")).toHaveValue("Checked the main points.");

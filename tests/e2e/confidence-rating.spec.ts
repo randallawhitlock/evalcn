@@ -53,6 +53,18 @@ async function savedJson(page: Page): Promise<unknown> {
   return JSON.parse(await page.getByTestId("saved").innerText());
 }
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Confidence Rating", () => {
   test("rates confidence with a required reason from the keyboard alone at 320px", async ({
     page,
@@ -60,7 +72,7 @@ test.describe("Confidence Rating", () => {
     await page.setViewportSize({ width: 320, height: 900 });
     await gotoExample(page, { layout: "alone", width: "320" });
 
-    const group = page.getByRole("group", { name: /^Confidence in this review/ });
+    const group = page.getByRole("radiogroup", { name: /^Confidence in this review/ });
     const levels = [
       "Not confident",
       "Slightly confident",
@@ -107,6 +119,90 @@ test.describe("Confidence Rating", () => {
       reason: "Two sources disagree on the date.",
     });
     await expectNoHorizontalOverflow(page);
+  });
+
+  test("wraps long unbroken labels in a 320px container", async ({ page }) => {
+    await gotoExample(page, { width: "320", scale: "long" });
+    await pickLevel(page, /^Low/);
+    await expectNoHorizontalOverflow(page);
+    // Side by side in a wider container, too.
+    await gotoExample(page, { width: "500", scale: "long" });
+    await pickLevel(page, /^Low/);
+    await expectNoHorizontalOverflow(page);
+
+    await gotoExample(page, { width: "320", scale: "invalid" });
+    await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("never breaks a word that fits, at any width", async ({ page }) => {
+    for (const width of ["320", "400", "500", "600", "700"]) {
+      await gotoExample(page, { width });
+      const broken = await page.locator("fieldset label").evaluateAll((labels) =>
+        labels.flatMap((label) => {
+          const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+          const found: string[] = [];
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            for (const word of (node.textContent ?? "").matchAll(/\S+/g)) {
+              const range = document.createRange();
+              range.setStart(node, word.index);
+              range.setEnd(node, word.index + word[0].length);
+              if (range.getClientRects().length > 1) found.push(word[0]);
+            }
+          }
+          return found;
+        })
+      );
+      expect.soft(broken, `${width}px`).toEqual([]);
+    }
+  });
+
+  test("lines up described levels at the top of their segments", async ({ page }) => {
+    await gotoExample(page, { scale: "described", width: "700" });
+    const tops = await page.locator("fieldset label").evaluateAll((labels) =>
+      labels.map((label) => ({
+        row: Math.round(label.getBoundingClientRect().top),
+        text: Math.round(
+          label.querySelectorAll("span")[0].getBoundingClientRect().top -
+            label.getBoundingClientRect().top
+        ),
+      }))
+    );
+    expect(tops).toHaveLength(5);
+    expect(new Set(tops.map(({ row }) => row)).size).toBe(1);
+    expect(new Set(tops.map(({ text }) => text)).size).toBe(1);
+  });
+
+  test("saves once for a held Enter key", async ({ page }) => {
+    for (const params of [{}, { slow: "1" }] as Record<string, string>[]) {
+      for (const from of ["button", "radio"] as const) {
+        await gotoExample(page, params);
+        await pickLevel(page, "Certain");
+        await page
+          .getByRole(from, { name: from === "button" ? "Save" : "Certain" })
+          .focus();
+        await holdEnter(page);
+        await expect
+          .soft(page.getByTestId("saved"), `${from} ${JSON.stringify(params)}`)
+          .toHaveAttribute("data-submits", "1");
+      }
+    }
+
+    const reason = page.getByRole("textbox", { name: "Why?" });
+    await reason.focus();
+    await holdEnter(page);
+    await expect(reason).toHaveValue("\n".repeat(25));
+  });
+
+  test("returns focus to Save after a slow save", async ({ page }) => {
+    await gotoExample(page, { slow: "1" });
+    await pickLevel(page, "Certain");
+    const save = page.getByRole("button", { name: "Save" });
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("saved")).not.toHaveText("null");
+    await expect(save).toBeFocused();
   });
 
   test("completes a queue item only when the rubric and the confidence are both done", async ({
@@ -232,7 +328,7 @@ test.describe("Confidence Rating docs page", () => {
     await page.goto("/docs/confidence-rating");
     await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
     await expect(
-      page.getByRole("group", { name: /Confidence in this review/ })
+      page.getByRole("radiogroup", { name: /Confidence in this review/ })
     ).toBeVisible();
   });
 

@@ -545,6 +545,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // re-renders.
   const submissionLock = useRef<number | null>(null);
 
+  // With its own `submitting`, the consumer knows how its submit went and this
+  // doesn't: onSubmit has already returned. So don't claim it was submitted.
+  if (externalSubmitting && submission?.status === "done") setSubmission(null);
+
   const isSubmitting = current?.status === "pending" || externalSubmitting;
   const didSubmit = current?.status === "done" && current.value === value;
   const isDisabled = disabled || isSubmitting;
@@ -847,6 +851,12 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // plain Enter and Escape. A held key repeats and is ignored, so it can't
   // submit twice.
   function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    // A held plain Enter on submit would press it again and again.
+    if (event.repeat && event.key === "Enter" && event.target === submitRef.current) {
+      event.preventDefault();
+      return;
+    }
+
     if (
       event.nativeEvent.isComposing ||
       // Safari reports the keydown that ends IME composition as 229.

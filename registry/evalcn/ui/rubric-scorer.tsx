@@ -258,7 +258,8 @@ function isUnmapped(criterion: RubricCriterion): boolean {
     case "numeric":
       return false;
     case "boolean":
-      return criterion.scores === undefined;
+      // Untyped data can carry null, which the scoring reads as no mapping.
+      return criterion.scores === undefined || criterion.scores === null;
     case "categorical":
       return criterion.options.some((option) => option.score === undefined);
   }
@@ -349,7 +350,9 @@ function RubricIssues({
       <p className="font-medium">This rubric cannot be used.</p>
       <ul className="list-disc space-y-1 pl-5">
         {issues.map((issue, index) => (
-          <li key={index}>{issue.message}</li>
+          <li key={index} className="[overflow-wrap:anywhere]">
+            {issue.message}
+          </li>
         ))}
       </ul>
     </div>
@@ -387,7 +390,7 @@ function Context({
           data-slot="rubric-scorer-response"
           className="min-w-0 rounded-lg border p-4"
         >
-          <h3 className="mb-3 text-sm font-semibold">
+          <h3 className="mb-3 text-sm font-semibold [overflow-wrap:anywhere]">
             {response.label ?? "Response"}
           </h3>
           <div
@@ -408,6 +411,109 @@ function Context({
   );
 }
 
+interface NumberAnswerProps {
+  criterion: NumericCriterion;
+  answer: CriterionAnswer;
+  /** Ids of the messages about this answer, or undefined when it has none. */
+  problemIds: string | undefined;
+  /** The id this gives its own message. */
+  messageId: string;
+  /** Changes with the rubric or response, so unreadable text never outlives it. */
+  generation: number;
+  onAnswer: (answer: CriterionAnswer) => void;
+}
+
+/**
+ * A typed score. The browser reports text it can't read as a number, such as
+ * "1e", as an empty value, so the answer alone can't say it is there. This
+ * reads it from the input and warns while it shows. Remount it to drop it.
+ */
+function NumberAnswer({
+  criterion,
+  answer,
+  problemIds,
+  messageId,
+  generation,
+  onAnswer,
+}: NumberAnswerProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [unreadable, setUnreadable] = useState(false);
+
+  // Emptied in place, not remounted, so the reviewer keeps their focus. The
+  // value already reads as "", so a number goes first to make it change.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input?.validity.badInput) return;
+    input.value = String(input.min);
+    input.value = "";
+    setUnreadable(false);
+  }, [generation]);
+
+  // The value can also change from outside, which replaces the text.
+  useEffect(() => {
+    setUnreadable(inputRef.current?.validity.badInput ?? false);
+  }, [answer]);
+
+  const describedBy = [unreadable ? messageId : null, problemIds]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <div>
+      <label className="block text-sm">
+        <span className="mb-1 block">
+          Score from {criterion.min} to {criterion.max}
+        </span>
+        <input
+          ref={inputRef}
+          type="number"
+          min={criterion.min}
+          max={criterion.max}
+          // "any": the scoring never checks step, so native validation
+          // must not block a parent form over an off-step value.
+          step="any"
+          value={
+            // A number, never a string: React compares a number input's
+            // value loosely against a number, but strictly against a
+            // string, which rewrites "1.0" to "1" and mangles "1.05".
+            answer.status === "scored" && typeof answer.value === "number"
+              ? answer.value
+              : ""
+          }
+          aria-invalid={describedBy !== "" || undefined}
+          aria-describedby={describedBy || undefined}
+          // onChange doesn't fire while the reported value stays empty, as it
+          // does when "e" is the first key. onInput does.
+          onInput={(event) =>
+            setUnreadable(event.currentTarget.validity.badInput)
+          }
+          onChange={(event) => {
+            const typed = event.target.value;
+            onAnswer(
+              typed === "" || Number.isNaN(event.target.valueAsNumber)
+                ? { status: "unscored" }
+                : { status: "scored", value: event.target.valueAsNumber },
+            );
+          }}
+          className={cn(
+            "min-h-11 w-40 rounded-md border border-input bg-background px-3 py-2 text-sm",
+            focusRing,
+          )}
+        />
+      </label>
+      {unreadable && (
+        <p
+          id={messageId}
+          data-slot="rubric-scorer-unreadable"
+          className="mt-1 text-sm text-destructive"
+        >
+          Enter a number.
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface CriterionFieldsProps {
   criterion: RubricCriterion;
   current: CriterionValue;
@@ -415,6 +521,7 @@ interface CriterionFieldsProps {
   missingRequired: boolean;
   disabled: boolean;
   groupId: string;
+  generation: number;
   onChange: (next: CriterionValue) => void;
 }
 
@@ -425,20 +532,74 @@ function CriterionFields({
   missingRequired,
   disabled,
   groupId,
+  generation,
   onChange,
 }: CriterionFieldsProps) {
+  // Counts the times the number input was emptied. As part of its key, it
+  // drops text that never reached the answer.
+  const [resets, setResets] = useState(0);
   const required = criterion.required ?? true;
   const choices = choicesOf(criterion);
   const { answer } = current;
   const descriptionId = `${groupId}-description`;
   const rationaleId = `${groupId}-rationale`;
+  const labelId = `${groupId}-label`;
+  const requiredId = `${groupId}-required`;
+  const issueId = (index: number) => `${groupId}-issue-${index}`;
+
+  // The messages describe the control that carries aria-invalid: the radio
+  // group or the number input. ARIA 1.2 doesn't allow aria-invalid on a plain
+  // group (the fieldset) or on a single radio.
+  const problemIds =
+    [
+      ...(missingRequired ? [requiredId] : []),
+      ...issues.map((_, index) => issueId(index)),
+    ].join(" ") || undefined;
 
   function setAnswer(next: CriterionAnswer) {
     onChange({ answer: next, rationale: current.rationale });
   }
 
+  /** Sets an answer that isn't typed, dropping whatever was typed. */
+  function replaceTyped(next: CriterionAnswer) {
+    setResets((count) => count + 1);
+    setAnswer(next);
+  }
+
   const isScored = (candidate: number | boolean | string) =>
     answer.status === "scored" && answer.value === candidate;
+
+  const notApplicable = criterion.allowNotApplicable && (
+    <label
+      data-slot="rubric-scorer-option"
+      data-selected={answer.status === "not-applicable" ? "" : undefined}
+      className={cn(
+        "flex min-h-11 cursor-pointer items-center gap-3 rounded-md py-2 text-sm",
+        "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
+        "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+        answer.status === "not-applicable"
+          ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
+          : "border border-input px-3 hover:bg-accent/50",
+      )}
+    >
+      <input
+        type="radio"
+        name={`${groupId}-answer`}
+        checked={answer.status === "not-applicable"}
+        aria-labelledby={`${groupId}-na-label`}
+        onChange={() => replaceTyped({ status: "not-applicable" })}
+        className="size-4 shrink-0 accent-primary"
+      />
+      <span>
+        <span id={`${groupId}-na-label`}>Not applicable</span>
+        {answer.status === "not-applicable" && (
+          <span aria-hidden="true" className="ml-2 text-xs font-medium">
+            Selected
+          </span>
+        )}
+      </span>
+    </label>
+  );
 
   return (
     <fieldset
@@ -448,8 +609,8 @@ function CriterionFields({
       aria-describedby={criterion.description ? descriptionId : undefined}
       className="min-w-0 space-y-3 rounded-lg border p-4"
     >
-      <legend className="px-1 text-sm font-medium">
-        {criterion.label}{" "}
+      <legend className="max-w-full min-w-0 px-1 text-sm font-medium [overflow-wrap:anywhere]">
+        <span id={labelId}>{criterion.label}</span>{" "}
         <span className="font-normal text-muted-foreground">
           ({required ? "required" : "optional"})
         </span>
@@ -473,70 +634,79 @@ function CriterionFields({
       )}
 
       {choices.length > 0 && (
-        <div className="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2">
-          {choices.map((choice, index) => {
-            const selected = isScored(choice.answerValue);
-            const choiceDescriptionId = `${groupId}-choice-${index}-description`;
-            const choiceLabelId = `${groupId}-choice-${index}-label`;
+        <div
+          role="radiogroup"
+          aria-labelledby={labelId}
+          aria-invalid={problemIds !== undefined || undefined}
+          aria-describedby={problemIds}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2">
+            {choices.map((choice, index) => {
+              const selected = isScored(choice.answerValue);
+              const choiceDescriptionId = `${groupId}-choice-${index}-description`;
+              const choiceLabelId = `${groupId}-choice-${index}-label`;
 
-            return (
-              <label
-                key={index}
-                data-slot="rubric-scorer-option"
-                data-selected={selected ? "" : undefined}
-                className={cn(
-                  "flex min-h-11 cursor-pointer items-start gap-3 rounded-md py-2 text-sm",
-                  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
-                  "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
-                  selected
-                    ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
-                    : "border px-3 hover:bg-accent/50",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`${groupId}-answer`}
-                  checked={selected}
-                  aria-labelledby={choiceLabelId}
-                  aria-describedby={
-                    choice.description ? choiceDescriptionId : undefined
-                  }
-                  onChange={() =>
-                    setAnswer({ status: "scored", value: choice.answerValue })
-                  }
-                  className="mt-0.5 size-4 shrink-0 accent-primary"
-                />
-                <span className="min-w-0">
-                  <span className="block [overflow-wrap:anywhere]">
-                    <span id={choiceLabelId}>{choice.label}</span>
-                    {selected && (
-                      // Visible only: the radio's checked state already says it.
+              return (
+                <label
+                  key={index}
+                  data-slot="rubric-scorer-option"
+                  data-selected={selected ? "" : undefined}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-start gap-3 rounded-md py-2 text-sm",
+                    "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
+                    "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+                    selected
+                      ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
+                      : "border border-input px-3 hover:bg-accent/50",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={`${groupId}-answer`}
+                    checked={selected}
+                    aria-labelledby={choiceLabelId}
+                    aria-describedby={
+                      choice.description ? choiceDescriptionId : undefined
+                    }
+                    onChange={() =>
+                      setAnswer({ status: "scored", value: choice.answerValue })
+                    }
+                    className="mt-0.5 size-4 shrink-0 accent-primary"
+                  />
+                  <span className="min-w-0">
+                    <span className="block [overflow-wrap:anywhere]">
+                      <span id={choiceLabelId}>{choice.label}</span>
+                      {selected && (
+                        // Visible only: the radio's checked state already says it.
+                        <span
+                          aria-hidden="true"
+                          className="ml-2 text-xs font-medium"
+                        >
+                          Selected
+                        </span>
+                      )}
+                    </span>
+                    {choice.description && (
                       <span
-                        aria-hidden="true"
-                        className="ml-2 text-xs font-medium"
+                        id={choiceDescriptionId}
+                        className={cn(
+                          "block text-xs [overflow-wrap:anywhere]",
+                          // Muted text on the selected background fails contrast in dark mode.
+                          selected
+                            ? "text-accent-foreground"
+                            : "text-muted-foreground",
+                        )}
                       >
-                        Selected
+                        {choice.description}
                       </span>
                     )}
                   </span>
-                  {choice.description && (
-                    <span
-                      id={choiceDescriptionId}
-                      className={cn(
-                        "block text-xs [overflow-wrap:anywhere]",
-                        // Muted text on the selected background fails contrast in dark mode.
-                        selected
-                          ? "text-accent-foreground"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      {choice.description}
-                    </span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
+                </label>
+              );
+            })}
+          </div>
+          {notApplicable}
         </div>
       )}
 
@@ -555,81 +725,27 @@ function CriterionFields({
             </ul>
           )}
 
-          <label className="block text-sm">
-            <span className="mb-1 block">
-              Score from {criterion.min} to {criterion.max}
-            </span>
-            <input
-              type="number"
-              min={criterion.min}
-              max={criterion.max}
-              // "any": the scoring never checks step, so native validation
-              // must not block a parent form over an off-step value.
-              step="any"
-              value={
-                // A number, never a string: React compares a number input's
-                // value loosely against a number, but strictly against a
-                // string, which rewrites "1.0" to "1" and mangles "1.05".
-                answer.status === "scored" && typeof answer.value === "number"
-                  ? answer.value
-                  : ""
-              }
-              onChange={(event) => {
-                const typed = event.target.value;
-                setAnswer(
-                  typed === "" || Number.isNaN(event.target.valueAsNumber)
-                    ? { status: "unscored" }
-                    : { status: "scored", value: event.target.valueAsNumber },
-                );
-              }}
-              className={cn(
-                "min-h-11 w-40 rounded-md border bg-background px-3 py-2 text-sm",
-                focusRing,
-              )}
-            />
-          </label>
+          <NumberAnswer
+            key={resets}
+            criterion={criterion}
+            answer={answer}
+            problemIds={problemIds}
+            messageId={`${groupId}-unreadable`}
+            generation={generation}
+            onAnswer={setAnswer}
+          />
         </div>
       )}
 
-      {criterion.allowNotApplicable && (
-        <label
-          data-slot="rubric-scorer-option"
-          data-selected={answer.status === "not-applicable" ? "" : undefined}
-          className={cn(
-            "flex min-h-11 cursor-pointer items-center gap-3 rounded-md py-2 text-sm",
-            "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
-            "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
-            answer.status === "not-applicable"
-              ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
-              : "border px-3 hover:bg-accent/50",
-          )}
-        >
-          <input
-            type="radio"
-            name={`${groupId}-answer`}
-            checked={answer.status === "not-applicable"}
-            aria-labelledby={`${groupId}-na-label`}
-            onChange={() => setAnswer({ status: "not-applicable" })}
-            className="size-4 shrink-0 accent-primary"
-          />
-          <span>
-            <span id={`${groupId}-na-label`}>Not applicable</span>
-            {answer.status === "not-applicable" && (
-              <span aria-hidden="true" className="ml-2 text-xs font-medium">
-                Selected
-              </span>
-            )}
-          </span>
-        </label>
-      )}
+      {choices.length === 0 && notApplicable}
 
       {!required && (
         <button
           type="button"
           data-slot="rubric-scorer-clear"
-          onClick={() => setAnswer({ status: "unscored" })}
+          onClick={() => replaceTyped({ status: "unscored" })}
           className={cn(
-            "min-h-11 rounded-md border px-3 py-2 text-sm hover:bg-accent/50",
+            "min-h-11 rounded-md border border-input px-3 py-2 text-sm hover:bg-accent/50",
             focusRing,
           )}
         >
@@ -640,6 +756,7 @@ function CriterionFields({
 
       {missingRequired && (
         <p
+          id={requiredId}
           data-slot="rubric-scorer-required-note"
           className="text-sm text-destructive"
         >
@@ -650,16 +767,20 @@ function CriterionFields({
       {issues.map((issue, index) => (
         <p
           key={index}
+          id={issueId(index)}
           role="alert"
           data-slot="rubric-scorer-issue"
-          className="text-sm text-destructive"
+          className="text-sm text-destructive [overflow-wrap:anywhere]"
         >
           {issue.message}
         </p>
       ))}
 
       <div className="space-y-1">
-        <label htmlFor={rationaleId} className="block text-sm font-medium">
+        <label
+          htmlFor={rationaleId}
+          className="block text-sm font-medium [overflow-wrap:anywhere]"
+        >
           Rationale for {criterion.label}{" "}
           <span className="font-normal text-muted-foreground">(optional)</span>
         </label>
@@ -673,7 +794,7 @@ function CriterionFields({
           }
           rows={2}
           className={cn(
-            "w-full resize-y rounded-md border bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+            "min-h-11 w-full resize-y rounded-md border border-input bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
             focusRing,
           )}
         />
@@ -686,8 +807,6 @@ function CriterionFields({
 interface Submission {
   generation: number;
   status: "pending" | "error" | "done";
-  /** The element that had focus when the submission started. */
-  focus: Element | null;
   /** The value that was submitted; "done" shows only while it is still current. */
   value: RubricScorerValue;
 }
@@ -713,6 +832,7 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   const headingId = `${id}-heading`;
   const statusId = `${id}-status`;
   const submitRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Each new rubric or response id starts a new generation, so pending and
   // error state from an earlier item never shows on the current one.
@@ -732,6 +852,10 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   // re-renders.
   const submissionLock = useRef<number | null>(null);
 
+  // With its own `submitting`, the consumer knows how its submit went and this
+  // doesn't: onSubmit has already returned. So don't claim it was submitted.
+  if (externalSubmitting && submission?.status === "done") setSubmission(null);
+
   const isSubmitting = current?.status === "pending" || externalSubmitting;
   const didSubmit = current?.status === "done" && current.value === value;
   const isDisabled = disabled || isSubmitting;
@@ -740,23 +864,24 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   const completion = completionFromScore(rubric, score);
   const canSubmit = !isDisabled && completion.status === "complete";
 
-  // The failed submission whose focus has been dealt with.
-  const focusHandled = useRef<Submission | null>(null);
+  // The element that had focus when the last submit started, until its focus
+  // has been dealt with.
+  const submitFocus = useRef<Element | null>(null);
 
-  // After a rejection, return focus to submit only if the submission took it
-  // away. While the controls are still disabled (an external `submitting` or
-  // `disabled`), submit cannot take focus, so this waits until they are
-  // enabled again, and then acts once.
+  // Once a submit is over, or its response is gone, put focus back only if the
+  // submit took it away: disabling the focused control drops focus to the
+  // body, or in some browsers leaves it on the disabled or removed element.
+  // Focus the reviewer moved anywhere else, inside the component or not, stays
+  // put. While the controls are still disabled (an external `submitting` or
+  // `disabled`), this waits until they are enabled again, and then acts once.
+  // Submit is off when the answers were cleared for what comes next, so the
+  // heading takes focus then.
   useEffect(() => {
-    if (current?.status !== "error" || isDisabled) return;
-    if (focusHandled.current === current) return;
-    focusHandled.current = current;
+    const previous = submitFocus.current;
+    if (previous === null || isDisabled) return;
+    submitFocus.current = null;
 
-    const button = submitRef.current;
-    const previous = current.focus;
-    if (!button || !previous) return;
-
-    const { body, activeElement: active } = button.ownerDocument;
+    const { body, activeElement: active } = previous.ownerDocument;
     if (previous === body) return;
 
     const lost =
@@ -764,9 +889,14 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
       active === body ||
       (active === previous &&
         (!previous.isConnected || previous.matches(":disabled")));
+    if (!lost) return;
 
-    if (lost) button.focus();
-  }, [current, isDisabled]);
+    const button = submitRef.current;
+    // The reviewer may have scrolled on to something else meanwhile.
+    (button && !button.disabled ? button : headingRef.current)?.focus({
+      preventScroll: true,
+    });
+  }, [submission, generation, isDisabled]);
 
   function clearError() {
     setSubmission((latest) => (latest?.status === "error" ? null : latest));
@@ -802,10 +932,10 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
 
     const submitted = generation;
     submissionLock.current = submitted;
+    submitFocus.current = event.currentTarget.ownerDocument.activeElement;
     setSubmission({
       generation: submitted,
       status: "pending",
-      focus: event.currentTarget.ownerDocument.activeElement,
       value,
     });
 
@@ -820,6 +950,19 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    // Focus stays on, or comes back to, the submit button, so a held Enter
+    // would submit again and again. One press counts once. In the text area a
+    // held Enter still adds lines.
+    if (
+      event.repeat &&
+      event.key === "Enter" &&
+      !event.nativeEvent.isComposing &&
+      !(event.target instanceof HTMLTextAreaElement)
+    ) {
+      event.preventDefault();
+      return;
+    }
+
     if (
       event.nativeEvent.isComposing ||
       // Safari reports the keydown that ends IME composition as 229.
@@ -848,7 +991,13 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
 
   const heading = (
     <div className="space-y-2">
-      <h2 id={headingId} className="text-lg font-semibold">
+      <h2
+        ref={headingRef}
+        id={headingId}
+        // Takes focus after a submit, when submit itself can't.
+        tabIndex={isForm ? -1 : undefined}
+        className={cn("rounded-sm text-lg font-semibold [overflow-wrap:anywhere]", focusRing)}
+      >
         {rubric.label ?? "Score against the rubric"}
       </h2>
       <p className="text-sm text-muted-foreground">
@@ -930,6 +1079,7 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
             // Criterion ids can contain spaces, which would split an
             // aria-labelledby reference, so DOM ids use the index.
             groupId={`${id}-criterion-${index}`}
+            generation={generation}
             onChange={(next) => {
               clearError();
               onValueChange({ ...value, [criterion.id]: next });
@@ -978,11 +1128,11 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <p
               id={statusId}
               data-slot="rubric-scorer-status"
-              className="text-sm"
+              className="text-sm [overflow-wrap:anywhere]"
             >
               {statusText}
             </p>
@@ -1047,7 +1197,7 @@ export function RubricScorerResult({
         aria-labelledby={headingId}
         className="space-y-5 p-4 @min-[32rem]:p-6"
       >
-        <h2 id={headingId} className="text-lg font-semibold">
+        <h2 id={headingId} className="text-lg font-semibold [overflow-wrap:anywhere]">
           {rubric.label ?? "Rubric result"}
         </h2>
         {children}
@@ -1083,7 +1233,7 @@ export function RubricScorerResult({
               data-slot="rubric-scorer-result-criterion"
               className="min-w-0 space-y-1 rounded-lg border p-4"
             >
-              <dt className="text-sm font-medium">{criterion.label}</dt>
+              <dt className="text-sm font-medium [overflow-wrap:anywhere]">{criterion.label}</dt>
               <dd className="text-sm [overflow-wrap:anywhere]">
                 Answer: {describeAnswer(criterion, current.answer)}
               </dd>
@@ -1103,7 +1253,7 @@ export function RubricScorerResult({
                 </dd>
               )}
               {issues.map((issue, index) => (
-                <dd key={index} className="text-sm text-destructive">
+                <dd key={index} className="text-sm text-destructive [overflow-wrap:anywhere]">
                   {issue.message}
                 </dd>
               ))}

@@ -39,7 +39,7 @@ async function completePair(
 }
 
 function choose(scope: HTMLElement, groupName: string, radioName: string) {
-  return within(within(scope).getByRole("group", { name: groupName })).getByRole(
+  return within(within(scope).getByRole("radiogroup", { name: groupName })).getByRole(
     "radio",
     { name: radioName }
   );
@@ -95,10 +95,10 @@ describe("PairwiseCompareDemo", () => {
     // Focus moves to the first unanswered question of the first pair.
     expect(choose(comparison(0), "Helpfulness", "Prefer A")).toHaveFocus();
     expect(
-      within(comparison(0)).getByRole("group", { name: "Helpfulness" })
+      within(comparison(0)).getByRole("radiogroup", { name: "Helpfulness" })
     ).toHaveAttribute("aria-invalid", "true");
     expect(
-      within(comparison(0)).getByRole("group", { name: "Accuracy" })
+      within(comparison(0)).getByRole("radiogroup", { name: "Accuracy" })
     ).not.toHaveAttribute("aria-invalid");
     expect(screen.queryByText(/Submitted \d decisions/)).not.toBeInTheDocument();
   });

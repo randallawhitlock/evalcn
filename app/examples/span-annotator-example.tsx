@@ -21,6 +21,8 @@ export interface SpanAnnotatorExampleProps {
   required: boolean;
   /** The first submit rejects; later ones resolve. */
   fail: boolean;
+  /** Submit at once instead of after a short wait. */
+  instant: boolean;
   /**
    * Listen on window for a REVISION_EVENT CustomEvent and use its detail, a
    * string, as the source's revision. Neither focus nor the selection moves,
@@ -43,6 +45,7 @@ export function SpanAnnotatorExample({
   initialValue,
   required,
   fail,
+  instant,
   revise,
 }: SpanAnnotatorExampleProps) {
   const [revision, setRevision] = useState(source.revision);
@@ -54,6 +57,8 @@ export function SpanAnnotatorExample({
   const value = values.get(revision) ?? [];
   const [lastDecision, setLastDecision] = useState("");
   const failed = useRef(false);
+  /** How many times onSubmit was called. */
+  const [submits, setSubmits] = useState(0);
 
   useEffect(() => {
     if (!revise) return;
@@ -71,8 +76,9 @@ export function SpanAnnotatorExample({
   useEffect(() => setHydrated(true), []);
 
   async function handleSubmit(decision: SpanAnnotatorDecision) {
+    setSubmits((current) => current + 1);
     // A short wait, as a real save would have.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (!instant) await new Promise((resolve) => setTimeout(resolve, 50));
     if (fail && !failed.current) {
       failed.current = true;
       throw new Error("Synthetic save failure");
@@ -105,6 +111,7 @@ export function SpanAnnotatorExample({
       <p className="mt-2 text-xs text-muted-foreground">Last submitted decision:</p>
       <pre
         data-testid="last-decision"
+        data-submits={submits}
         className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs [overflow-wrap:anywhere]"
       >
         {lastDecision}

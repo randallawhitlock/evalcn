@@ -249,3 +249,87 @@ export const rubricFixtures: readonly RubricFixture[] = [
     },
   },
 ];
+
+/** An optional criterion that takes a typed number, for the end-to-end harness. */
+export const optionalNumberRubric: Rubric = {
+  id: "synthetic-optional-number-v1",
+  label: "Optional number (synthetic)",
+  criteria: [
+    {
+      id: "delta",
+      kind: "numeric",
+      label: "Score delta",
+      min: -5000,
+      max: 5000,
+      direction: "higher-is-better",
+      step: 0.01,
+      required: false,
+      allowNotApplicable: true,
+    },
+  ],
+};
+
+/** One word far wider than a 320px container. */
+const longToken = "unbroken_label_".repeat(8);
+
+const longLabelRubric: Rubric = {
+  id: "synthetic-long-labels-v1",
+  label: `Rubric${longToken}`,
+  criteria: [
+    {
+      id: `topic`,
+      kind: "categorical",
+      label: `Topic${longToken}`,
+      options: [
+        { value: "a", label: `A${longToken}` },
+        { value: "b", label: `B${longToken}` },
+      ],
+    },
+    {
+      id: longToken,
+      kind: "numeric",
+      label: `Length${longToken}`,
+      min: 0,
+      max: 1000,
+      direction: "higher-is-better",
+      required: false,
+    },
+  ],
+};
+
+/**
+ * Cases only the end-to-end harness loads. Kept apart from rubricFixtures, so
+ * the demo's list stays as it is.
+ */
+export const rubricHarnessFixtures: readonly RubricFixture[] = [
+  {
+    id: "optional-number",
+    label: "Optional number",
+    description: "One optional numeric criterion that takes typed numbers.",
+    rubric: optionalNumberRubric,
+    response: decimalResponse,
+    partialValue: {},
+  },
+  {
+    id: "long-labels",
+    label: "Long unbroken labels",
+    description:
+      "Labels with no place to break, and an answer that isn't an option, so its issue message is long too.",
+    rubric: longLabelRubric,
+    response: { ...decimalResponse, label: `Response${longToken}` },
+    partialValue: {
+      topic: { answer: { status: "scored", value: longToken }, rationale: "" },
+    },
+  },
+  {
+    id: "long-invalid",
+    label: "Long unbroken labels, invalid",
+    description: "An invalid rubric whose reasons name a long id.",
+    rubric: {
+      ...longLabelRubric,
+      criteria: longLabelRubric.criteria.map((criterion) => ({ ...criterion, weight: -1 })),
+    },
+    response: decimalResponse,
+    partialValue: {},
+  },
+];

@@ -472,16 +472,19 @@ type RubricIssueCode =
   | "duplicate-option-value"
   | "partial-mapping"
   | "mapping-out-of-range"
-  | "empty-label";
+  | "empty-label"
+  | "invalid-direction"
+  | "invalid-kind";
 
 type RubricIssueField =
   | "id" | "label" | "weight" | "min" | "max" | "step"
   | "anchor-value" | "anchor-label" | "option-value" | "option-label"
-  | "option-score" | "true-label" | "false-label" | "true-score" | "false-score";
+  | "option-score" | "true-label" | "false-label" | "true-score" | "false-score"
+  | "direction" | "kind";
 
 interface RubricIssue {
   code: RubricIssueCode;
-  criterionId: string | null; // null for rubric-level issues
+  criterionId: string | null; // null for rubric-level issues, and for a criterion that isn't an object
   message: string;
   criterionIndex?: number; // zero-based position in rubric.criteria, on every criterion-level issue
   field?: RubricIssueField; // which part of the criterion
@@ -1150,6 +1153,7 @@ export function ReviewConfidence({
 //     reason: { requiredAtOrBelow: "fair" },
 //     scaleId: "evalcn-confidence-5",
 //   });
+//   const rubricFor = (item) => drafts.get(item.id)?.rubric ?? {};
 //   const ratingFor = (item) => drafts.get(item.id)?.rating ?? EMPTY_CONFIDENCE_VALUE;
 //
 //   getCompletion={(item) => {
@@ -1168,7 +1172,7 @@ export function ReviewConfidence({
 //       ...ratingConfig(item),
 //       value: ratingFor(item),
 //     });
-//     await saveRating(item.id, decision);
+//     await saveItemRating(item.id, decision);
 //   }}
 //
 //   <ConfidenceRating
@@ -1582,7 +1586,10 @@ export const componentDocs = {
             rationale are in. The rationale is trimmed and left out when
             empty. It may return a promise: further submits are ignored while
             it is pending, and if it rejects, an error message appears and the
-            form stays usable for a retry.
+            form stays usable for a retry. Return the promise, so the component
+            knows when the save finished and gives focus back. If you return
+            nothing and drive <code>submitting</code> yourself, focus may not
+            come back.
           </>
         ),
       },
@@ -1729,7 +1736,7 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Form mode: submits, when focus is inside the component and every required answer is in. Embedded mode has no shortcut.",
+            "Form mode: submits, when focus is inside the component and every required answer is in. A held key, plain Enter included, submits once. Embedded mode has no shortcut.",
         },
       ],
       note: "Input method (IME) composition is never intercepted: while a composition is in progress, every key goes to the input method.",
@@ -1792,6 +1799,7 @@ export const componentDocs = {
         moves to the group&apos;s first choice instead of the page. It is
         hidden while the component is disabled or submitting.
       </>,
+      "In form mode, after a submit, focus returns to the submit button if disabling the controls took it away, or to the heading when submit is off because the answers were cleared.",
       "Submission errors in form mode appear in an alert. So does a configuration error for repeated or blank criterion ids, in place of the questions.",
       <>
         In embedded mode the root is a <code>&lt;section&gt;</code> named by
@@ -1944,7 +1952,7 @@ export const componentDocs = {
         type: "(decision: RubricScorerDecision) => void | Promise<void>",
         required: true,
         description:
-          "Form mode only. Called once with the decision when the rubric is complete.",
+          "Form mode only. Called once with the decision when the rubric is complete. Return the promise from onSubmit, so the component knows when and whether the save finished. Then it says \"Scores submitted.\" and gives focus back. If it returns nothing and you drive submitting yourself, the success message never shows and focus may not come back.",
       },
       {
         name: "onError",
@@ -2012,7 +2020,7 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Submits in form mode, when focus is inside the component and the rubric is complete.",
+            "Submits in form mode, when focus is inside the component and the rubric is complete. A held key, plain Enter included, submits once.",
         },
       ],
       note: "Input method (IME) composition is never intercepted.",
@@ -2062,6 +2070,9 @@ export const componentDocs = {
       </>,
       "Aggregate, provisional state, missing results and unmapped criteria are all stated in words. A missing aggregate reads as \"No result\", never as a number.",
       "Submission errors and rubric problems appear in an alert. While a submit is pending, the error is hidden, so it never shares the screen with \"Submitting...\".",
+      "A message about an answer, such as \"Required, not scored\", is linked to the criterion's radio group or number input, which is also marked invalid.",
+      "Text in a number input that isn't a number, such as \"1e\", shows \"Enter a number.\" under it, linked to the input, and the input is marked invalid. In form mode the browser blocks the submit. In embedded mode the answer counts as unscored, so an optional one can be saved without it. Clear answer removes the text.",
+      "After a submit, focus returns to the submit button if disabling the controls took it away, or to the heading when submit is off because the answers were cleared.",
       "Each optional criterion has its own Clear answer button, and the criterion's label is part of its accessible name, such as \"Clear answer for Tone\".",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
@@ -2069,6 +2080,7 @@ export const componentDocs = {
     motion: "This component doesn't animate.",
     appResponsibilities: [
       "Validate the rubric before it reaches a reviewer. The component refuses an invalid rubric and says why, but it can't fix your data.",
+      "When you reset the value to {} for something new, also change the response id or give the scorer a new key. Text that isn't a number, such as \"1e\", never reaches the value, so resetting the value alone leaves it in the input.",
       "Give each rubric its own title when you show more than one scorer on a page. Each scorer is named after its rubric: a form in form mode, a group in embedded mode and a region in the read-only result. Two with the same name are hard to tell apart with a screen reader.",
       "Save the decision, and decide what a failed save means for the reviewer. The component keeps the answers and shows an error; retries and drafts are up to you.",
       <>
@@ -2433,7 +2445,8 @@ export const componentDocs = {
       "The active item is a labelled region named with the queue's label and its position, such as \"Support replies: Item 2 of 5\". Give each queue its own label when several share a page, so each region has a distinct name.",
       "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item, an incomplete item and a configuration error appear in an alert. A save that fails after the reviewer has moved to another item is announced in the live region instead (\"Item 2 was not saved.\"), and that item reads \"not saved\" in the item list until a save for it succeeds.",
       "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from. If the move can no longer happen when the reviewer chooses Discard changes, for example because its target left the list, the draft is kept and the live region says \"That move is no longer available, so your draft was kept.\"",
-      "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page.",
+      "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page. When a toolbar button disables itself, as Next does on the last item, focus goes to the item.",
+      "The alert that says an item is not complete follows the answers: it names only what is still missing, and goes away once the item is complete.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
@@ -3761,7 +3774,7 @@ export const componentDocs = {
         type: "(decision: ConfidenceRatingDecision) => void | Promise<void>",
         required: false,
         description:
-          "Form mode only, and required there. Called with the decision when the rating is complete. Not accepted in embedded mode.",
+          "Form mode only, and required there. Called with the decision when the rating is complete. Return the promise from onSubmit, so the component knows when and whether the save finished. Then it says \"Rating saved.\" and gives focus back. If it returns nothing and you drive submitting yourself, the success message never shows and focus may not come back. Not accepted in embedded mode.",
       },
       {
         name: "onError",
@@ -3817,7 +3830,7 @@ export const componentDocs = {
         {
           keys: [["Ctrl", "Enter"], ["⌘", "Enter"]],
           action:
-            "Saves from anywhere in the form, in form mode. Nothing happens while the rating is disabled or a save is pending. It ignores key repeat and IME composition.",
+            "Saves from anywhere in the form, in form mode. Nothing happens while the rating is disabled or a save is pending. It ignores IME composition, and a held key, plain Enter included, saves once.",
         },
       ],
       note: "There are no single-character shortcuts. Clear moves focus back to the first level.",
@@ -3876,11 +3889,12 @@ export const componentDocs = {
     accessibility: [
       "The levels are native radio buttons in a fieldset, named by its legend. The arrow keys, Space and Tab work as they do in any radio group, and nothing is intercepted.",
       "The chosen level has a thicker border, a check mark and a background, so it doesn't rely on color. Each level's description is part of its label.",
-      "\"Pick a level.\" sits under the group, and the fieldset carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
+      "\"Pick a level.\" sits under the group, and the radio group carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
       "The reason field is labelled \"Why?\", and \"Why? (required)\" once a level that needs a reason is chosen. When it becomes required, a polite live region says \"A reason is needed for this level.\" The region is visually hidden and stays on the page. The message is announced again each time, and it is removed when the reason is no longer required.",
       "An invalid scale or reason rule isn't repaired. The component shows every reason in an alert and no radio buttons.",
+      "In form mode a polite status says \"Saving rating.\" and then \"Rating saved.\", until the next edit. The form is marked busy meanwhile.",
       "In form mode a failed save shows \"Couldn't save. Your rating is still here.\" in an alert, and the value is kept. It's hidden while a save is pending.",
-      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a failed save, focus returns to Save if the save took it away.",
+      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a save, whether it worked or failed, focus returns to Save if the save took it away.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
@@ -4140,7 +4154,11 @@ export const componentDocs = {
             Called with <code>{"{ sourceId, revision, spans }"}</code>, with the
             spans in text order. A second submit is ignored while the first is
             running. If it throws or rejects, the tagged spans stay and an
-            alert offers another try.
+            alert offers another try. Return the promise from{" "}
+            <code>onSubmit</code>, so the component knows when and whether the
+            save finished. If you return nothing and drive{" "}
+            <code>submitting</code> yourself, &ldquo;Annotations
+            submitted.&rdquo; never shows.
           </>
         ),
       },

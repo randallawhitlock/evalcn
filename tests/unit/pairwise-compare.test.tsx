@@ -431,7 +431,7 @@ describe("PairwiseCompare", () => {
       expect(outside).toHaveFocus();
     });
 
-    it("leaves focus alone after a successful submission", async () => {
+    it("moves focus to submit after a successful submission when focus fell to the body", async () => {
       const user = userEvent.setup();
       const pending = deferred();
       render(<Harness onSubmit={() => pending.promise} />);
@@ -446,9 +446,31 @@ describe("PairwiseCompare", () => {
         pending.resolve();
       });
 
-      // The consumer decides where focus goes next, typically the next pair.
       expect(submitButton()).toBeEnabled();
-      expect(document.body).toHaveFocus();
+      expect(submitButton()).toHaveFocus();
+    });
+
+    it("leaves focus where the reviewer or the consumer put it during a successful submission", async () => {
+      const user = userEvent.setup();
+      const pending = deferred();
+      render(
+        <>
+          <Harness onSubmit={() => pending.promise} />
+          <button type="button">Outside</button>
+        </>
+      );
+
+      await user.click(screen.getByRole("radio", { name: "Prefer A" }));
+      await user.click(submitButton());
+      const outside = screen.getByRole("button", { name: "Outside" });
+      await user.click(outside);
+
+      await act(async () => {
+        pending.resolve();
+      });
+
+      expect(submitButton()).toBeEnabled();
+      expect(outside).toHaveFocus();
     });
 
     const nextA: CompareResponse = { id: "next-a", content: "Next answer A." };

@@ -133,7 +133,9 @@ export type RubricIssueCode =
   | "duplicate-option-value"
   | "partial-mapping"
   | "mapping-out-of-range"
-  | "empty-label";
+  | "empty-label"
+  | "invalid-direction"
+  | "invalid-kind";
 
 /** The part of a criterion an issue is about. */
 export type RubricIssueField =
@@ -151,11 +153,13 @@ export type RubricIssueField =
   | "true-label"
   | "false-label"
   | "true-score"
-  | "false-score";
+  | "false-score"
+  | "direction"
+  | "kind";
 
 export interface RubricIssue {
   code: RubricIssueCode;
-  /** null for rubric-level issues. */
+  /** null for rubric-level issues, and for a criterion that isn't an object. */
   criterionId: string | null;
   message: string;
   /** Zero-based position in rubric.criteria. Present on every criterion-level issue. */
@@ -238,6 +242,11 @@ function isUnitInterval(n: number): boolean {
   return Number.isFinite(n) && n >= 0 && n <= 1;
 }
 
+/** Untyped callers can put null or a plain value where an object belongs. */
+function isObject(entry: unknown): boolean {
+  return typeof entry === "object" && entry !== null;
+}
+
 interface IssueLocation {
   field?: RubricIssueField;
   index?: number;
@@ -271,7 +280,7 @@ function validateNumericCriterion(
   criterion: NumericCriterion,
   report: Report,
 ): void {
-  const { id, min, max, step, anchors } = criterion;
+  const { id, min, max, step, anchors, direction } = criterion;
   const boundsFinite = Number.isFinite(min) && Number.isFinite(max);
   if (!boundsFinite) {
     report(
@@ -293,6 +302,13 @@ function validateNumericCriterion(
       { field: "max" },
     );
   }
+  if (direction !== "higher-is-better" && direction !== "lower-is-better") {
+    report(
+      "invalid-direction",
+      `Criterion "${id}": direction (${String(direction)}) must be "higher-is-better" or "lower-is-better".`,
+      { field: "direction" },
+    );
+  }
   if (step !== undefined && !(Number.isFinite(step) && step > 0)) {
     report(
       "invalid-step",
@@ -300,8 +316,21 @@ function validateNumericCriterion(
       { field: "step" },
     );
   }
+  const anchorList: unknown = anchors ?? [];
+  if (!Array.isArray(anchorList)) {
+    report("invalid-anchor", `Criterion "${id}": anchors must be a list.`);
+    return;
+  }
   const seen = new Set<number>();
   (anchors ?? []).forEach((anchor, index) => {
+    if (!isObject(anchor)) {
+      report(
+        "invalid-anchor",
+        `Criterion "${id}": anchor ${index + 1} must be an object with a value and a label.`,
+        { field: "anchor-value", index },
+      );
+      return;
+    }
     const inRange =
       Number.isFinite(anchor.value) &&
       (!boundsFinite || (anchor.value >= min && anchor.value <= max));
@@ -348,7 +377,8 @@ function validateBooleanCriterion(
       });
     }
   }
-  if (scores === undefined) return;
+  // Untyped callers can pass null, which means no mapping, as undefined does.
+  if (scores === undefined || scores === null) return;
   const mapped = [scores.true, scores.false];
   if (mapped.some((s) => s === undefined || s === null)) {
     report(
@@ -375,6 +405,13 @@ function validateCategoricalCriterion(
   report: Report,
 ): void {
   const { id, options } = criterion;
+  if (!Array.isArray(options)) {
+    report(
+      "too-few-options",
+      `Criterion "${id}": options must be a list of at least 2 options.`,
+    );
+    return;
+  }
   if (options.length < 2) {
     report(
       "too-few-options",
@@ -383,7 +420,15 @@ function validateCategoricalCriterion(
   }
   const seen = new Set<string>();
   options.forEach((option, index) => {
-    if (option.value === "") {
+    if (!isObject(option)) {
+      report(
+        "empty-option-value",
+        `Criterion "${id}": option ${index + 1} must be an object with a value and a label.`,
+        { field: "option-value", index },
+      );
+      return;
+    }
+    if (isBlank(option.value)) {
       report(
         "empty-option-value",
         `Criterion "${id}": option "${option.label}" has an empty value.`,
@@ -405,19 +450,29 @@ function validateCategoricalCriterion(
       );
     }
   });
-  const mappedCount = options.filter((o) => o.score !== undefined).length;
-  if (mappedCount > 0 && mappedCount < options.length) {
+  // An entry that isn't an object is already reported, so it isn't also
+  // reported as an option with no score.
+  const isUnscored = (o: CategoricalOption) =>
+    isObject(o) && o.score === undefined;
+  const mappedCount = options.filter(
+    (o) => isObject(o) && o.score !== undefined,
+  ).length;
+  if (mappedCount > 0 && options.some(isUnscored)) {
     report(
       "partial-mapping",
       `Criterion "${id}": ${mappedCount} of ${options.length} options have a score. Map every option or none.`,
       {
         field: "option-score",
-        index: options.findIndex((o) => o.score === undefined),
+        index: options.findIndex(isUnscored),
       },
     );
   }
   options.forEach((option, index) => {
-    if (option.score !== undefined && !isUnitInterval(option.score)) {
+    if (
+      isObject(option) &&
+      option.score !== undefined &&
+      !isUnitInterval(option.score)
+    ) {
       report(
         "mapping-out-of-range",
         `Criterion "${id}": option "${option.value}" score (${option.score}) must be a finite number from 0 to 1.`,
@@ -455,6 +510,16 @@ export function validateRubric(rubric: Rubric): RubricValidation {
   }
   const seenIds = new Set<string>();
   rubric.criteria.forEach((criterion, criterionIndex) => {
+    if (!isObject(criterion)) {
+      issues.push({
+        code: "invalid-kind",
+        criterionId: null,
+        message: `Criterion ${criterionIndex + 1} must be an object with a kind of "numeric", "boolean" or "categorical".`,
+        criterionIndex,
+        field: "kind",
+      });
+      return;
+    }
     const report: Report = (code, message, location) =>
       issues.push({
         code,
@@ -498,8 +563,16 @@ export function validateRubric(rubric: Rubric): RubricValidation {
       validateNumericCriterion(criterion, report);
     } else if (criterion.kind === "boolean") {
       validateBooleanCriterion(criterion, report);
-    } else {
+    } else if (criterion.kind === "categorical") {
       validateCategoricalCriterion(criterion, report);
+    } else {
+      // Only untyped data gets here.
+      const { id, kind } = criterion as { id: unknown; kind: unknown };
+      report(
+        "invalid-kind",
+        `Criterion "${String(id)}": kind (${String(kind)}) must be "numeric", "boolean" or "categorical".`,
+        { field: "kind" },
+      );
     }
   });
   return issues.length === 0 ? { valid: true } : { valid: false, issues };

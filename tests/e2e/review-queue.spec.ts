@@ -82,6 +82,18 @@ async function openItemList(page: Page) {
   return details;
 }
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Review Queue", () => {
   test("completes the whole queue with the keyboard alone", async ({ page }) => {
     await gotoExample(page);
@@ -198,6 +210,83 @@ test.describe("Review Queue", () => {
     await page.keyboard.type("jj");
     await expect(rationale).toHaveValue("jj");
     await expect(item2).toBeVisible();
+  });
+
+  test("keeps focus in the queue when an action disables its own button", async ({
+    page,
+  }) => {
+    await gotoExample(page, { shortcuts: "1" });
+    const actions = page.getByRole("group", { name: "Queue actions" });
+    const button = (name: RegExp) => actions.getByRole("button", { name });
+
+    // Next, up to the last item, where it disables itself.
+    await button(/^Next item/).focus();
+    for (let item = 2; item <= 6; item++) {
+      await expect(button(/^Next item/)).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(itemRegion(page, item)).toBeVisible();
+    }
+    await expect(button(/^Next item/)).toBeDisabled();
+    await expect(itemRegion(page, 6)).toBeFocused();
+
+    // Shortcuts still work from there.
+    await page.keyboard.press("k");
+    await expect(itemRegion(page, 5)).toBeVisible();
+
+    // Previous, down to the first item.
+    await button(/^Previous item/).focus();
+    for (let item = 4; item >= 1; item--) {
+      await page.keyboard.press("Enter");
+      await expect(itemRegion(page, item)).toBeVisible();
+    }
+    await expect(itemRegion(page, 1)).toBeFocused();
+  });
+
+  test("keeps focus in the queue after Skip, Flag and Undo", async ({ page }) => {
+    await gotoExample(page);
+    const actions = page.getByRole("group", { name: "Queue actions" });
+    const button = (name: RegExp) => actions.getByRole("button", { name });
+
+    // Undoing a flag moves nowhere, and still leaves Undo disabled.
+    await button(/^Flag item/).focus();
+    await page.keyboard.press("Enter");
+    await expect(button(/^Flag item/)).toBeFocused();
+    await button(/^Undo/).focus();
+    await page.keyboard.press("Enter");
+    await expect(button(/^Undo/)).toBeDisabled();
+    await expect(itemRegion(page, 1)).toBeFocused();
+
+    // Skip stays enabled, even on the last item, so it keeps focus.
+    await button(/^Skip item/).focus();
+    for (let item = 2; item <= 6; item++) {
+      await page.keyboard.press("Enter");
+      await expect(itemRegion(page, item)).toBeVisible();
+    }
+    await page.keyboard.press("Enter");
+    await expect(button(/^Skip item/)).toBeFocused();
+
+    // Undo goes back through every skip, then disables itself on item 1.
+    await button(/^Undo/).focus();
+    for (let presses = 0; presses < 6; presses++) await page.keyboard.press("Enter");
+    await expect(itemRegion(page, 1)).toBeFocused();
+  });
+
+  test("leaves a held Enter to the consumer's own controls", async ({ page }) => {
+    await gotoExample(page, { plus: "1" });
+    await page.getByRole("button", { name: /^Plus/ }).focus();
+    await holdEnter(page);
+    await expect(page.getByRole("button", { name: "Plus 25" })).toBeVisible();
+  });
+
+  test("wraps a long unbroken label and message in a 320px container", async ({ page }) => {
+    await gotoExample(page, { width: "320", long: "1" });
+    await page.getByRole("button", { name: "Save and continue" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: /not complete/ })).toBeVisible();
+
+    const { scrollWidth, clientWidth } = await page
+      .locator('[data-slot="review-queue"]')
+      .evaluate(({ scrollWidth, clientWidth }) => ({ scrollWidth, clientWidth }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   });
 
   test("fits a 320px container", async ({ page }) => {

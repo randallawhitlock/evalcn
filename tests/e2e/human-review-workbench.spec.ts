@@ -32,7 +32,7 @@ function activeItem(page: Page): Locator {
 /** One radio of a named group inside the active item. */
 function choice(page: Page, group: RegExp, name: RegExp): Locator {
   return activeItem(page)
-    .getByRole("group", { name: group })
+    .getByRole("radiogroup", { name: group })
     .getByRole("radio", { name });
 }
 
@@ -59,7 +59,7 @@ async function chooseWithKeyboard(
   option: RegExp,
   { backward = false }: { backward?: boolean } = {}
 ) {
-  const radios = activeItem(page).getByRole("group", { name: group }).getByRole("radio");
+  const radios = activeItem(page).getByRole("radiogroup", { name: group }).getByRole("radio");
   const target = choice(page, group, option);
 
   for (let presses = 0; presses < 60; presses++) {
@@ -86,6 +86,18 @@ async function savedJudgments(page: Page) {
     kind: string;
     decision?: unknown;
   }[];
+}
+
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
 }
 
 test.describe("Human Review Workbench", () => {
@@ -224,6 +236,59 @@ test.describe("Human Review Workbench", () => {
         aggregate: null,
       },
     });
+  });
+
+  test("saves one item for a held Enter key", async ({ page }) => {
+    for (const params of [{ instant: "1" }, {}] as Record<string, string>[]) {
+      for (const from of ["button", "spinbutton"] as const) {
+        await gotoExample(page, { items: "number", ...params });
+        await page
+          .getByRole(from, { name: from === "button" ? /^Save/ : /Score from/ })
+          .focus();
+        await holdEnter(page);
+        await expect
+          .soft(page.getByTestId("saved-judgments"), `${from} ${JSON.stringify(params)}`)
+          .toHaveAttribute("data-saves", "1");
+        await expect
+          .soft(page.getByRole("region", { name: "Item 2 of 2" }))
+          .toBeVisible();
+      }
+    }
+
+    const rationale = page.getByRole("textbox", { name: /^Rationale/ });
+    await rationale.focus();
+    await holdEnter(page);
+    await expect(rationale).toHaveValue("\n".repeat(25));
+  });
+
+  test("does not carry unreadable text into the next item with the same rubric", async ({
+    page,
+  }) => {
+    await gotoExample(page, { items: "number" });
+
+    const input = page.getByRole("spinbutton", { name: /Score from/ });
+    const message = page.getByText("Enter a number.", { exact: true });
+
+    await input.pressSequentially("1e");
+    await expect(message).toBeVisible();
+    await page.keyboard.press("Control+Enter");
+
+    const second = page.getByRole("region", { name: "Item 2 of 2" });
+    await expect(second).toBeVisible();
+    await expect(second).toBeFocused();
+    await expect(message).toHaveCount(0);
+    expect(
+      await input.evaluate((element) => (element as HTMLInputElement).validity.badInput)
+    ).toBe(false);
+
+    // An answer still comes back with its item.
+    await input.pressSequentially("-0.5");
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByText("2 of 2 completed")).toBeVisible();
+    await page.getByRole("button", { name: /^Previous item/ }).click();
+    await expect(input).toHaveValue("");
+    await page.getByRole("button", { name: /^Next item/ }).click();
+    await expect(input).toHaveValue("-0.5");
   });
 
   // All axe rules, including color-contrast, scoped to the harness so that

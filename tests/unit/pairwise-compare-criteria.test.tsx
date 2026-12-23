@@ -129,7 +129,7 @@ function EmbeddedHarness({
 }
 
 function group(name: string | RegExp, scope: HTMLElement = document.body) {
-  return within(scope).getByRole("group", { name });
+  return within(scope).getByRole("radiogroup", { name });
 }
 
 function choice(
@@ -149,7 +149,7 @@ describe("PairwiseCompare criteria", () => {
     it("renders each criterion as its own named group, in order, before the overall group", () => {
       const { container } = render(<FormHarness />);
 
-      const groups = screen.getAllByRole("group");
+      const groups = screen.getAllByRole("radiogroup");
       expect(groups.map((element) => element.tagName)).toEqual([
         "FIELDSET",
         "FIELDSET",
@@ -230,7 +230,7 @@ describe("PairwiseCompare criteria", () => {
     it("keeps the original single group when no criteria are given", () => {
       const { container } = render(<FormHarness criteria={undefined} />);
 
-      expect(screen.getAllByRole("group")).toHaveLength(1);
+      expect(screen.getAllByRole("radiogroup")).toHaveLength(1);
       expect(group("Your preference")).toBeInTheDocument();
       expect(
         container.querySelector('[data-slot="pairwise-compare-criteria"]')
@@ -258,7 +258,7 @@ describe("PairwiseCompare criteria", () => {
     it("treats an empty criteria list like no criteria on screen", () => {
       render(<FormHarness criteria={[]} />);
 
-      expect(screen.getAllByRole("group")).toHaveLength(1);
+      expect(screen.getAllByRole("radiogroup")).toHaveLength(1);
       expect(group("Your preference")).toBeInTheDocument();
     });
 
@@ -286,7 +286,7 @@ describe("PairwiseCompare criteria", () => {
       const { container } = render(<FormHarness />);
 
       const names = screen
-        .getAllByRole("group")
+        .getAllByRole("radiogroup")
         .map((element) => {
           const radios = within(element).getAllByRole("radio");
           const groupNames = new Set(
@@ -742,7 +742,7 @@ describe("PairwiseCompare criteria", () => {
 
         // Only the overall group is left, and submit stays disabled even
         // though every question is answered.
-        expect(screen.getAllByRole("group")).toHaveLength(1);
+        expect(screen.getAllByRole("radiogroup")).toHaveLength(1);
         expect(group("Overall")).toBeInTheDocument();
         expect(choice("Overall", "Prefer A")).toBeChecked();
         expect(submitButton()).toBeDisabled();
@@ -840,7 +840,7 @@ describe("PairwiseCompare criteria", () => {
           "Criterion 2 has no valid id. Criterion 3 has no valid id."
         );
         expect(
-          screen.queryByRole("group", { name: "Accuracy" })
+          screen.queryByRole("radiogroup", { name: "Accuracy" })
         ).not.toBeInTheDocument();
         expect(consoleError).toHaveBeenCalledTimes(1);
       } finally {
@@ -1421,7 +1421,7 @@ describe("PairwiseCompare criteria", () => {
 
       // Every radio group on the page has its own name.
       const names = screen
-        .getAllByRole("group")
+        .getAllByRole("radiogroup")
         .map((element) =>
           within(element).getAllByRole("radio")[0].getAttribute("name")
         );

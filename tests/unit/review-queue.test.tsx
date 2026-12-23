@@ -1858,3 +1858,90 @@ describe("ReviewQueue with embedded judgment components", () => {
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("ReviewQueue focus after a control disables itself", () => {
+  const next = () => screen.getByRole("button", { name: /^Next item/ });
+
+  it("focuses the item once a deferred move disables Next", async () => {
+    const user = userEvent.setup();
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} initialActiveId="b" deferActiveId />);
+    next().focus();
+    await user.keyboard("{Enter}");
+    expect(next()).toHaveFocus();
+    act(() => recorder.setActiveId("c"));
+    expect(screen.getByRole("region", { name: /Item 3 of 3$/ })).toHaveFocus();
+  });
+
+  it("leaves focus alone when the reviewer had already left the queue", async () => {
+    const user = userEvent.setup();
+    const recorder = createRecorder();
+    render(
+      <>
+        <Harness recorder={recorder} initialActiveId="a" />
+        <button type="button">Outside</button>
+      </>,
+    );
+    next().focus();
+    await user.keyboard("{Enter}");
+    // Left for nothing in particular, as a click on the page does.
+    act(() => next().blur());
+    act(() => recorder.setActiveId("c"));
+    expect(next()).toBeDisabled();
+    expect(document.body).toHaveFocus();
+
+    act(() => recorder.setActiveId("b"));
+    next().focus();
+    act(() => screen.getByRole("button", { name: "Outside" }).focus());
+    act(() => recorder.setActiveId("c"));
+    expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
+  });
+});
+
+describe("ReviewQueue not-complete alert", () => {
+  function Drafted() {
+    const [answers, setAnswers] = useState<readonly string[]>([]);
+    const needed = ["Tone", "Clarity"].filter((name) => !answers.includes(name));
+    return (
+      <Harness
+        getCompletion={() =>
+          needed.length === 0
+            ? { complete: true }
+            : { complete: false, message: `${needed.join(" and ")} missing.` }
+        }
+        renderItem={() =>
+          ["Tone", "Clarity"].map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() =>
+                setAnswers((current) =>
+                  current.includes(name)
+                    ? current.filter((entry) => entry !== name)
+                    : [...current, name],
+                )
+              }
+            >
+              {name}
+            </button>
+          ))
+        }
+      />
+    );
+  }
+
+  it("follows the answers, and goes once the item is complete", async () => {
+    const user = userEvent.setup();
+    render(<Drafted />);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Item 1 is not complete: Tone and Clarity missing.",
+    );
+    await user.click(screen.getByRole("button", { name: "Tone" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Item 1 is not complete: Clarity missing.",
+    );
+    await user.click(screen.getByRole("button", { name: "Clarity" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

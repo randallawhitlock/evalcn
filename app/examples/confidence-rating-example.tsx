@@ -23,16 +23,34 @@ import {
   confidenceMetadata,
   confidenceQueueItems,
   describedConfidenceScale,
+  longLabelConfidenceScale,
 } from "../../fixtures/confidence";
 import type { ConfidenceQueueItem } from "../../fixtures/types";
 import { createFakeReviewBackend } from "../../fixtures/fake-review-backend";
 
+/**
+ * "described" has levels with descriptions, "long" has long unbroken labels,
+ * and "invalid" is a one-level scale, which the component rejects.
+ */
+type ConfidenceScaleName = "default" | "described" | "long" | "invalid";
+
+const longLabel = "Confidence_in_this_review_".repeat(4);
+
+const scales = {
+  default: undefined,
+  described: describedConfidenceScale,
+  long: longLabelConfidenceScale,
+  // The rule names a level that isn't there, so the reason is long too.
+  invalid: longLabelConfidenceScale.slice(0, 1),
+} as const;
+
 export interface ConfidenceRatingExampleProps {
   layout: "alone" | "queue";
-  /** "described" uses a scale whose levels carry descriptions. */
-  scale: "default" | "described";
+  scale: ConfidenceScaleName;
   /** Container width in pixels, or null to fill the available width. */
   width: number | null;
+  /** Make saving take a moment, when alone. */
+  slow: boolean;
 }
 
 interface Draft {
@@ -63,6 +81,7 @@ export function ConfidenceRatingExample({
   layout,
   scale,
   width,
+  slow,
 }: ConfidenceRatingExampleProps) {
   // Lets tests wait for hydration before they interact with the controls.
   const [hydrated, setHydrated] = useState(false);
@@ -76,7 +95,7 @@ export function ConfidenceRatingExample({
         // max-width keeps a fixed-width container from overflowing a narrower page.
         style={width === null ? undefined : { width: `${width}px`, maxWidth: "100%" }}
       >
-        {layout === "alone" ? <Alone scale={scale} /> : <Queue />}
+        {layout === "alone" ? <Alone scale={scale} slow={slow} /> : <Queue />}
       </div>
 
       <p className="mt-4 text-xs text-muted-foreground">{confidenceMetadata.note}</p>
@@ -84,27 +103,35 @@ export function ConfidenceRatingExample({
   );
 }
 
-function Alone({ scale }: { scale: "default" | "described" }) {
+function Alone({ scale, slow }: { scale: ConfidenceScaleName; slow: boolean }) {
   const [value, setValue] = useState<ConfidenceRatingValue>(EMPTY_CONFIDENCE_VALUE);
   const [saved, setSaved] = useState<ConfidenceRatingDecision | null>(null);
+  /** How many times onSubmit was called. */
+  const [submits, setSubmits] = useState(0);
   const described = scale === "described";
+  const long = scale === "long" || scale === "invalid";
 
   return (
     <>
       <ConfidenceRating
-        label="Confidence in this review"
+        label={long ? longLabel : "Confidence in this review"}
         value={value}
         onValueChange={setValue}
-        scale={described ? describedConfidenceScale : undefined}
-        reason={{ requiredAtOrBelow: "fair" }}
+        scale={scales[scale]}
+        reason={{ requiredAtOrBelow: scale === "invalid" ? longLabel : long ? "low" : "fair" }}
         // The default scale keeps its own id. A scale with other levels gets another.
         scaleId={described ? "evalcn-confidence-5-described" : "evalcn-confidence-5"}
-        onSubmit={(decision) => setSaved(decision)}
+        onSubmit={async (decision) => {
+          setSubmits((current) => current + 1);
+          if (slow) await new Promise((resolve) => setTimeout(resolve, 60));
+          setSaved(decision);
+        }}
       />
 
       <h2 className="mt-6 text-sm font-medium">Saved decision</h2>
       <pre
         data-testid="saved"
+        data-submits={submits}
         className="mt-2 whitespace-pre-wrap break-all rounded-md border bg-muted p-3 font-mono text-xs"
       >
         {saved === null ? "null" : JSON.stringify(saved, null, 2)}
