@@ -37,6 +37,9 @@ export default defineConfig({
     },
     ...(allBrowsers
       ? [
+          // Needs Playwright 1.66.1 or newer. Firefox 159, in 1.65, can crash
+          // when axe or a role locator reads ariaLabelledByElements and the
+          // like (Mozilla bug 2090055).
           { name: "firefox", use: { ...devices["Desktop Firefox"] } },
           { name: "webkit", use: { ...devices["Desktop Safari"] } },
         ]
