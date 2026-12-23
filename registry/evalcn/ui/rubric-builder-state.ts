@@ -126,7 +126,7 @@ let draftCounter = 0;
 
 export function createDraftKey(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
-  if (typeof uuid === "string" && uuid !== "") return uuid;
+  if (typeof uuid === "string" && uuid.length > 0) return uuid;
   draftCounter += 1;
   return `draft-${draftCounter}`;
 }
