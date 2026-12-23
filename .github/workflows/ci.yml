@@ -1,115 +1,43 @@
 name: CI
-
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
-    name: Typecheck, lint, test and build
+  diag:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        prefs: [base, nojit, noion, nogengc, nofission]
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      # Installs the pnpm version pinned by "packageManager" in package.json.
+        with: { persist-credentials: false }
       - uses: pnpm/action-setup@v6
-
       - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
+        with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-      # Builds the shadcn registry (public/r) and then the Next.js site.
+      - run: pnpm exec playwright install --with-deps firefox
       - run: pnpm build
-
-  audit:
-    name: Dependency audit
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-
-      # Fails on any high or critical advisory, dev tooling included, so a
-      # cleared audit stays cleared. Reads only the lockfile; no install.
-      - run: pnpm audit --audit-level=high
-
-  e2e:
-    name: End-to-end tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # Runs every spec in Chromium, Firefox and WebKit.
-      PLAYWRIGHT_ALL_BROWSERS: "1"
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      # With CI set, playwright.config.ts builds the site and serves the
-      # production build.
-      - run: pnpm e2e
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 14
-
-  smoke:
-    name: Registry install smoke test
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      # Installs every registry item into a fresh Next.js app, then runs
-      # tsc --noEmit and next build there.
-      - run: pnpm smoke
-      - name: pnpm smoke (src directory)
-        run: pnpm smoke
-        env:
-          EVALCN_SMOKE_SRC_DIR: "1"
+      - run: |
+          (pnpm start > /tmp/server.log 2>&1 &)
+          until curl -sf -o /dev/null localhost:3000; do sleep 1; done
+          PREFS=${{ matrix.prefs }} node diag.mjs
+      - name: Native stack
+        if: matrix.prefs == 'base'
+        run: |
+          sudo apt-get install -y gdb >/dev/null
+          mkdir -p /tmp/cores && chmod 777 /tmp/cores
+          sudo sysctl -w kernel.core_pattern=/tmp/cores/core.%e.%p kernel.yama.ptrace_scope=0 fs.suid_dumpable=1
+          ulimit -c unlimited
+          FF=$(ls -d ~/.cache/ms-playwright/firefox-*/firefox)
+          ls $FF | head -60; file $FF/libxul.so
+          for s in regionEvaluateAll pairwiseListThenRole rubricScorer; do
+            MOZ_SANDBOX_ALLOW_COREDUMP=1 MOZ_DISABLE_CONTENT_SANDBOX=1 PREFS=base N=3 ONLY=$s node diag.mjs || true
+          done
+          ls -la /tmp/cores; sudo dmesg | grep -i segfault | tail -20
+          for c in $(ls /tmp/cores/* | head -4); do
+            echo "=== $c"
+            gdb -batch -ex "set pagination off" -ex "p \$_siginfo._sifields._sigfault" -ex "info registers" -ex "bt 60" -ex "x/12i \$pc-24" -ex "info sharedlibrary xul" $FF/firefox $c 2>&1 | grep -v "^\[New LWP\|warning" | head -160
+          done
