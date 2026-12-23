@@ -28,14 +28,14 @@ What's missing is everything around the components:
 | Phase | Outcome | Release | Needs from the owner |
 | --- | --- | --- | --- |
 | 1. Installable | Anyone can install any component with one command | v0.8.0 | Go-ahead to tag and publish; two GitHub settings |
-| 2. Online and current | Next.js 16, a public docs site, the `@evalcn` namespace | v0.9.0 | A hosting account and address |
+| 2. Online and current | Next.js 16, then a public docs site and the `@evalcn` namespace once hosting is settled | v0.9.0 | A hosting account and address |
 | 3. Trustworthy | Screen reader pass, React 18 answer, stricter types, known gaps closed | v0.10.0 | Someone to run the screen reader script |
 | 4. Stable | API reviewed and frozen | v1.0.0 | Sign-off on the API review |
 | 5. Adoption | Docs for coding agents, a real-data demo, new components | v1.x | Which backlog items to start |
 
 Phases 1 to 4 are the order of releases, not a queue where everything waits. Some work doesn't depend on the phase before it:
 
-- **WP-16 (Next.js 16) can start right away**, next to Phase 1. It has a deadline, and it shouldn't wait for a hosting decision.
+- **WP-16 (Next.js 16) can start right away**, next to Phase 1. It has a deadline, and it shouldn't wait for a hosting decision. It edits some of the same files, so merge it after v0.8.0 is tagged. If there's no tag by mid-January, merge it anyway.
 - **Phase 3 doesn't wait for hosting** (WP-17 and WP-18).
 - **The API review (WP-26) comes before the screen reader pass (WP-19)**, during Phase 3, so a breaking change doesn't make the test logs out of date.
 - Phase 5 can start any time after Phase 2.
@@ -223,9 +223,9 @@ Expected: exit 0, with `http://localhost:3190/r/` addresses.
 - Modify: `README.md`, `package.json` (`version` to `0.8.0`), `app/docs/content.tsx` (status text), `AGENTS.md` (release list), `tests/unit/install-commands.test.ts`
 - Delete: `public/file.svg`, `public/globe.svg`, `public/next.svg`, `public/vercel.svg`, `public/window.svg` (starter files that nothing under `app/` or `components/` uses; search the rest of the repo before deleting)
 
-- [ ] **Step 1: Add the failing tests** to `install-commands.test.ts`: `README.md` contains `installCommand(name)` for every registry item; it doesn't contain `localhost:3000/r`; and `packageJson.version` equals `RELEASE_TAG` without its `v`.
+- [ ] **Step 1: Add the failing tests** to `install-commands.test.ts`: `README.md` contains `installCommand(name)` for every registry item; it contains `#${RELEASE_TAG}`; it doesn't contain `localhost:3000/r`; and `packageJson.version` equals `RELEASE_TAG` without its `v`.
 
-- [ ] **Step 2: Run them.** Expected: FAIL on all three.
+- [ ] **Step 2: Run them.** Expected: FAIL on all four.
 
 - [ ] **Step 3: Rewrite `README.md`** in this order: what evalcn is, in two sentences; one install command and how to pin it; a table of the 12 components (name, what it's for, command); one short Pairwise Compare example; data and accessibility statements, kept word for word; links to CONTRIBUTING, CHANGELOG, SECURITY, LICENSE and this roadmap. Move the "Development" section and the local registry steps to `CONTRIBUTING.md`. Keep a short "Before you use it" section with the warnings that matter without the docs site: blind mode only hides labels on screen, key components by item id, don't nest forms, and treat model output as untrusted. Say that the full docs run locally with `pnpm dev` until the site is online. Move the rest of the per-component usage and limitations out only in WP-17, once people can read the docs pages.
 
@@ -248,9 +248,9 @@ This publishes things, so it waits for the owner's go-ahead. It runs after WP-14
 - [ ] **Step 2: Create the GitHub release** `v0.8.0` on main's head commit, as a pre-release, with the 0.8.0 changelog section as its notes.
 - [ ] **Step 3: Install from the tag.** From a checkout of the tag, run `EVALCN_SMOKE_GITHUB_REF=v0.8.0 pnpm smoke`. Expected: exit 0.
 
-**Every later release repeats this:** one pull request that updates `RELEASE_TAG`, `package.json`'s version and `CHANGELOG.md`, then Steps 2 and 3 with the new tag. v0.9.0 follows WP-16, and doesn't wait if hosting isn't settled. v0.10.0 follows Phase 3, and v1.0.0 follows WP-27.
+**Every later release repeats this:** one pull request that updates `RELEASE_TAG`, `package.json`'s version, the README's pin example and `CHANGELOG.md`, then Steps 2 and 3 with the new tag. v0.9.0 follows WP-16, and doesn't wait if hosting isn't settled; if WP-16 had to go out in v0.8.0, it follows WP-17. v0.10.0 follows Phase 3, and v1.0.0 follows WP-27.
 
-**Phase 1 is done when** a person with a shadcn project, with or without Next.js, and no copy of this repo can install any component from the README's command, and CI proves it on every push to main.
+**Phase 1 is done when** a person with a shadcn project, with or without Next.js, and no copy of this repo can install any component from the README's command. On every push to main, CI installs all of them into a new Next.js app and typechecks them without Next.js.
 
 ---
 
@@ -308,7 +308,6 @@ I tried the upgrade in a throwaway copy (Next.js 16.5.3, React 19.3.1). The type
 - Review Queue: multi-character shortcut keys such as `ArrowDown` are accepted, though the docs warn against them. Reject them like other invalid configuration.
 - Rubric Builder: there's no lasting test for "Add criterion" being the first click on the page.
 - Score Delta: add tests for text passed as a value and for a precision of 0.
-- Expected / Actual: add tests for the "No differences." message, the invalid-limit alert, and the row limit with matching fields shown.
 
 ---
 
