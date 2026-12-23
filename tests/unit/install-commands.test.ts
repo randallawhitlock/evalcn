@@ -1,8 +1,15 @@
 import { readFileSync } from "node:fs";
+import { createElement, Fragment } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { componentDocs } from "@/app/docs/content";
-import { installCommand, SHADCN_VERSION } from "@/components/docs/install";
+import {
+  installCommand,
+  RELEASE_TAG,
+  REPOSITORY,
+  SHADCN_VERSION,
+} from "@/components/docs/install";
 import packageJson from "@/package.json";
 import registry from "@/registry.json";
 
@@ -16,6 +23,16 @@ describe("install commands", () => {
     );
     expect(documented).toEqual(expected);
   });
+
+  it.each(Object.entries(componentDocs))(
+    "%s pins its own address in the install note",
+    (slug, doc) => {
+      const note = renderToStaticMarkup(
+        createElement(Fragment, null, doc.install.note)
+      );
+      expect(note).toContain(`${REPOSITORY}/${slug}#${RELEASE_TAG}`);
+    }
+  );
 
   it("installs from GitHub and never overwrites without asking", () => {
     expect(installCommand("score-delta")).toBe(

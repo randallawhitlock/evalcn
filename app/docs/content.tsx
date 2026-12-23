@@ -1593,11 +1593,10 @@ export const componentDocs = {
       command: installCommand("pairwise-compare"),
       note: (
         <>
-          <InstallNotes name="pairwise-compare" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/pairwise-compare.tsx</code> and adds{" "}
-          <code>diff</code> to your dependencies.
+          <code>diff</code> to your dependencies.{" "}
+          <InstallNotes name="pairwise-compare" />
         </>
       ),
     },
@@ -2098,12 +2097,11 @@ export const componentDocs = {
       command: installCommand("rubric-scorer"),
       note: (
         <>
-          <InstallNotes name="rubric-scorer" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/rubric-scorer.tsx</code> and{" "}
           <code>components/evalcn/rubric-scorer-scoring.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="rubric-scorer" />
         </>
       ),
     },
@@ -2356,12 +2354,11 @@ export const componentDocs = {
       command: installCommand("review-queue"),
       note: (
         <>
-          <InstallNotes name="review-queue" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/review-queue.tsx</code> and{" "}
           <code>components/evalcn/review-queue-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="review-queue" />
         </>
       ),
     },
@@ -2714,9 +2711,7 @@ export const componentDocs = {
       command: installCommand("human-review-workbench"),
       note: (
         <>
-          <InstallNotes name="human-review-workbench" />{" "}
-          With the default
-          aliases the command writes six files into{" "}
+          With the default aliases the command writes six files into{" "}
           <code>components/evalcn/</code>:{" "}
           <code>human-review-workbench.tsx</code>,{" "}
           <code>review-queue.tsx</code>, <code>review-queue-state.ts</code>,{" "}
@@ -2728,7 +2723,8 @@ export const componentDocs = {
           installs. It asks before overwriting a file that differs, such as
           one you&apos;ve edited, and <code>--overwrite</code> replaces it
           without asking. The workbench needs the versions it ships with: if
-          you keep your own copy, the workbench imports that copy instead.
+          you keep your own copy, the workbench imports that copy instead.{" "}
+          <InstallNotes name="human-review-workbench" />
         </>
       ),
     },
@@ -3028,12 +3024,11 @@ export const componentDocs = {
       command: installCommand("eval-matrix"),
       note: (
         <>
-          <InstallNotes name="eval-matrix" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/eval-matrix.tsx</code> and{" "}
           <code>components/evalcn/eval-matrix-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="eval-matrix" />
         </>
       ),
     },
@@ -3303,12 +3298,11 @@ export const componentDocs = {
       command: installCommand("model-leaderboard"),
       note: (
         <>
-          <InstallNotes name="model-leaderboard" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/model-leaderboard.tsx</code> and{" "}
           <code>components/evalcn/model-leaderboard-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="model-leaderboard" />
         </>
       ),
     },
@@ -3566,13 +3560,12 @@ export const componentDocs = {
       command: installCommand("score-delta"),
       note: (
         <>
-          <InstallNotes name="score-delta" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/score-delta.tsx</code> and{" "}
           <code>components/evalcn/score-delta-state.ts</code>. It adds no
           dependencies beyond the shadcn <code>utils</code> helper, and it adds
-          the two colors it uses for better and worse to your CSS variables.
+          the two colors it uses for better and worse to your CSS variables.{" "}
+          <InstallNotes name="score-delta" />
         </>
       ),
     },
@@ -3860,12 +3853,11 @@ export const componentDocs = {
       command: installCommand("confidence-rating"),
       note: (
         <>
-          <InstallNotes name="confidence-rating" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/confidence-rating.tsx</code> and{" "}
           <code>components/evalcn/confidence-rating-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="confidence-rating" />
         </>
       ),
     },
@@ -4144,16 +4136,15 @@ export const componentDocs = {
       command: installCommand("span-annotator"),
       note: (
         <>
-          <InstallNotes name="span-annotator" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/span-annotator.tsx</code> and{" "}
           <code>components/evalcn/span-annotator-state.ts</code>. It adds no
           dependencies beyond the shadcn <code>utils</code> helper. It uses{" "}
           <code>Intl.Segmenter</code>, so your TypeScript <code>lib</code>{" "}
           setting needs ES2022 or later. A fresh <code>create-next-app</code>{" "}
           already has that: its <code>lib</code> includes{" "}
-          <code>&quot;esnext&quot;</code>.
+          <code>&quot;esnext&quot;</code>.{" "}
+          <InstallNotes name="span-annotator" />
         </>
       ),
     },
@@ -4591,12 +4582,11 @@ export const componentDocs = {
       command: installCommand("expected-actual"),
       note: (
         <>
-          <InstallNotes name="expected-actual" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/expected-actual.tsx</code> and{" "}
           <code>components/evalcn/expected-actual-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="expected-actual" />
         </>
       ),
     },
@@ -4879,9 +4869,7 @@ export const componentDocs = {
       command: installCommand("rubric-builder"),
       note: (
         <>
-          <InstallNotes name="rubric-builder" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/rubric-builder.tsx</code> and{" "}
           <code>components/evalcn/rubric-builder-state.ts</code>, plus Rubric
           Scorer&apos;s <code>rubric-scorer.tsx</code> and{" "}
@@ -4889,7 +4877,8 @@ export const componentDocs = {
           checks a rubric and scores a test with the scorer&apos;s own code. It
           adds no dependencies beyond the shadcn <code>utils</code> helper. If
           you have already installed Rubric Scorer and edited your copy of
-          those two files, merge them by hand rather than overwriting.
+          those two files, merge them by hand rather than overwriting.{" "}
+          <InstallNotes name="rubric-builder" />
         </>
       ),
     },
@@ -5248,16 +5237,15 @@ export const componentDocs = {
       command: installCommand("eval-run-summary"),
       note: (
         <>
-          <InstallNotes name="eval-run-summary" />{" "}
-          With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/eval-run-summary.tsx</code> and{" "}
           <code>components/evalcn/eval-run-summary-state.ts</code>, plus Score
           Delta&apos;s <code>score-delta.tsx</code> and{" "}
           <code>score-delta-state.ts</code> unchanged, because every comparison
           is drawn by Score Delta. It adds no dependencies beyond the shadcn{" "}
           <code>utils</code> helper, and it adds Score Delta&apos;s two colors
-          for better and worse to your CSS variables.
+          for better and worse to your CSS variables.{" "}
+          <InstallNotes name="eval-run-summary" />
         </>
       ),
     },
