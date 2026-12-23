@@ -200,6 +200,65 @@ test.describe("Review Queue", () => {
     await expect(item2).toBeVisible();
   });
 
+  test("keeps focus in the queue when an action disables its own button", async ({
+    page,
+  }) => {
+    await gotoExample(page, { shortcuts: "1" });
+    const actions = page.getByRole("group", { name: "Queue actions" });
+    const button = (name: RegExp) => actions.getByRole("button", { name });
+
+    // Next, up to the last item, where it disables itself.
+    await button(/^Next item/).focus();
+    for (let item = 2; item <= 6; item++) {
+      await expect(button(/^Next item/)).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(itemRegion(page, item)).toBeVisible();
+    }
+    await expect(button(/^Next item/)).toBeDisabled();
+    await expect(itemRegion(page, 6)).toBeFocused();
+
+    // Shortcuts still work from there.
+    await page.keyboard.press("k");
+    await expect(itemRegion(page, 5)).toBeVisible();
+
+    // Previous, down to the first item.
+    await button(/^Previous item/).focus();
+    for (let item = 4; item >= 1; item--) {
+      await page.keyboard.press("Enter");
+      await expect(itemRegion(page, item)).toBeVisible();
+    }
+    await expect(itemRegion(page, 1)).toBeFocused();
+  });
+
+  test("keeps focus in the queue after Skip, Flag and Undo", async ({ page }) => {
+    await gotoExample(page);
+    const actions = page.getByRole("group", { name: "Queue actions" });
+    const button = (name: RegExp) => actions.getByRole("button", { name });
+
+    // Undoing a flag moves nowhere, and still leaves Undo disabled.
+    await button(/^Flag item/).focus();
+    await page.keyboard.press("Enter");
+    await expect(button(/^Flag item/)).toBeFocused();
+    await button(/^Undo/).focus();
+    await page.keyboard.press("Enter");
+    await expect(button(/^Undo/)).toBeDisabled();
+    await expect(itemRegion(page, 1)).toBeFocused();
+
+    // Skip stays enabled, even on the last item, so it keeps focus.
+    await button(/^Skip item/).focus();
+    for (let item = 2; item <= 6; item++) {
+      await page.keyboard.press("Enter");
+      await expect(itemRegion(page, item)).toBeVisible();
+    }
+    await page.keyboard.press("Enter");
+    await expect(button(/^Skip item/)).toBeFocused();
+
+    // Undo goes back through every skip, then disables itself on item 1.
+    await button(/^Undo/).focus();
+    for (let presses = 0; presses < 6; presses++) await page.keyboard.press("Enter");
+    await expect(itemRegion(page, 1)).toBeFocused();
+  });
+
   test("fits a 320px container", async ({ page }) => {
     await gotoExample(page, { width: "320" });
 

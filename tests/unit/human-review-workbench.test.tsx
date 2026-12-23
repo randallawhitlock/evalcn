@@ -844,3 +844,20 @@ describe("HumanReviewWorkbench drafts and revisions", () => {
     expect(recorder.saves).toHaveLength(0);
   });
 });
+
+describe("HumanReviewWorkbench focus when an item's content is replaced", () => {
+  it("moves focus from the replaced field to the item, never to the page", () => {
+    const props = {
+      activeId: rubricItem.id,
+      onActiveIdChange: vi.fn(),
+      statuses: {},
+      onSaveJudgment: vi.fn(),
+    };
+    const { rerender } = render(<HumanReviewWorkbench {...props} items={[rubricItem]} />);
+    const rationale = () => screen.getByRole("textbox", { name: /Rationale for Clarity/ });
+    act(() => rationale().focus());
+    rerender(<HumanReviewWorkbench {...props} items={[{ ...rubricItem, revision: "r2" }]} />);
+    expect(rationale()).not.toHaveFocus();
+    expect(screen.getByRole("region", { name: /Item 1 of 1$/ })).toHaveFocus();
+  });
+});
