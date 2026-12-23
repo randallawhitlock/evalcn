@@ -102,6 +102,25 @@ describe("validateEvalMatrix", () => {
       { type: "invalid-threshold", columnId: "blank" },
     ]);
   });
+  it("counts a null threshold as absent", () => {
+    const column = { ...col("c"), threshold: null } as unknown as EvalMatrixColumn;
+    expect(validateEvalMatrix({ rows, columns: [column], cells: [] })).toEqual([]);
+    expect(missesThreshold(column, 1)).toBe(false);
+  });
+  it("rejects an unknown direction", () => {
+    const columnsWithBadDirection = [
+      { ...col("a"), direction: "sideways" },
+      { ...col("b"), direction: undefined },
+      col("ok"),
+    ] as unknown as EvalMatrixColumn[];
+    expect(validateEvalMatrix({ rows, columns: columnsWithBadDirection, cells: [] })).toEqual([
+      { type: "invalid-direction", columnId: "a" },
+      { type: "invalid-direction", columnId: "b" },
+    ]);
+    expect(describeEvalMatrixError({ type: "invalid-direction", columnId: "a" })).toBe(
+      'The column "a" has to be higher-is-better or lower-is-better.'
+    );
+  });
   it("rejects a sort by an unknown column", () => {
     expect(
       validateEvalMatrix({ rows, columns, cells, sort: { columnId: "zz", order: "ascending" } })

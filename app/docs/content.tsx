@@ -799,7 +799,7 @@ interface EvalMatrixColumn {
   label: string;
   direction: MetricDirection;
   format: (value: number) => string;
-  threshold?: { value: number; label: string };
+  threshold?: { value: number; label: string } | null; // null counts as no threshold
 }
 
 // A missing value is null, never 0.
@@ -830,6 +830,7 @@ type EvalMatrixConfigError =
   | { type: "duplicate-cell"; rowId: string; columnId: string }
   | { type: "non-finite-value"; rowId: string; columnId: string }
   | { type: "invalid-threshold"; columnId: string }
+  | { type: "invalid-direction"; columnId: string }
   | { type: "unknown-sort-column"; columnId: string };`;
 
 const expectedActualUsage = `"use client";
@@ -1022,6 +1023,9 @@ type LeaderboardConfigError =
   | { type: "invalid-rank"; entryId: string; expected: readonly number[] }
   | { type: "invalid-previous-rank"; entryId: string }
   | { type: "invalid-sample-count"; entryId: string }
+  | { type: "invalid-entry-metrics"; entryId: string }
+  | { type: "invalid-metric-value"; entryId: string; metricId: string }
+  | { type: "invalid-direction"; metricId: string }
   | { type: "unknown-metric"; entryId: string; metricId: string }
   | { type: "non-finite-value"; entryId: string; metricId: string }
   | { type: "invalid-interval"; entryId: string; metricId: string }
@@ -1329,6 +1333,7 @@ type SpanAnnotatorCompletion =
 type SpanConfigIssue =
   | { code: "empty-source-id" }
   | { code: "empty-revision" }
+  | { code: "invalid-text" }
   | { code: "no-tags" }
   | { code: "empty-tag-id"; index: number }
   | { code: "duplicate-tag-id"; tagId: string }
@@ -3055,7 +3060,7 @@ export const componentDocs = {
       "Sorting reorders the rows for viewing only. Your rows and cells are not changed.",
       "Cells hold plain text from your format function. Treat model-generated text as untrusted, and don't build markup from it.",
       "One sort column at a time, and rows can't be filtered, grouped or resized.",
-      "Invalid configuration is rejected, not repaired: duplicate or empty ids, a cell that points nowhere, a repeated cell, a value that isn't a finite number, a bad threshold and an unknown sort column each show an alert that says why.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty ids, a cell that points nowhere, a repeated cell, a value that isn't a finite number, a bad threshold, an unknown direction and an unknown sort column each show an alert that says why.",
     ],
   },
   "model-leaderboard": {
@@ -3173,8 +3178,11 @@ export const componentDocs = {
             <code>metrics</code> and an optional <code>previousRank</code>.
             Duplicate or empty ids, ranks out of competition order, a metric
             that isn&apos;t listed, a value that isn&apos;t finite and an
-            interval that is reversed or has no value are rejected with an
-            alert that says why.
+            interval that is reversed or has no value, a sample count that
+            isn&apos;t a whole number or null, metrics that aren&apos;t an
+            object and a direction that isn&apos;t higher or lower are
+            rejected with an alert that says why. A missing{" "}
+            <code>interval</code> counts as null.
           </>
         ),
       },
@@ -3316,7 +3324,7 @@ export const componentDocs = {
       "No virtualization. Every row renders, so a very long list is slow. Page or window it yourself.",
       "Labels and formatted values are plain text. Treat model-generated text as untrusted, and don't build markup from it.",
       "One sort at a time, and rows can't be filtered, grouped or selected.",
-      "Invalid configuration is rejected, not repaired: duplicate or empty ids, ranks out of order, a value that isn't a finite number, a reversed interval and an unknown metric each show an alert that says why.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty ids, ranks out of order, a value that isn't a finite number, a reversed interval, a missing or fractional sample count, metrics that aren't an object, an unknown direction and an unknown metric each show an alert that says why.",
     ],
   },
   "score-delta": {
@@ -4036,8 +4044,9 @@ export const componentDocs = {
             <code>text</code>, a non-blank <code>revision</code> and an
             optional <code>label</code> for the heading. An empty{" "}
             <code>text</code> is allowed and shows &quot;Empty response&quot;.
-            An id or revision that is empty or only whitespace is rejected
-            with an alert that says why. A new <code>id</code> or{" "}
+            An id or revision that is empty or only whitespace, or a{" "}
+            <code>text</code> that isn&apos;t a string, is rejected with an
+            alert that says why. A new <code>id</code> or{" "}
             <code>revision</code> starts afresh, even when the text is the
             same: the selection is dropped, keyboard mode ends and the last
             announcement is cleared. If that removes or disables the control
@@ -4625,7 +4634,7 @@ export const componentDocs = {
       "A Proxy can't be detected, and it's outside the supported contract. Its traps may run code when the value is read.",
       "Plain objects from another realm, such as an iframe, are rejected as non-plain objects. Arrays from another realm are accepted.",
       "Data typed with an interface doesn't satisfy JsonValue. Declare such shapes with a type alias, or pass parsed JSON.",
-      "Invisible and bidirectional characters, such as a zero-width space or a right-to-left override, are shown as they are. Two values can look the same and still be marked Different.",
+      "Invisible, bidirectional and no-break-space characters are shown as \\uXXXX escapes, so a zero-width space or a right-to-left override can't hide. A joined emoji shows its \\u200d joiners. Values that differ only by Unicode form (NFC against NFD) or by look-alike letters, such as a Latin and a Cyrillic a, still look the same and are marked Different.",
       "Invalid input is rejected, not repaired: a value that isn't JSON, a cycle, a number that isn't finite, a bad tolerance or a bad limit each shows an alert that says why.",
       "No virtualization. The rows you allow are drawn in full.",
     ],

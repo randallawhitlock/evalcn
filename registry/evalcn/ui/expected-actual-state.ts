@@ -312,6 +312,24 @@ export function validateJsonValue(
   return walked.issues.length === 0 ? { status: "valid" } : { status: "invalid", issues: walked.issues };
 }
 
+const INVISIBLE = /(?![\n\r\t])(?:[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs})/gu;
+
+/**
+ * Replaces invisible, bidi and look-alike spacing characters with \uXXXX
+ * escapes of their UTF-16 units, so two values that differ only by one can't
+ * look identical. Run it on JSON text after JSON.stringify: stringify already
+ * escapes a data backslash as two, so an escape made here never collides with
+ * data. A plain space, and the newlines and tabs that lay out pretty-printed
+ * JSON, stay as they are.
+ */
+export function escapeInvisible(jsonText: string): string {
+  return jsonText.replace(INVISIBLE, (match) => {
+    let out = "";
+    for (let i = 0; i < match.length; i += 1) out += "\\u" + match.charCodeAt(i).toString(16).padStart(4, "0");
+    return out;
+  });
+}
+
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /**
@@ -325,7 +343,7 @@ export function formatJsonPath(segments: readonly (string | number)[]): string {
     .map((segment, index) => {
       if (typeof segment === "number") return `[${segment}]`;
       if (IDENTIFIER.test(segment)) return index === 0 ? segment : `.${segment}`;
-      return `[${JSON.stringify(segment)}]`;
+      return `[${escapeInvisible(JSON.stringify(segment))}]`;
     })
     .join("");
 }
@@ -421,6 +439,18 @@ function asValidated(value: unknown): JsonValue {
 }
 
 /**
+ * True when two numbers differ by at most the tolerance. A tolerance of 0 is
+ * exact. Above 0, a few units of float noise are forgiven, so 0.80 vs 0.75 with
+ * a tolerance of 0.05 matches.
+ */
+function withinTolerance(a: number, b: number, tolerance: number): boolean {
+  const gap = Math.abs(a - b);
+  if (tolerance === 0) return gap === 0;
+  const limit = tolerance + Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), tolerance);
+  return gap <= (Number.isFinite(limit) ? limit : tolerance);
+}
+
+/**
  * Compares two JSON values field by field. Order of checks: the tolerance and
  * the three limits, then validation of expected and then actual under one
  * shared node budget, then the comparison. Any problem with an option is
@@ -469,7 +499,7 @@ export function compareExpectedActual(
     counts[row.status] += 1;
   };
   const sameLeaf = (a: JsonValue, b: JsonValue): boolean =>
-    typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= allowed : a === b;
+    typeof a === "number" && typeof b === "number" ? withinTolerance(a, b, allowed) : a === b;
 
   const compare = (e: unknown, a: unknown, pointer: string, segments: readonly JsonPathSegment[]) => {
     const path = formatJsonPath(segments);
