@@ -85,17 +85,19 @@ function NotComparedTile({
   label,
   valueText,
   reasons,
+  className,
 }: {
   label: string;
   valueText: string;
   reasons: readonly string[];
+  className?: string;
 }): React.JSX.Element {
   const labelId = useId();
   return (
     <div
       role="group"
       aria-labelledby={labelId}
-      className={cn("@container h-full space-y-1 rounded-xl border bg-card p-4 text-card-foreground", WRAP)}
+      className={cn("@container h-full space-y-1 rounded-xl border bg-card p-4 text-card-foreground", WRAP, className)}
     >
       <h3 id={labelId} className="text-sm font-medium text-muted-foreground">
         {label}
@@ -179,7 +181,8 @@ export function EvalRunSummary(props: EvalRunSummaryProps): React.JSX.Element {
   const model = buildEvalRunSummary({ run, baseline, erroredCases, passRateTolerance });
 
   if (model.status === "invalid") {
-    const names = { run: run.label, baseline: baseline?.label ?? "the baseline" };
+    const named = (v: unknown, fallback: string): string => (typeof v === "string" && v.trim() !== "" ? v : fallback);
+    const names = { run: named(run.label, "the run"), baseline: named(baseline?.label, "the baseline") };
     const metricLabel = (side: "run" | "baseline", id: string): string | undefined => {
       const list: unknown = (side === "run" ? run : baseline)?.metrics;
       if (!Array.isArray(list)) return undefined;
@@ -221,8 +224,8 @@ export function EvalRunSummary(props: EvalRunSummaryProps): React.JSX.Element {
         <p className="text-sm text-muted-foreground">No case counts</p>
       ) : (
         <div className="space-y-2">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm @sm:grid-cols-5">
-            <div>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm @md:grid-cols-5">
+            <div className="col-span-2 @md:col-span-1">
               <dt className="text-muted-foreground">Cases</dt>
               <dd className="font-medium tabular-nums">{nf.format(model.run.cases)}</dd>
             </div>
@@ -248,43 +251,48 @@ export function EvalRunSummary(props: EvalRunSummaryProps): React.JSX.Element {
         </div>
       )}
 
-      {baseline === null ? (
-        <p className="text-sm text-muted-foreground">No baseline run to compare with.</p>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {dataset.status === "same"
-            ? `Same dataset: ${dataset.datasetId}.`
-            : dataset.status === "different"
-              ? `Different datasets: this run used ${dataset.run}, the baseline ${dataset.baseline}.`
-              : "Dataset match not confirmed."}
-        </p>
-      )}
-      {baseline !== null && model.differentCases !== null ? (
-        <p className="text-sm text-muted-foreground">
-          {`${run.label} has ${nf.format(model.differentCases.run)} cases and ${baseline.label} has ${nf.format(model.differentCases.baseline)}, so the figures cover different cases.`}
-        </p>
-      ) : null}
-
       <div className="space-y-1">
-        {dataset.status === "different" ? (
-          <NotComparedTile
-            label="Pass rate"
-            valueText={passRate === null ? "No result" : formatShare(passRate)}
-            reasons={["Not compared: the runs used different datasets."]}
-          />
+        {baseline === null ? (
+          <p className="text-sm text-muted-foreground">No baseline run to compare with.</p>
         ) : (
-          <ScoreDelta
-            layout="tile"
-            label="Pass rate"
-            kind="share"
-            direction="higher-is-better"
-            value={passRate}
-            baseline={model.baseline?.passRate ?? null}
-            tolerance={passRateTolerance}
-            className={WRAP}
-          />
+          <p className="text-sm text-muted-foreground">
+            {dataset.status === "same"
+              ? `Same dataset: ${dataset.datasetId}.`
+              : dataset.status === "different"
+                ? `Different datasets: this run used ${dataset.run}, the baseline ${dataset.baseline}.`
+                : "Dataset match not confirmed."}
+          </p>
         )}
-        <p className="text-sm text-muted-foreground">{formula}</p>
+        {baseline !== null && model.differentCases !== null ? (
+          <p className="text-sm text-foreground">
+            {`${run.label} has ${nf.format(model.differentCases.run)} cases and ${baseline.label} has ${nf.format(model.differentCases.baseline)}, so the figures cover different cases.`}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @2xl:grid-cols-3">
+        <div className="min-w-0 space-y-1">
+          {dataset.status === "different" ? (
+            <NotComparedTile
+              label="Pass rate"
+              valueText={passRate === null ? "No result" : formatShare(passRate)}
+              reasons={["Not compared: the runs used different datasets."]}
+              className="h-auto"
+            />
+          ) : (
+            <ScoreDelta
+              layout="tile"
+              label="Pass rate"
+              kind="share"
+              direction="higher-is-better"
+              value={passRate}
+              baseline={model.baseline?.passRate ?? null}
+              tolerance={passRateTolerance}
+              className={cn(WRAP, "h-auto")}
+            />
+          )}
+          <p className="px-4 text-sm text-muted-foreground">{formula}</p>
+        </div>
       </div>
 
       {model.paired.length > 0 ? (

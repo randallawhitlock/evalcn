@@ -77,6 +77,8 @@ export type EvalRunConfigError =
   | { type: "invalid-errored-case-policy" }
   | { type: "invalid-run-id"; side: "run" | "baseline" }
   | { type: "same-run-id"; runId: string }
+  | { type: "invalid-run-label"; side: "run" | "baseline" }
+  | { type: "invalid-counts"; side: "run" | "baseline" }
   | { type: "invalid-dataset-id"; side: "run" | "baseline" }
   | { type: "invalid-count"; side: "run" | "baseline"; field: keyof EvalRunCounts }
   | { type: "unsafe-count-total"; side: "run" | "baseline" }
@@ -164,6 +166,10 @@ function toTotals(counts: EvalRunCounts, policy: ErroredCasePolicy): EvalRunTota
 
 function validateCounts(counts: EvalRunCounts | null, side: Side, policy: ErroredCasePolicy, errors: EvalRunConfigError[]): void {
   if (counts === null) return;
+  if (typeof counts !== "object" || Array.isArray(counts)) {
+    errors.push({ type: "invalid-counts", side });
+    return;
+  }
   let valid = true;
   for (const field of COUNT_FIELDS) {
     const v: unknown = (counts as unknown as Record<string, unknown>)[field];
@@ -267,6 +273,7 @@ export function buildEvalRunSummary(input: {
   if (baseline !== null && !isBlank(run.id) && !isBlank(baseline.id) && run.id === baseline.id) {
     idErrors.push({ type: "same-run-id", runId: run.id });
   }
+  for (const [side, r] of sides) if (isBlank(r.label)) idErrors.push({ type: "invalid-run-label", side });
   for (const [side, r] of sides) {
     if (r.datasetId !== undefined && isBlank(r.datasetId)) idErrors.push({ type: "invalid-dataset-id", side });
   }
@@ -409,6 +416,10 @@ export function describeEvalRunError(
   switch (error.type) {
     case "invalid-errored-case-policy":
       return 'Errored cases have to be set to "count-as-failed" or "exclude".';
+    case "invalid-run-label":
+      return error.side === "run" ? "The run needs a label." : "The baseline needs a label.";
+    case "invalid-counts":
+      return `The case counts in ${name(error.side)} have to be an object or null.`;
     case "invalid-run-id":
       return `The id of ${name(error.side)} can't be empty.`;
     case "same-run-id":

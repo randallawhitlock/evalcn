@@ -250,9 +250,22 @@ describe("EvalRunSummary", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The unit of Latency in Run 42 can't be empty.");
   });
 
-  it("shows a missing metrics list and a bad policy in the alert instead of throwing", () => {
+  it("shows a missing metrics list in the alert instead of throwing", () => {
     renderSummary({ run: { ...mk(), metrics: undefined as unknown as EvalRun["metrics"] } });
     expect(screen.getByRole("alert")).toHaveTextContent("The metrics in Run 42 have to be a list.");
+  });
+
+  it("shows a bad errored-case policy in the alert instead of picking one", () => {
+    renderSummary({ erroredCases: "ignore" as unknown as "exclude" });
+    expect(screen.getByRole("alert")).toHaveTextContent('Errored cases have to be set to "count-as-failed" or "exclude".');
+    expect(screen.queryByRole("group")).toBeNull();
+  });
+
+  it("shows missing counts and a blank run label in the alert instead of throwing", () => {
+    renderSummary({ run: { ...mk(), counts: undefined as unknown as EvalRun["counts"], label: " " } });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("The run needs a label.");
+    expect(alert).toHaveTextContent("The case counts in the run have to be an object or null.");
   });
 
   it("does not mutate its inputs", () => {

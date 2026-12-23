@@ -511,10 +511,26 @@ describe("component docs content", () => {
 
     const excluded = render(<EvalRunErroredExcludedState />);
     expect(screen.getByText(/Errored cases are left out\./)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Pass rate" })).toHaveTextContent("87.1%");
     excluded.unmount();
 
+    const noCounts = render(<EvalRunNoCountsState />);
+    expect(screen.getByRole("group", { name: "Pass rate" })).toHaveTextContent("No result");
+    expect(noCounts.container.querySelector('div[aria-hidden="true"]')).toBeNull();
+    expect(screen.queryByText("Cases")).toBeNull();
+    noCounts.unmount();
+
+    const mismatch = render(<EvalRunMismatchState />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Accuracy has a different kind in");
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByText("Cases")).toBeNull();
+    mismatch.unmount();
+
     const missing = render(<EvalRunMissingMetricState />);
+    expect(screen.getByRole("group", { name: "Cost per 1,000 cases" })).toHaveTextContent("No baseline");
     expect(screen.getByRole("heading", { name: "Only in baseline" })).toBeInTheDocument();
+    expect(screen.getByText("Toxicity flags: 2.0%")).toBeInTheDocument();
     missing.unmount();
 
     const units = render(<EvalRunUnitMismatchState />);

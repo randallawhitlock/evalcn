@@ -1161,7 +1161,7 @@ const evalRunSummaryTypes = `interface EvalRunCounts {
 
 interface EvalRun {
   id: string; // unique, and different from the baseline's
-  label: string;
+  label: string; // non-empty
   datasetId?: string; // non-empty when given
   counts: EvalRunCounts | null; // null reads "No case counts"
   metrics: readonly EvalRunMetric[];
@@ -4822,7 +4822,7 @@ export const componentDocs = {
         type: "string",
         required: true,
         description:
-          "The summary's name. It's the heading, and the section's accessible name.",
+          "The summary's name. Required and non-empty. It's the heading, and the section's accessible name.",
       },
       {
         name: "run",
@@ -4836,7 +4836,7 @@ export const componentDocs = {
         type: "EvalRun | null",
         required: false,
         description:
-          'The run to compare with. null or missing reads "No baseline run to compare with." once, and each tile says "No baseline".',
+          'The run to compare with. null or missing reads "No baseline run to compare with." once, and each tile says "No baseline". A baseline with no value for a figure also reads "No baseline" for it.',
       },
       {
         name: "erroredCases",
@@ -4954,7 +4954,7 @@ export const componentDocs = {
         on a page its own <code>label</code>.
       </>,
       "Every verdict is a word. A tile that isn't compared says why in a sentence and shows no verdict. Color is never the only signal.",
-      "The case bar is decoration, hidden from assistive technology. The counts beside it are text, each with a small pattern swatch, and failed, errored and skipped are told apart by pattern and not by color.",
+      "The case bar is decoration, hidden from assistive technology. The counts beside it are text, each with a small pattern swatch. Failed and errored have patterns, and skipped is a plain gray, so the bar isn't the only way to read the counts.",
       "A missing value is text (\"No result\", \"No baseline\", \"No case counts\"), never 0.",
       "Invalid input is not repaired. An alert says why, in words, and nothing else is drawn.",
       "The layout follows the width of the component's container, not the viewport.",
@@ -4963,7 +4963,7 @@ export const componentDocs = {
     motion: "This component doesn't animate.",
     appResponsibilities: [
       "Make sure the two runs are comparable: the same cases and the same grader. The block can only check what you tell it.",
-      "Set datasetId and methodId, so the block can tell when two runs aren't comparable. Without them it says it can't confirm.",
+      "Set datasetId and methodId, so the block can tell when two runs aren't comparable. Without a datasetId on both runs it says the match isn't confirmed. If neither run gives a methodId for a metric, it compares that metric and says nothing about how it was measured.",
       "\"Better\" is about direction, not significance. A move can read \"better\" and still be noise. Run any test you need and say what it means yourself.",
       "Don't present a synthetic run as a benchmark result. Label it, as the demo above does.",
       <>
@@ -4977,7 +4977,7 @@ export const componentDocs = {
       "No deltas across different datasets. Leave datasetId out if you want them anyway.",
       "The only computed figure is the pass rate. Everything else is what you pass in.",
       "Labels and formatted values are plain text. Treat model-generated text as untrusted.",
-      "Invalid input is rejected, not repaired: a blank id, unit, method id or dataset id, a count that isn't a whole number of 0 or more, counts too large to add exactly, a metrics value that isn't a list, a missing format, a kind or direction mismatch, a change too large to show and a missing or unknown erroredCases are each rejected with a reason in words.",
+      "Invalid input is rejected, not repaired: a blank id, label, unit, method id or dataset id, case counts that aren't an object or null, a count that isn't a whole number of 0 or more, counts too large to add exactly, a metrics value that isn't a list, a missing format, a kind or direction mismatch, a change too large to show and a missing or unknown erroredCases are each rejected with a reason in words.",
     ],
   },
 } satisfies Record<string, ComponentDoc>;

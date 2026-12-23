@@ -379,7 +379,28 @@ describe("buildEvalRunSummary", () => {
     );
   });
 
+  it("rejects counts that are missing or not an object, on either side, without throwing", () => {
+    const bad = (counts: unknown) => ({ counts: counts as EvalRun["counts"] });
+    for (const value of [undefined, "12", 5, []]) {
+      expect(errorsOf(build(runWith(bad(value))))).toEqual([{ type: "invalid-counts", side: "run" }]);
+      expect(errorsOf(build(runWith(), baseWith(bad(value))))).toEqual([{ type: "invalid-counts", side: "baseline" }]);
+    }
+  });
+
+  it("rejects a blank or missing run label on either side", () => {
+    for (const label of ["", "  ", undefined, null, 5]) {
+      const cast = label as unknown as string;
+      expect(errorsOf(build(runWith({ label: cast })))).toEqual([{ type: "invalid-run-label", side: "run" }]);
+      expect(errorsOf(build(runWith(), baseWith({ label: cast })))).toEqual([{ type: "invalid-run-label", side: "baseline" }]);
+    }
+  });
+
   it("describes every error type in words", () => {
+    expect(describeEvalRunError({ type: "invalid-run-label", side: "run" }, labels)).toBe("The run needs a label.");
+    expect(describeEvalRunError({ type: "invalid-run-label", side: "baseline" }, labels)).toBe("The baseline needs a label.");
+    expect(describeEvalRunError({ type: "invalid-counts", side: "baseline" }, labels)).toBe(
+      "The case counts in Run 41 have to be an object or null.",
+    );
     const e = (error: Parameters<typeof describeEvalRunError>[0]) => describeEvalRunError(error, labels);
     expect(e({ type: "invalid-errored-case-policy" })).toBe('Errored cases have to be set to "count-as-failed" or "exclude".');
     expect(e({ type: "invalid-run-id", side: "baseline" })).toBe("The id of Run 41 can't be empty.");
@@ -415,7 +436,8 @@ describe("buildEvalRunSummary", () => {
   });
 
   it("reports errors in the stated order across every category", () => {
-    const bad = (extra: Partial<EvalRun>) => runWith({ datasetId: " ", counts: { ...COUNTS, failed: -1 }, ...extra });
+    const bad = (extra: Partial<EvalRun>) =>
+      runWith({ id: " ", label: " ", datasetId: " ", counts: { ...COUNTS, failed: -1 }, ...extra });
     const run = bad({
       metrics: [
         share("", 0.1),
@@ -424,13 +446,17 @@ describe("buildEvalRunSummary", () => {
         share("v", 2),
         num("u", 1, " "),
         share("m", 0.1, { methodId: " " }),
+        { ...num("f", 1), format: undefined as unknown as (n: number) => string } as EvalRunMetric,
         num("pair", 1, "ms"),
+        num("big", Number.MAX_VALUE, "n"),
       ],
     });
-    const baseline = baseWith({ metrics: [share("pair", 0.1)] });
+    const baseline = baseWith({ metrics: [share("pair", 0.1), num("big", -Number.MAX_VALUE, "n")] });
     const m = buildEvalRunSummary({ run, baseline, erroredCases: "ignore" as never, passRateTolerance: -1 });
     expect(errorsOf(m).map((e) => e.type)).toEqual([
       "invalid-errored-case-policy",
+      "invalid-run-id",
+      "invalid-run-label",
       "invalid-dataset-id",
       "invalid-count",
       "invalid-metric-id",
@@ -438,8 +464,10 @@ describe("buildEvalRunSummary", () => {
       "invalid-metric",
       "invalid-metric-unit",
       "invalid-metric-method",
+      "invalid-metric-format",
       "metric-mismatch",
       "metric-mismatch",
+      "metric-change-out-of-range",
       "invalid-pass-rate-tolerance",
     ]);
   });

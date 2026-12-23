@@ -53,6 +53,19 @@ test.describe("Eval Run Summary", () => {
     await expect(page.getByRole("button", { name: "After the summary" })).toBeFocused();
   });
 
+  test("keeps every count label whole at 384px", async ({ page }) => {
+    await page.setViewportSize({ width: 384, height: 800 });
+    await gotoExample(page, { baseline: "1", width: "384" });
+    for (const name of ["Cases", "Passed", "Failed", "Errored", "Skipped"]) {
+      const term = page.getByRole("term").filter({ hasText: new RegExp(`^${name}$`) });
+      const box = await term.boundingBox();
+      const lineHeight = await term.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+      expect(box, name).not.toBeNull();
+      expect(box!.height, name).toBeLessThanOrEqual(lineHeight * 1.5);
+    }
+    await noSidewaysScroll(page);
+  });
+
   test("switching the errored policy changes the pass rate and its formula line", async ({ page }) => {
     await gotoExample(page, { errored: "fail" });
     const passRate = page.getByRole("group", { name: "Pass rate" });
