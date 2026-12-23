@@ -4625,7 +4625,7 @@ export const componentDocs = {
       "A Proxy can't be detected, and it's outside the supported contract. Its traps may run code when the value is read.",
       "Plain objects from another realm, such as an iframe, are rejected as non-plain objects. Arrays from another realm are accepted.",
       "Data typed with an interface doesn't satisfy JsonValue. Declare such shapes with a type alias, or pass parsed JSON.",
-      "Invisible and bidirectional characters, such as a zero-width space or a right-to-left override, are shown as they are. Two values can look the same and still be marked Different.",
+      "Invisible, bidirectional and no-break-space characters are shown as \\uXXXX escapes, so a zero-width space or a right-to-left override can't hide. A joined emoji shows its \\u200d joiners. Values that differ only by Unicode form (NFC against NFD) or by look-alike letters, such as a Latin and a Cyrillic a, still look the same and are marked Different.",
       "Invalid input is rejected, not repaired: a value that isn't JSON, a cycle, a number that isn't finite, a bad tolerance or a bad limit each shows an alert that says why.",
       "No virtualization. The rows you allow are drawn in full.",
     ],

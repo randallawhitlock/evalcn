@@ -38,6 +38,7 @@ import {
   DEFAULT_EXPECTED_ACTUAL_LIMITS,
   compareExpectedActual,
   describeExpectedActualIssue,
+  escapeInvisible,
   type ExpectedActualLimits,
   type ExpectedActualRow,
   type JsonValue,
@@ -92,6 +93,9 @@ function serializeJson(value: unknown): string {
 function cutText(text: string, maxLength: number): { shown: string; hidden: number } {
   if (text.length <= maxLength) return { shown: text, hidden: 0 };
   let cut = maxLength;
+  // Never end on half of a \uXXXX escape (or a lone backslash): that would show a different character than the data holds.
+  const partial = /(\\+)(?:u[0-9a-fA-F]{0,3})?$/.exec(text.slice(0, cut));
+  if (partial && partial[1].length % 2 === 1) cut = partial.index + partial[1].length - 1;
   const before = text.charCodeAt(cut - 1);
   const after = text.charCodeAt(cut);
   if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) cut -= 1;
@@ -109,7 +113,7 @@ function ValueCell({ value, present, maxLength }: { value: JsonValue | undefined
   if (!present || value === undefined) {
     return <td className="min-w-[10rem] px-3 py-2 align-top text-muted-foreground">Not present</td>;
   }
-  const { shown, hidden } = cutText(serializeJson(value), maxLength);
+  const { shown, hidden } = cutText(escapeInvisible(serializeJson(value)), maxLength);
   return (
     <td className="min-w-[10rem] px-3 py-2 align-top">
       <pre className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{shown}</pre>

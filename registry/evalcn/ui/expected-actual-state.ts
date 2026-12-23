@@ -312,6 +312,24 @@ export function validateJsonValue(
   return walked.issues.length === 0 ? { status: "valid" } : { status: "invalid", issues: walked.issues };
 }
 
+const INVISIBLE = /(?![\n\r\t])(?:[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs})/gu;
+
+/**
+ * Replaces invisible, bidi and look-alike spacing characters with \uXXXX
+ * escapes of their UTF-16 units, so two values that differ only by one can't
+ * look identical. Run it on JSON text after JSON.stringify: stringify already
+ * escapes a data backslash as two, so an escape made here never collides with
+ * data. A plain space, and the newlines and tabs that lay out pretty-printed
+ * JSON, stay as they are.
+ */
+export function escapeInvisible(jsonText: string): string {
+  return jsonText.replace(INVISIBLE, (match) => {
+    let out = "";
+    for (let i = 0; i < match.length; i += 1) out += "\\u" + match.charCodeAt(i).toString(16).padStart(4, "0");
+    return out;
+  });
+}
+
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /**
@@ -325,7 +343,7 @@ export function formatJsonPath(segments: readonly (string | number)[]): string {
     .map((segment, index) => {
       if (typeof segment === "number") return `[${segment}]`;
       if (IDENTIFIER.test(segment)) return index === 0 ? segment : `.${segment}`;
-      return `[${JSON.stringify(segment)}]`;
+      return `[${escapeInvisible(JSON.stringify(segment))}]`;
     })
     .join("");
 }

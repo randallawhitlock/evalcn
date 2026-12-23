@@ -6,6 +6,7 @@ import {
   DEFAULT_EXPECTED_ACTUAL_LIMITS,
   MAX_JSON_DEPTH,
   describeExpectedActualIssue,
+  escapeInvisible,
   formatJsonPath,
   compareExpectedActual,
   validateJsonValue,
@@ -755,5 +756,49 @@ describe("expected / actual comparison", () => {
       status: "invalid",
       issues: [{ type: "accessor-property", side: "expected", path: "a" }],
     });
+  });
+});
+
+describe("escapeInvisible and invisible characters in paths", () => {
+  const show = (value: unknown) => escapeInvisible(JSON.stringify(value));
+
+  it("makes values that differ only by an invisible character look different", () => {
+    expect(show("yes")).toBe('"yes"');
+    expect(show("yes\u200b")).toBe('"yes\\u200b"');
+    expect(show("yes")).not.toBe(show("yes\u200b"));
+  });
+
+  it("escapes bidi controls, no-break spaces and astral tag characters", () => {
+    expect(show("a\u202eb")).toBe('"a\\u202eb"');
+    expect(show("a\u00a0b")).toBe('"a\\u00a0b"');
+    expect(show("a\u{E0041}b")).toBe('"a\\udb40\\udc41b"');
+  });
+
+  it("leaves a plain space, structural newlines and tabs alone", () => {
+    expect(escapeInvisible('{\n\t"a b": 1\n}')).toBe('{\n\t"a b": 1\n}');
+  });
+
+  it("keeps a literal backslash-u in data distinct from the invisible character", () => {
+    const literal = show("\\u200b");
+    expect(literal).toBe('"\\\\u200b"');
+    expect(literal).not.toBe(show("\u200b"));
+  });
+
+  it("round-trips through JSON.parse", () => {
+    for (const text of ["yes\u200b", "a\u202eb", "a\u00a0b", "t\u{E0041}", "\\u200b", "e\u200d\u{1F600}", "plain"]) {
+      expect(JSON.parse(show(text))).toBe(text);
+    }
+  });
+
+  it("escapes invisible characters in a key shown in a path", () => {
+    expect(formatJsonPath(["k v"])).toBe('["k v"]');
+    expect(formatJsonPath(["k v\u200b"])).toBe('["k v\\u200b"]');
+    expect(formatJsonPath(["k v"])).not.toBe(formatJsonPath(["k v\u200b"]));
+    expect(formatJsonPath(["a", "x\u202e"])).toBe('a["x\\u202e"]');
+  });
+
+  it("never lets an invisible character into the plain-identifier branch", () => {
+    expect(formatJsonPath(["abc\u200b"])).toBe('["abc\\u200b"]');
+    expect(formatJsonPath(["abc\n"])).toBe('["abc\\n"]');
   });
 });
