@@ -470,7 +470,8 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const showValidation = props.mode === "embedded" ? (props.showValidation ?? false) : false;
 
   const generatedId = useId();
-  const [id, setId] = useState(generatedId);
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
   const headingId = `${id}-heading`;
   const listHeadingId = `${id}-spans`;
   const summaryId = `${id}-summary`;
@@ -478,7 +479,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const textareaId = `${id}-textarea`;
   const textareaHintId = `${id}-textarea-hint`;
 
-  const rootRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -499,13 +500,15 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // while rendering.
   const focusInside = useRef(false);
 
+  const labelledRef = useRef<HTMLElement | null>(null);
+
   // React can hydrate with a different useId than the server rendered, and it
-  // leaves the server's ids in the page (react/react#38049). Labels and
-  // descriptions go by id, so take the id the page really has.
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
   useEffect(() => {
-    const rendered = headingRef.current?.id;
-    if (rendered && rendered !== headingId) {
-      setId(rendered.slice(0, -"-heading".length));
+    const labelled = labelledRef.current;
+    if (labelled && labelled.getAttribute("aria-labelledby") !== headingId) {
+      setIdsDiffer(true);
     }
   }, [headingId]);
 
@@ -1070,6 +1073,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         onBlur={handleRootBlur}
       >
         <form
+          ref={(element) => {
+            labelledRef.current = element;
+          }}
           aria-labelledby={headingId}
           aria-busy={isSubmitting}
           onSubmit={handleSubmit}
@@ -1082,7 +1088,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       </div>
     ) : (
       <div
-        ref={rootRef}
+        ref={(element) => {
+          rootRef.current = element;
+          labelledRef.current = element;
+        }}
         role="group"
         data-slot="span-annotator"
         aria-labelledby={headingId}

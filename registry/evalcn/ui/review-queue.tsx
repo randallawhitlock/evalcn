@@ -253,7 +253,22 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     flagged,
   } = props;
 
-  const headingId = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
+  const headingId = `${id}-heading`;
+  const labelledRef = useRef<HTMLElement | null>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    const labelled = labelledRef.current;
+    if (labelled && labelled.getAttribute("aria-labelledby") !== headingId) {
+      setIdsDiffer(true);
+    }
+  }, [headingId]);
+
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -409,6 +424,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   if (configErrors.length > 0) {
     return (
       <section
+        ref={labelledRef}
         data-slot="review-queue"
         aria-labelledby={headingId}
         className={rootClass}
@@ -938,6 +954,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   return (
     <section
+      ref={labelledRef}
       onKeyDown={handleShortcutKeyDown}
       onFocus={(event) => {
         const target = event.target;

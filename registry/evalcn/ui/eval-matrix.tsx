@@ -30,7 +30,7 @@
  */
 
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -99,8 +99,23 @@ export function EvalMatrix({
   selectedCell,
   selectEmpty = false,
 }: EvalMatrixProps): React.JSX.Element {
-  const headingId = useId();
-  const captionId = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
+  const headingId = `${id}-heading`;
+  const captionId = `${id}-caption`;
+  const labelledRef = useRef<HTMLElement | null>(null);
+  const captionRef = useRef<HTMLTableCaptionElement>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    const shown =
+      labelledRef.current?.getAttribute("aria-labelledby") ?? captionRef.current?.id;
+    if (shown !== undefined && shown !== headingId && shown !== captionId) setIdsDiffer(true);
+  }, [headingId, captionId]);
+
   const buttonRefs = useRef(new Map<string, HTMLButtonElement>());
   // The cell button that last had focus. Transient: it only decides the tab stop.
   const [activeCell, setActiveCell] = useState<EvalMatrixCellRef | null>(null);
@@ -193,7 +208,7 @@ export function EvalMatrix({
 
   if (errors.length > 0) {
     return (
-      <section data-slot="eval-matrix" aria-labelledby={headingId} className={rootClass}>
+      <section ref={labelledRef} data-slot="eval-matrix" aria-labelledby={headingId} className={rootClass}>
         <div className="space-y-3 p-4 @min-[32rem]:p-6">
           {heading}
           <div role="alert" className="space-y-1 text-sm text-destructive">
@@ -208,7 +223,7 @@ export function EvalMatrix({
 
   if (rows.length === 0 || columns.length === 0) {
     return (
-      <section data-slot="eval-matrix" aria-labelledby={headingId} className={rootClass}>
+      <section ref={labelledRef} data-slot="eval-matrix" aria-labelledby={headingId} className={rootClass}>
         <div className="space-y-3 p-4 @min-[32rem]:p-6">
           {heading}
           <p className="text-sm text-muted-foreground">No results to show yet.</p>
@@ -313,6 +328,7 @@ export function EvalMatrix({
       >
         <table className="w-full border-collapse text-sm">
           <caption
+            ref={captionRef}
             id={captionId}
             className="px-4 py-3 text-left text-base font-semibold @min-[32rem]:px-6"
           >

@@ -828,11 +828,24 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   const showValidation =
     props.mode === "embedded" ? (props.showValidation ?? false) : false;
 
-  const id = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
   const headingId = `${id}-heading`;
   const statusId = `${id}-status`;
   const submitRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const labelledRef = useRef<HTMLElement | null>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    // The heading, where nothing is labelled by it yet.
+    const shown =
+      labelledRef.current?.getAttribute("aria-labelledby") ?? headingRef.current?.id;
+    if (shown !== undefined && shown !== headingId) setIdsDiffer(true);
+  }, [headingId]);
 
   // Each new rubric or response id starts a new generation, so pending and
   // error state from an earlier item never shows on the current one.
@@ -1097,6 +1110,9 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   if (!isForm) {
     return shell(
       <div
+        ref={(element) => {
+          labelledRef.current = element;
+        }}
         role="group"
         aria-labelledby={headingId}
         className="space-y-5 p-4 @min-[32rem]:p-6"
@@ -1109,6 +1125,9 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   return shell(
     <>
       <form
+        ref={(element) => {
+          labelledRef.current = element;
+        }}
         aria-labelledby={headingId}
         aria-busy={isSubmitting}
         onSubmit={handleSubmit}

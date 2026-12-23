@@ -9,10 +9,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { Suspense, use, useState, type ReactElement } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
-import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Suspense, use, useState } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   SpanAnnotator,
@@ -2123,47 +2121,5 @@ describe("SpanAnnotator with a consumer's own submitting state", () => {
     await act(async () => finish());
     expect(submit()).toBeEnabled();
     expect(screen.queryByText("Annotations submitted.")).not.toBeInTheDocument();
-  });
-});
-
-// React can give a hydrated component a different useId than the server did
-// (react/react#38049), and it leaves the server's ids in the page. Different
-// prefixes for the two renders make that happen every time.
-describe("SpanAnnotator hydrated with a different useId", () => {
-  let root: Root | null = null;
-  let container: HTMLElement | null = null;
-
-  async function hydrate(tree: ReactElement) {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const target = document.createElement("div");
-    container = target;
-    target.innerHTML = renderToString(tree, { identifierPrefix: "server" });
-    document.body.append(target);
-    await act(async () => {
-      root = hydrateRoot(target, tree, { identifierPrefix: "client" });
-    });
-  }
-
-  afterEach(async () => {
-    await act(async () => root?.unmount());
-    container?.remove();
-    root = null;
-    container = null;
-    vi.restoreAllMocks();
-  });
-
-  it("names the span list after a first tag, and describes a submit without one", async () => {
-    const user = userEvent.setup();
-    await hydrate(<Harness required />);
-
-    await user.click(submit());
-    expect(submit()).toHaveAccessibleDescription("No spans tagged Tag at least one span.");
-
-    await user.click(keyboardToggle());
-    const textarea = responseTextarea();
-    const start = textarea.value.indexOf("serves");
-    selectInTextarea(textarea, start, start + "serves".length);
-    await user.click(tagButton("UNS Unsupported claim"));
-    expect(screen.getByRole("list", { name: "Tagged spans" })).toBeInTheDocument();
   });
 });

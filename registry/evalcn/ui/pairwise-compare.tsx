@@ -686,7 +686,8 @@ export function PairwiseCompare(
     props.mode === "embedded" ? (props.showValidation ?? false) : false;
 
   const generatedId = useId();
-  const [id, setId] = useState(generatedId);
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
   const headingId = `${id}-heading`;
   const statusId = `${id}-diff-status`;
   const overallErrorId = `${id}-preference-error`;
@@ -696,13 +697,15 @@ export function PairwiseCompare(
   const submitRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
+  const labelledRef = useRef<HTMLElement | null>(null);
+
   // React can hydrate with a different useId than the server rendered, and it
-  // leaves the server's ids in the page (react/react#38049). Labels and
-  // descriptions go by id, so take the id the page really has.
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
   useEffect(() => {
-    const rendered = headingRef.current?.id;
-    if (rendered && rendered !== headingId) {
-      setId(rendered.slice(0, -"-heading".length));
+    const labelled = labelledRef.current;
+    if (labelled && labelled.getAttribute("aria-labelledby") !== headingId) {
+      setIdsDiffer(true);
     }
   }, [headingId]);
 
@@ -1363,6 +1366,7 @@ export function PairwiseCompare(
   if (embedded) {
     return (
       <section
+        ref={labelledRef}
         data-slot="pairwise-compare"
         aria-labelledby={headingId}
         className={rootClass}
@@ -1379,6 +1383,9 @@ export function PairwiseCompare(
       className={rootClass}
     >
       <form
+        ref={(element) => {
+          labelledRef.current = element;
+        }}
         aria-labelledby={headingId}
         aria-busy={isSubmitting}
         onSubmit={handleSubmit}

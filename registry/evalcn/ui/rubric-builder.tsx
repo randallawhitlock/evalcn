@@ -1874,7 +1874,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     props.mode === "embedded" ? false : (props.submitting ?? false);
 
   const generatedId = useId();
-  const [id, setId] = useState(generatedId);
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
   const headingId = `${id}-heading`;
   const confirmId = `${id}-confirm`;
   const saveNoteId = `${id}-save-note`;
@@ -1937,13 +1938,11 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   }
 
   // React can hydrate with a different useId than the server rendered, and it
-  // leaves the server's ids in the page (react/react#38049). Focus and
-  // descriptions go by id, so take the id the page really has.
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
   useEffect(() => {
-    const rendered = regionRef.current?.id;
-    if (rendered && rendered !== announcementsId) {
-      setId(rendered.slice(0, -"-announcements".length));
-    }
+    const region = regionRef.current;
+    if (region && region.id !== announcementsId) setIdsDiffer(true);
   }, [announcementsId]);
 
   const { criteria } = value;
