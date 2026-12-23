@@ -410,7 +410,8 @@ function buildRubric(value: RubricBuilderValue): Built {
     return Number.NaN;
   };
 
-  const drafts = sanitizeValue(value).criteria;
+  const source = sanitizeValue(value);
+  const drafts = source.criteria;
   const idCarriers = drafts.map((c) => textOf(c.id)).filter((id) => !isBlankText(id));
   const idCounts = countBy(idCarriers);
   const unlockedIdCounts = countBy(
@@ -537,8 +538,8 @@ function buildRubric(value: RubricBuilderValue): Built {
   });
 
   const rubric: Rubric = {
-    id: textOf(value.id),
-    ...(isBlankText(value.label) ? {} : { label: textOf(value.label) }),
+    id: source.id,
+    ...(isBlankText(source.label) ? {} : { label: source.label }),
     criteria,
   };
 

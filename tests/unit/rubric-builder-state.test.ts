@@ -805,6 +805,13 @@ describe("untyped drafts", () => {
 });
 
 describe("loading edge cases", () => {
+  it("reports a value that isn't an object as an incomplete rubric", () => {
+    for (const nothing of [null, undefined, 5] as unknown as RubricBuilderValue[]) {
+      expect(invalid(getRubricBuilderCompletion(nothing)).map((i) => i.code)).toEqual(["empty-rubric-id", "no-criteria"]);
+      expect(getRubricBuilderDecision(nothing)).toBeNull();
+    }
+  });
+
   it("treats boolean scores: null as absent", () => {
     const rubric = {
       id: "r",
