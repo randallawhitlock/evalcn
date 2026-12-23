@@ -159,7 +159,7 @@ export type RubricIssueField =
 
 export interface RubricIssue {
   code: RubricIssueCode;
-  /** null for rubric-level issues. */
+  /** null for rubric-level issues, and for a criterion that isn't an object. */
   criterionId: string | null;
   message: string;
   /** Zero-based position in rubric.criteria. Present on every criterion-level issue. */
@@ -242,6 +242,11 @@ function isUnitInterval(n: number): boolean {
   return Number.isFinite(n) && n >= 0 && n <= 1;
 }
 
+/** Untyped callers can put null or a plain value where an object belongs. */
+function isObject(entry: unknown): boolean {
+  return typeof entry === "object" && entry !== null;
+}
+
 interface IssueLocation {
   field?: RubricIssueField;
   index?: number;
@@ -311,8 +316,21 @@ function validateNumericCriterion(
       { field: "step" },
     );
   }
+  const anchorList: unknown = anchors ?? [];
+  if (!Array.isArray(anchorList)) {
+    report("invalid-anchor", `Criterion "${id}": anchors must be a list.`);
+    return;
+  }
   const seen = new Set<number>();
   (anchors ?? []).forEach((anchor, index) => {
+    if (!isObject(anchor)) {
+      report(
+        "invalid-anchor",
+        `Criterion "${id}": anchor ${index + 1} must be an object with a value and a label.`,
+        { field: "anchor-value", index },
+      );
+      return;
+    }
     const inRange =
       Number.isFinite(anchor.value) &&
       (!boundsFinite || (anchor.value >= min && anchor.value <= max));
@@ -402,6 +420,14 @@ function validateCategoricalCriterion(
   }
   const seen = new Set<string>();
   options.forEach((option, index) => {
+    if (!isObject(option)) {
+      report(
+        "empty-option-value",
+        `Criterion "${id}": option ${index + 1} must be an object with a value and a label.`,
+        { field: "option-value", index },
+      );
+      return;
+    }
     if (isBlank(option.value)) {
       report(
         "empty-option-value",
@@ -424,19 +450,29 @@ function validateCategoricalCriterion(
       );
     }
   });
-  const mappedCount = options.filter((o) => o.score !== undefined).length;
-  if (mappedCount > 0 && mappedCount < options.length) {
+  // An entry that isn't an object is already reported, so it isn't also
+  // reported as an option with no score.
+  const isUnscored = (o: CategoricalOption) =>
+    isObject(o) && o.score === undefined;
+  const mappedCount = options.filter(
+    (o) => isObject(o) && o.score !== undefined,
+  ).length;
+  if (mappedCount > 0 && options.some(isUnscored)) {
     report(
       "partial-mapping",
       `Criterion "${id}": ${mappedCount} of ${options.length} options have a score. Map every option or none.`,
       {
         field: "option-score",
-        index: options.findIndex((o) => o.score === undefined),
+        index: options.findIndex(isUnscored),
       },
     );
   }
   options.forEach((option, index) => {
-    if (option.score !== undefined && !isUnitInterval(option.score)) {
+    if (
+      isObject(option) &&
+      option.score !== undefined &&
+      !isUnitInterval(option.score)
+    ) {
       report(
         "mapping-out-of-range",
         `Criterion "${id}": option "${option.value}" score (${option.score}) must be a finite number from 0 to 1.`,
@@ -474,6 +510,16 @@ export function validateRubric(rubric: Rubric): RubricValidation {
   }
   const seenIds = new Set<string>();
   rubric.criteria.forEach((criterion, criterionIndex) => {
+    if (!isObject(criterion)) {
+      issues.push({
+        code: "invalid-kind",
+        criterionId: null,
+        message: `Criterion ${criterionIndex + 1} must be an object with a kind of "numeric", "boolean" or "categorical".`,
+        criterionIndex,
+        field: "kind",
+      });
+      return;
+    }
     const report: Report = (code, message, location) =>
       issues.push({
         code,

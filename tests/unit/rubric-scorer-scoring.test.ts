@@ -995,3 +995,71 @@ describe("untyped rubric shapes", () => {
     ]);
   });
 });
+
+describe("untyped rubric entries that aren't objects", () => {
+  const issuesOf = (...criteria: unknown[]) => {
+    const result = validateRubric({ id: "r", criteria } as unknown as Rubric);
+    return result.valid ? [] : result.issues;
+  };
+  const number = { id: "a", kind: "numeric", label: "A", min: 0, max: 1, direction: "higher-is-better" };
+
+  it.each([null, "low", { length: 1 }])("rejects anchors that are not a list: %s", (anchors) => {
+    const issues = issuesOf({ ...number, anchors });
+    if (anchors === null) {
+      // null means no anchors, as it did before.
+      expect(issues).toEqual([]);
+      return;
+    }
+    expect(issues).toEqual([
+      {
+        code: "invalid-anchor",
+        criterionId: "a",
+        criterionIndex: 0,
+        message: expect.stringContaining("anchors must be a list"),
+      },
+    ]);
+  });
+
+  it.each([null, undefined, 3])("rejects the anchor %s at its position", (anchor) => {
+    expect(issuesOf({ ...number, anchors: [{ value: 0, label: "Low" }, anchor] })).toEqual([
+      expect.objectContaining({
+        code: "invalid-anchor",
+        criterionId: "a",
+        criterionIndex: 0,
+        field: "anchor-value",
+        index: 1,
+      }),
+    ]);
+  });
+
+  it.each([null, undefined, "b"])("rejects the option %s once, at its position", (option) => {
+    expect(
+      issuesOf({
+        id: "a",
+        kind: "categorical",
+        label: "A",
+        options: [{ value: "x", label: "X", score: 1 }, option],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        code: "empty-option-value",
+        criterionId: "a",
+        criterionIndex: 0,
+        field: "option-value",
+        index: 1,
+      }),
+    ]);
+  });
+
+  it.each([null, undefined, "tone"])("rejects the criterion %s and still checks the rest", (criterion) => {
+    expect(issuesOf(criterion, { ...number, max: 0 })).toEqual([
+      expect.objectContaining({
+        code: "invalid-kind",
+        criterionId: null,
+        criterionIndex: 0,
+        field: "kind",
+      }),
+      expect.objectContaining({ code: "max-not-above-min", criterionIndex: 1 }),
+    ]);
+  });
+});

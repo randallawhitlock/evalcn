@@ -55,6 +55,7 @@ import {
   getRubricScorerCompletion,
   getRubricScorerDecision,
   type Rubric,
+  type RubricCriterion,
   type RubricScorerDecision,
   type RubricScorerValue,
 } from "./rubric-scorer-scoring";
@@ -292,7 +293,10 @@ function draftIdentity(item: WorkbenchItem): string | null {
       item.revision,
       item.rubric.id,
       item.response.id,
-      item.rubric.criteria.map((criterion) => criterion.id),
+      // Untyped data can hold a missing criterion, which the scorer reports.
+      item.rubric.criteria.map(
+        (criterion: RubricCriterion | null) => criterion?.id ?? null,
+      ),
     ]);
   }
   return null;
