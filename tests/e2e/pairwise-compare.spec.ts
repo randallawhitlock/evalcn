@@ -749,7 +749,11 @@ test.describe("Pairwise Compare list in embedded mode", () => {
   const scan = (page: Page) =>
     new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
 
-  // Each state gets its own page.
+  // Each state gets its own page, and nothing queries the page after a scan:
+  // in Firefox 159, a role locator run after axe on this page crashed the
+  // content process (signal 11) in every CI attempt. Firefox still crashes
+  // now and then in an axe scan after interaction (4 of 36 isolated runs),
+  // which CI's retries absorb.
   for (const theme of ["light", "dark"] as const) {
     test(`has no axe violations in the ${theme} theme before submitting`, async ({
       page,
@@ -765,7 +769,9 @@ test.describe("Pairwise Compare list in embedded mode", () => {
 
       // An answered optional criterion shows its clear button, and the
       // failed submit shows the summary and every validation message.
-      // The first Tone group belongs to the first comparison.
+      // The first Tone group belongs to the first comparison. A region
+      // locator here made the scan below crash Firefox 159 in every CI
+      // attempt, so this one avoids naming the comparison regions.
       await listForm(page)
         .getByRole("radiogroup", { name: "Tone (optional)", exact: true })
         .first()

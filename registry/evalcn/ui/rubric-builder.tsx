@@ -402,8 +402,6 @@ const itemDomId = (criterionId: string, index: number) =>
   `${criterionId}-i${index}`;
 
 /** The first that can take focus: enabled, and not in a closed criterion. */
-function T(m: string) { if (typeof window !== "undefined") (window as unknown as { log?: string[] }).log?.push(`${performance.now().toFixed(1)}   >> ${m}`); }
-
 function firstEnabled(
   doc: Document,
   ids: readonly string[],
@@ -1875,10 +1873,12 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   const externalSubmitting =
     props.mode === "embedded" ? false : (props.submitting ?? false);
 
-  const id = useId();
+  const generatedId = useId();
+  const [id, setId] = useState(generatedId);
   const headingId = `${id}-heading`;
   const confirmId = `${id}-confirm`;
   const saveNoteId = `${id}-save-note`;
+  const announcementsId = `${id}-announcements`;
 
   /** Submit attempts since the last successful save. Issues show from the first. */
   const [attempts, setAttempts] = useState(0);
@@ -1918,8 +1918,6 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   }, [publishedRubric, value]);
   const shares = useMemo(() => getWeightShares(value), [value]);
 
-  T(`render n=${value.criteria.length} pendingEdit=${pendingEdit !== null}`);
-  useEffect(() => { T(`passive n=${value.criteria.length} find=${pendingFocus.current !== null} region=${regionRef.current !== null}`); });
   const isPending = status === "pending";
   const isSaving = isPending || externalSubmitting;
   const isDisabled = disabled || isSaving;
@@ -1938,6 +1936,16 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     soundAlarm(validationIsOn ? issues.length : 0);
   }
 
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Focus and
+  // descriptions go by id, so take the id the page really has.
+  useEffect(() => {
+    const rendered = regionRef.current?.id;
+    if (rendered && rendered !== announcementsId) {
+      setId(rendered.slice(0, -"-announcements".length));
+    }
+  }, [announcementsId]);
+
   const { criteria } = value;
   const counted = criteria.filter(isCounted);
   const nothingWeighs = counted.every((c) => parseDraftNumber(c.weight) === 0);
@@ -1949,7 +1957,6 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     const doc = regionRef.current?.ownerDocument;
     if (find === null || !doc) return;
     const target = find(doc, criteria);
-    T(`effect n=${criteria.length} target=${target?.id ?? "null"} add=${doc.getElementById(`${id}-add`)?.matches(":disabled")}/${doc.getElementById(`${id}-add`)?.matches("[hidden] *")}`);
     if (target === null) return;
     pendingFocus.current = null;
     target.focus();
@@ -2089,7 +2096,6 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   }
 
   function removeCriterion(removed: CriterionDraft) {
-    T(`removeCriterion ${removed.label} n=${criteria.length} idx=${criteria.indexOf(removed)}`);
     const index = criteria.indexOf(removed);
     // The next criterion takes its place. Without one, the previous, then Add.
     const base = criterionDomId(id, Math.min(index, criteria.length - 2));
@@ -2158,7 +2164,6 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
 
   // ── Destructive edits ─────────────────────────────────────────────
   function applyEdit(edit: PendingEdit) {
-    T("applyEdit");
     setPendingEdit(null);
     const criterion = criteria.find((c) => c.key === edit.criterionKey);
     if (criterion === undefined) return;
@@ -2604,7 +2609,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
         />
       )}
 
-      <div ref={regionRef} aria-live="polite" className="sr-only">
+      <div ref={regionRef} id={announcementsId} aria-live="polite" className="sr-only">
         {announcement.text !== "" && (
           <p key={announcement.key}>{announcement.text}</p>
         )}

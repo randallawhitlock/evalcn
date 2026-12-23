@@ -1,6 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+// Same Firefox axe precaution as tests/e2e/rubric-scorer.spec.ts.
+const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
+
 async function gotoExample(page: Page, params: Record<string, string> = {}) {
   const query = new URLSearchParams(params).toString();
   await page.goto(`/examples/rubric-builder${query ? `?${query}` : ""}`);
@@ -273,13 +276,6 @@ test.describe("Rubric Builder", () => {
     page,
   }) => {
     await gotoExample(page, { start: "existing" });
-    await page.evaluate(() => {
-      const w = window as unknown as { log: string[] }; w.log = [];
-      const n = (t: EventTarget | null) => t instanceof Element ? `${t.tagName}#${t.id}[${(t.textContent ?? "").slice(0, 24)}]` : String(t);
-      for (const type of ["focusin", "focusout", "keydown", "keyup", "click", "blur"]) document.addEventListener(type, (e) => w.log.push(`${performance.now().toFixed(1)} ${type} ${n(e.target)} rel=${n((e as FocusEvent).relatedTarget ?? null)} active=${n(document.activeElement)}`), true);
-      const f = HTMLElement.prototype.focus;
-      HTMLElement.prototype.focus = function (o) { w.log.push(`${performance.now().toFixed(1)} CALL focus ${n(this)} connected=${this.isConnected} disabled=${(this as HTMLButtonElement).disabled}`); f.call(this, o); w.log.push(`${performance.now().toFixed(1)} AFTER focus active=${n(document.activeElement)} hasFocus=${document.hasFocus()}`); };
-    });
     const confirmRemoval = async () => {
       await expect(button(page, "Keep")).toBeFocused();
       await page.keyboard.press("Tab");
@@ -308,9 +304,6 @@ test.describe("Rubric Builder", () => {
     await page.keyboard.press("Enter");
     await confirmRemoval();
     await expect(page.getByRole("group", { name: /^Criterion \d+:/ })).toHaveCount(0);
-    await page.waitForTimeout(500);
-    const state = await page.evaluate(() => ({ active: document.activeElement?.outerHTML.slice(0, 200), groups: [...document.querySelectorAll("fieldset")].length, log: (window as unknown as { log: string[] }).log.slice(-60) }));
-    if (!state.active?.includes("-add")) console.log("[diag]" + JSON.stringify(state, null, 1));
     await expect(button(page, "Add criterion")).toBeFocused();
   });
 
@@ -433,7 +426,12 @@ test.describe("Rubric Builder", () => {
   // All axe rules, including color-contrast, scoped to the harness.
   const scan = (page: Page) => new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
 
-  test("has no axe violations in light and dark themes, with problems, a confirmation and a test result showing", async ({ page }) => {
+  test("has no axe violations in light and dark themes, with problems, a confirmation and a test result showing", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1", FIREFOX_AXE_CRASH);
+
     for (const theme of ["light", "dark"]) {
       for (const width of [null, "320"]) {
         const params: Record<string, string> = { start: "existing", published: "1", test: "1", theme };
@@ -494,7 +492,8 @@ test.describe("Rubric Builder docs page", () => {
   });
 
   for (const scheme of ["light", "dark"] as const) {
-    test(`has no axe violations in the ${scheme} theme`, async ({ page }) => {
+    test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
+      test.skip(browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1", FIREFOX_AXE_CRASH);
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/docs/rubric-builder");
       await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();

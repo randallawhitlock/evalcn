@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         pw: ['1.66.1']
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       # Runs every spec in Chromium, Firefox and WebKit.
       PLAYWRIGHT_ALL_BROWSERS: "1"
@@ -43,7 +43,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps firefox
       # With CI set, playwright.config.ts builds the site and serves the
       # production build.
-      - run: pnpm e2e --project=firefox --retries=0 --repeat-each=50 --reporter=line --trace off tests/e2e/rubric-builder.spec.ts -g "puts focus on the next criterion" > /tmp/o.log 2>&1 || true
+      - run: pnpm e2e --project=firefox --retries=0 --repeat-each=60 --reporter=line --trace off tests/e2e/rubric-builder.spec.ts -g "puts focus on the next criterion" > /tmp/o.log 2>&1 || true
       - run: |
           grep -vE '^\[[0-9]+/[0-9]+\]' /tmp/o.log | head -260; tail -5 /tmp/o.log
           echo "RESULT ${{ matrix.pw }} $(grep -E '^ +[0-9]+ (passed|failed)' /tmp/o.log | tr '\n' ' ')"

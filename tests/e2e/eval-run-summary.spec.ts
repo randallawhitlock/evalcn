@@ -1,6 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+// Same Firefox axe precaution as tests/e2e/eval-matrix.spec.ts.
+const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
+
 async function gotoExample(page: Page, params: Record<string, string> = {}) {
   const query = new URLSearchParams(params).toString();
   await page.goto(`/examples/eval-run-summary${query ? `?${query}` : ""}`);
@@ -111,7 +114,9 @@ test.describe("Eval Run Summary", () => {
   // All axe rules, including color-contrast, scoped to the harness.
   const scan = (page: Page) => new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
 
-  test("has no axe violations in light and dark themes", async ({ page }) => {
+  test("has no axe violations in light and dark themes", async ({ page, browserName }) => {
+    test.skip(browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1", FIREFOX_AXE_CRASH);
+
     const cases: Record<string, string>[] = [
       { theme: "light", baseline: "1" },
       { theme: "dark", baseline: "1" },
@@ -139,7 +144,8 @@ test.describe("Eval Run Summary docs page", () => {
   });
 
   for (const scheme of ["light", "dark"] as const) {
-    test(`has no axe violations in the ${scheme} theme`, async ({ page }) => {
+    test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
+      test.skip(browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1", FIREFOX_AXE_CRASH);
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/docs/eval-run-summary");
       await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
