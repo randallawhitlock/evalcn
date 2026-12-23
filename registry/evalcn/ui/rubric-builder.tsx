@@ -36,6 +36,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -320,11 +321,33 @@ function withKind(criterion: CriterionDraft, kind: CriterionKind): CriterionDraf
   };
 }
 
-/** The criterion with a blank, unlocked id filled from its label, or the same object. */
-function withIdFromLabel(criterion: CriterionDraft): CriterionDraft {
+/** As long as slugFromLabel lets an id be. */
+const MAX_SLUG_LENGTH = 64;
+
+/**
+ * The criterion with a blank, unlocked id filled from its label, or the same
+ * object. An id another criterion has gets a number: "tone-2", "tone-3".
+ */
+function withIdFromLabel(
+  criterion: CriterionDraft,
+  criteria: readonly CriterionDraft[],
+): CriterionDraft {
   if (criterion.idLocked || !isBlank(criterion.id)) return criterion;
   const slug = slugFromLabel(criterion.label);
-  return slug === "" ? criterion : { ...criterion, id: slug };
+  if (slug === "") return criterion;
+
+  const taken = new Set(
+    criteria.filter((c) => c.key !== criterion.key).map((c) => c.id),
+  );
+  let id = slug;
+  for (let n = 2; taken.has(id); n += 1) {
+    const ending = `-${n}`;
+    const start = slug
+      .slice(0, MAX_SLUG_LENGTH - ending.length)
+      .replace(/-+$/, "");
+    id = `${start}${ending}`;
+  }
+  return { ...criterion, id };
 }
 
 /** Whether the criterion's weight is part of the total, as getWeightShares counts it. */
@@ -408,7 +431,9 @@ interface TextFieldProps {
   suffix?: string;
   value: string;
   onChange: (text: string) => void;
-  onBlur?: () => void;
+  onBlur?: (event: FocusEvent<HTMLElement>) => void;
+  onFocus?: (event: FocusEvent<HTMLInputElement>) => void;
+  onClick?: (event: MouseEvent<HTMLInputElement>) => void;
   hint?: string;
   issues?: readonly RubricBuilderIssue[];
   readOnly?: boolean;
@@ -434,6 +459,8 @@ function TextField({
   value,
   onChange,
   onBlur,
+  onFocus,
+  onClick,
   hint,
   issues = [],
   readOnly = false,
@@ -471,6 +498,8 @@ function TextField({
         <input
           {...shared}
           type="text"
+          onFocus={onFocus}
+          onClick={onClick}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
@@ -727,8 +756,8 @@ interface CriterionEditorProps {
   /** The open confirmation, when it is about this criterion, and where it goes. */
   confirmation: { at: "type" | "criterion" | { itemKey: string }; element: ReactNode } | null;
   onChange: (next: CriterionDraft) => void;
-  /** The Label field lost focus. */
-  onLabelBlur: () => void;
+  /** The person left the Label field. Returns whether that fills a blank id. */
+  onLabelLeft: () => boolean;
   onKindChange: (kind: CriterionKind) => void;
   onMove: (step: -1 | 1) => void;
   onRemove: () => void;
@@ -749,7 +778,7 @@ function CriterionEditor({
   disabled,
   confirmation,
   onChange,
-  onLabelBlur,
+  onLabelLeft,
   onKindChange,
   onMove,
   onRemove,
@@ -760,6 +789,9 @@ function CriterionEditor({
   const n = index + 1;
   const suffix = `, criterion ${n}`;
   const name = labelOr(criterion.label, "Untitled");
+  // Whether focus is going to an id that was just filled. Its text is then
+  // selected, so typing an id replaces the filled one, not extends it.
+  const selectId = useRef(false);
 
   // Every field asks for its own issues, by name. What no rendered field asked
   // for is listed at the top of the criterion, so no issue can go missing,
@@ -772,6 +804,13 @@ function CriterionEditor({
     found.forEach((issue) => placed.add(issue));
     return found;
   };
+
+  const idIssues = issuesAt("id").map((issue) =>
+    issue.code === "empty-criterion-id"
+      ? { ...issue, message: "Add an id." }
+      : issue,
+  );
+  const idIsMissing = idIssues.some((i) => i.code === "empty-criterion-id");
 
   const common = (
     <div className={fieldGridClass}>
@@ -790,7 +829,14 @@ function CriterionEditor({
         suffix={suffix}
         value={criterion.label}
         onChange={(label) => onChange({ ...criterion, label })}
-        onBlur={onLabelBlur}
+        onBlur={(event) => {
+          // Switching tab or window blurs the field but leaves it the active
+          // element. The label may be half typed, so its id has to wait.
+          const field = event.currentTarget;
+          if (field.ownerDocument.activeElement === field) return;
+          const filled = onLabelLeft();
+          selectId.current = filled && event.relatedTarget?.id === `${id}-id`;
+        }}
         issues={issuesAt("label")}
         className={wideCell}
       />
@@ -800,14 +846,30 @@ function CriterionEditor({
         suffix={suffix}
         code
         value={criterion.id}
-        onChange={(next) => onChange({ ...criterion, id: next })}
+        onChange={(next) => {
+          selectId.current = false;
+          onChange({ ...criterion, id: next });
+        }}
+        onFocus={(event) => {
+          if (selectId.current) event.currentTarget.select();
+        }}
+        onClick={(event) => {
+          // Pressing the mouse places the caret after focus, so select again.
+          if (selectId.current) event.currentTarget.select();
+          selectId.current = false;
+        }}
+        onBlur={() => {
+          selectId.current = false;
+        }}
         readOnly={idLocked}
         hint={
           idLocked
             ? "Saved scores use this id, so it can't change."
-            : "Leave it blank to fill it from the label."
+            : idIsMissing
+              ? undefined
+              : "Leave it blank to fill it from the label."
         }
-        issues={issuesAt("id")}
+        issues={idIssues}
         className={narrowCell}
       />
       <TextField
@@ -1031,7 +1093,7 @@ function CriterionEditor({
                   />
                   <TextField
                     id={`${itemId}-description`}
-                    text="Description"
+                    text="Description (optional)"
                     suffix={itemSuffix}
                     value={anchor.description}
                     onChange={(description) => setAnchor({ description })}
@@ -1185,7 +1247,7 @@ function CriterionEditor({
                   )}
                   <TextField
                     id={`${itemId}-description`}
-                    text="Description"
+                    text="Description (optional)"
                     suffix={itemSuffix}
                     value={option.description}
                     onChange={(description) => setOption({ description })}
@@ -1580,14 +1642,19 @@ function RubricTest({
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /** The summary sentence, then the parts that go outside the live region. */
-function describeRevision(comparison: RubricRevisionComparison | null): {
+function describeRevision(
+  comparison: RubricRevisionComparison | null,
+  issuesShown: boolean,
+): {
   summary: string;
   list: readonly string[];
   others?: string;
 } {
   if (comparison === null) {
     return {
-      summary: "Fix the problems above to compare with the published rubric.",
+      summary: issuesShown
+        ? "Fix the problems above to compare with the published rubric."
+        : "Finish the rubric to compare it with the published one.",
       list: [],
     };
   }
@@ -1625,12 +1692,14 @@ function describeRevision(comparison: RubricRevisionComparison | null): {
 function PublishedChanges({
   id,
   comparison,
+  issuesShown,
 }: {
   id: string;
   /** null while the draft isn't complete. */
   comparison: RubricRevisionComparison | null;
+  issuesShown: boolean;
 }) {
-  const { summary, list, others } = describeRevision(comparison);
+  const { summary, list, others } = describeRevision(comparison, issuesShown);
 
   return (
     <section
@@ -1682,6 +1751,10 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   const [announcement, setAnnouncement] = useState({ text: "", key: 0 });
   const [kindToAdd, setKindToAdd] = useState<CriterionKind>("numeric");
 
+  /** How many problems the last attempt to save met, until the next edit. */
+  const [alarm, setAlarm] = useState({ count: 0, key: 0 });
+  // Only for a render that nothing else would cause.
+  const [, renderAgain] = useState(0);
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
 
   const regionRef = useRef<HTMLDivElement>(null);
@@ -1713,6 +1786,16 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     props.mode === "embedded" ? (props.showValidation ?? false) : attempts > 0;
   const issues: readonly RubricBuilderIssue[] =
     showIssues && completion.status === "invalid" ? completion.issues : [];
+
+  // The alert speaks once per attempt to save: here when embedded validation
+  // turns on, and in handleSubmit for a form. The next edit takes it away, and
+  // the visible summary keeps the count.
+  const [validationWasOn, setValidationWasOn] = useState(false);
+  const validationIsOn = !isForm && showIssues;
+  if (validationIsOn !== validationWasOn) {
+    setValidationWasOn(validationIsOn);
+    soundAlarm(validationIsOn ? issues.length : 0);
+  }
 
   const { criteria } = value;
   const counted = criteria.filter(isCounted);
@@ -1758,20 +1841,34 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     );
   }
 
-  function commit(next: RubricBuilderValue, message = "") {
+  function soundAlarm(count: number) {
+    setAlarm((current) =>
+      count === 0 && current.count === 0
+        ? current
+        : { count, key: current.key + 1 },
+    );
+  }
+
+  /** An edit without a message of its own, that leaves the last message alone. */
+  function commitQuietly(next: RubricBuilderValue) {
     setStatus((latest) => (latest === "error" ? "idle" : latest));
-    announce(message);
+    soundAlarm(0);
     onValueChange(next);
   }
 
-  function fillIdFromLabel(criterion: CriterionDraft) {
-    if (isDisabled) return;
-    const filled = withIdFromLabel(criterion);
-    if (filled === criterion) return;
-    // Not through commit: a move or a removal can be what took focus from the
-    // field, and its announcement has to stay.
-    setStatus((latest) => (latest === "error" ? "idle" : latest));
-    onValueChange({ ...value, criteria: replaceByKey(criteria, filled) });
+  function commit(next: RubricBuilderValue, message = "") {
+    announce(message);
+    commitQuietly(next);
+  }
+
+  function fillIdFromLabel(criterion: CriterionDraft): boolean {
+    if (isDisabled) return false;
+    const filled = withIdFromLabel(criterion, criteria);
+    if (filled === criterion) return false;
+    // Quietly: a move or a removal can be what took focus from the field, and
+    // its announcement has to stay.
+    commitQuietly({ ...value, criteria: replaceByKey(criteria, filled) });
+    return true;
   }
 
   function setCriteria(next: readonly CriterionDraft[], message?: string) {
@@ -1990,7 +2087,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
       (_, index) => active?.id === `${criterionDomId(id, index)}-label`,
     );
     if (at === -1) return value;
-    const filled = withIdFromLabel(criteria[at]);
+    const filled = withIdFromLabel(criteria[at], criteria);
     return filled === criteria[at]
       ? value
       : { ...value, criteria: replaceByKey(criteria, filled) };
@@ -2000,7 +2097,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
    * Pressing the mouse on a button would blur the Label field and fill its id.
    * That can settle the last problem, so the summary goes, the page shifts
    * under the pointer and the click misses. Keep focus where it is instead:
-   * the id is filled by the submit, or once focus does move.
+   * the id is filled by the submit, or once focus does move (handleClick).
    */
   function handleMouseDown(event: MouseEvent<HTMLElement>) {
     const { target, currentTarget } = event;
@@ -2011,6 +2108,20 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
       withPendingId(currentTarget.ownerDocument.activeElement) !== value
     ) {
       event.preventDefault();
+    }
+  }
+
+  /** A clicked checkbox or radio still takes focus, once its own change has rendered. */
+  function handleClick(event: MouseEvent<HTMLElement>) {
+    const { target, currentTarget } = event;
+    if (
+      target instanceof HTMLInputElement &&
+      target.matches("[type=checkbox], [type=radio]") &&
+      withPendingId(currentTarget.ownerDocument.activeElement) !== value
+    ) {
+      pendingFocus.current = () => target;
+      // Clicking the radio that is already on changes nothing by itself.
+      renderAgain((count) => count + 1);
     }
   }
 
@@ -2025,7 +2136,11 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
 
     setAttempts((count) => count + 1);
     const rubric = getRubricBuilderDecision(draft);
-    if (rubric === null) return;
+    if (rubric === null) {
+      const result = getRubricBuilderCompletion(draft);
+      soundAlarm(result.status === "invalid" ? result.issues.length : 0);
+      return;
+    }
 
     submitLock.current = true;
     submitFocus.current = active;
@@ -2049,7 +2164,24 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     }
   }
 
+  /**
+   * Holding Enter would press a button, or submit the form, over and over. It
+   * does what it does once. In a textarea it still types new lines.
+   */
+  function stopHeldEnter(event: KeyboardEvent<HTMLElement>): boolean {
+    if (
+      !event.repeat ||
+      event.key !== "Enter" ||
+      event.target instanceof HTMLTextAreaElement
+    ) {
+      return false;
+    }
+    event.preventDefault();
+    return true;
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (stopHeldEnter(event)) return;
     if (
       event.nativeEvent.isComposing ||
       // Safari reports the keydown that ends IME composition as 229.
@@ -2073,6 +2205,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   }
 
   // ── Render ────────────────────────────────────────────────────────
+  const problemsId = `${id}-problems`;
+  const problemsToFix = `${countOf(issues.length, "problem", "problems")} to fix before saving`;
   const rubricIssues = issues.filter((issue) => issue.criterionKey === null);
 
   const body = (
@@ -2084,15 +2218,30 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
         {label}
       </h2>
 
+      {alarm.count > 0 && alarm.count === issues.length && (
+        // Keyed, so saving again with the same problems says so again.
+        <p key={alarm.key} role="alert" className="sr-only">
+          {problemsToFix}
+        </p>
+      )}
+
       {issues.length > 0 && (
         <div
-          role="alert"
+          id={problemsId}
+          role="group"
+          aria-labelledby={`${problemsId}-count`}
+          tabIndex={-1}
           data-slot="rubric-builder-issues"
-          className="space-y-1 rounded-lg border border-destructive p-3 text-sm"
+          className={cn(
+            "space-y-1 rounded-lg border border-destructive p-3 text-sm",
+            focusRing,
+          )}
         >
-          {/* Keyed by attempt, so saving again with the same problems says so again. */}
-          <p key={attempts} className="font-medium text-destructive">
-            {countOf(issues.length, "problem", "problems")} to fix before saving
+          <p
+            id={`${problemsId}-count`}
+            className="font-medium text-destructive"
+          >
+            {problemsToFix}
           </p>
           <ul className="space-y-1">
             {rubricIssues.map((issue, index) => (
@@ -2107,8 +2256,6 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
               if (count === 0) return null;
               return (
                 <li key={criterion.key}>
-                  {/* By position only: with the label in here, an alert would
-                      be read out again on every key typed into it. */}
                   <button
                     type="button"
                     disabled={isDisabled}
@@ -2170,7 +2317,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
           disabled={isDisabled}
           confirmation={confirmationFor(criterion, index)}
           onChange={setCriterion}
-          onLabelBlur={() => fillIdFromLabel(criterion)}
+          onLabelLeft={() => fillIdFromLabel(criterion)}
           onKindChange={(kind) => {
             if (kind === criterion.kind) return;
             requestEdit(
@@ -2226,7 +2373,11 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
       )}
 
       {publishedRubric !== undefined && (
-        <PublishedChanges id={`${id}-changes`} comparison={comparison} />
+        <PublishedChanges
+          id={`${id}-changes`}
+          comparison={comparison}
+          issuesShown={showIssues}
+        />
       )}
 
       <div ref={regionRef} aria-live="polite" className="sr-only">
@@ -2241,6 +2392,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     "data-slot": "rubric-builder",
     "aria-labelledby": headingId,
     onMouseDown: handleMouseDown,
+    onClick: handleClick,
     className: cn(
       "@container rounded-xl border bg-card text-card-foreground",
       className,
@@ -2250,7 +2402,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
 
   if (!isForm) {
     return (
-      <section {...rootProps}>
+      <section {...rootProps} onKeyDown={stopHeldEnter}>
         <div className={innerClass}>{body}</div>
       </section>
     );
@@ -2276,9 +2428,21 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
           <div className="space-y-1">
             {issues.length > 0 && (
               // The list is at the top, which can be a long way from here.
-              <p id={saveNoteId} className="text-sm text-destructive">
-                Not saved. The problems are listed at the top.
-              </p>
+              <button
+                id={saveNoteId}
+                type="button"
+                onClick={(event) =>
+                  event.currentTarget.ownerDocument
+                    .getElementById(problemsId)
+                    ?.focus()
+                }
+                className={cn(
+                  "min-h-11 rounded-md py-2 text-left text-sm text-destructive underline underline-offset-4",
+                  focusRing,
+                )}
+              >
+                Not saved. See the problems at the top.
+              </button>
             )}
             <p className="text-xs text-muted-foreground">
               Ctrl / Cmd + Enter to save

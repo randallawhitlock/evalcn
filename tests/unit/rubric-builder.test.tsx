@@ -58,6 +58,8 @@ function Harness({ initial = valueOf(numeric()), onChange, ...rest }: HarnessPro
 const box = (name: string) => screen.getByRole("textbox", { name });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const save = () => button(/^Sav/);
+/** The visible summary of the problems. */
+const problems = () => screen.getByRole("group", { name: /to fix before saving$/ });
 const region = (container: HTMLElement) =>
   container.querySelector("[aria-live='polite']") as HTMLElement;
 const form = (container: HTMLElement) => container.querySelector("form") as HTMLFormElement;
@@ -144,7 +146,7 @@ describe("RubricBuilder editing", () => {
       "Step (optional), criterion 1": "3",
       "Value, anchor 1 of criterion 1": "6",
       "Label, anchor 1 of criterion 1": "Good",
-      "Description, anchor 1 of criterion 1": "Quite good",
+      "Description (optional), anchor 1 of criterion 1": "Quite good",
       "Id, criterion 2": "b",
       "Yes label, criterion 2": "Y",
       "No label, criterion 2": "N",
@@ -155,7 +157,7 @@ describe("RubricBuilder editing", () => {
       "Id, criterion 3": "c",
       "Value, option 2 of criterion 3": "v",
       "Label, option 2 of criterion 3": "V",
-      "Description, option 2 of criterion 3": "Vd",
+      "Description (optional), option 2 of criterion 3": "Vd",
       "Score, option 2 of criterion 3": "0.4",
     };
     for (const [name, text] of Object.entries(texts)) {
@@ -192,6 +194,65 @@ describe("RubricBuilder editing", () => {
     await user.type(box("Label, criterion 1"), " v2");
     await user.tab();
     expect(box("Id, criterion 1")).toHaveValue("factual-accuracy-strict");
+  });
+
+  it("numbers a filled id that another criterion already has, within 64 characters", async () => {
+    const user = userEvent.setup();
+    const long = "x".repeat(64);
+    render(
+      <Harness
+        onSubmit={vi.fn()}
+        initial={valueOf(
+          numeric({ id: "tone" }), numeric({ id: "tone-2" }), numeric({ id: long }),
+          newCriterionDraft("numeric"), newCriterionDraft("numeric"),
+        )}
+      />,
+    );
+    await user.type(box("Label, criterion 4"), "Tone");
+    await user.type(box("Label, criterion 5"), long);
+    await user.tab();
+    expect(box("Id, criterion 4")).toHaveValue("tone-3");
+    expect(box("Id, criterion 5")).toHaveValue(`${"x".repeat(62)}-2`);
+  });
+
+  it("doesn't fill the id when the whole window loses focus", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"))} />);
+    const label = box("Label, criterion 1");
+    await user.type(label, "Fact");
+    // The field gets blur, but it stays the active element.
+    fireEvent.blur(label);
+    expect(label).toHaveFocus();
+    expect(box("Id, criterion 1")).toHaveValue("");
+    await user.type(label, "ual accuracy");
+    await user.tab();
+    expect(box("Id, criterion 1")).toHaveValue("factual-accuracy");
+  });
+
+  it.each(["click", "tab"])("selects the filled id on %s, so typing replaces it", async (way) => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"))} />);
+    await user.type(box("Label, criterion 1"), "Tone");
+    await (way === "click" ? user.click(box("Id, criterion 1")) : user.tab());
+    expect(box("Id, criterion 1")).toHaveFocus();
+    await user.keyboard("mine");
+    expect(box("Id, criterion 1")).toHaveValue("mine");
+  });
+
+  it("moves focus to a checkbox or radio clicked while an id waits to be filled", async () => {
+    const user = userEvent.setup();
+    const names = [["checkbox", "Required, criterion 1"], ["radio", "Lower, criterion 1"], ["radio", "Higher, criterion 1"]] as const;
+    for (const [role, name] of names) {
+      render(<Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"))} />);
+      await user.type(box("Label, criterion 1"), "Tone");
+      const control = screen.getByRole(role, { name });
+      await user.click(control);
+      expect(control).toHaveFocus();
+      expect(box("Id, criterion 1")).toHaveValue("tone");
+      if (role === "checkbox") expect(control).not.toBeChecked();
+      else expect(control).toBeChecked();
+      cleanup();
+    }
   });
 
   it("shows a locked id as read-only with the reason", () => {
@@ -440,12 +501,9 @@ describe("RubricBuilder adding, moving and removing", () => {
     const scope = within(container);
     for (const role of ["button", "textbox", "checkbox", "combobox", "radio", "radiogroup", "group"] as const) {
       const controls = scope.getAllByRole(role);
-      const names = controls.map(
-        (c) =>
-          c.getAttribute("aria-label") ??
-          (c as HTMLInputElement).labels?.[0]?.textContent ??
-          c.textContent,
-      );
+      const names: string[] = [];
+      scope.getAllByRole(role, { name: (name) => names.push(name) > 0 });
+      expect(names, role).toHaveLength(controls.length);
       expect(new Set(names).size, role).toBe(controls.length);
     }
     expect(button("Move up criterion 2, Untitled")).toBeInTheDocument();
@@ -475,17 +533,53 @@ describe("RubricBuilder validation", () => {
 
     await user.type(max, "5");
     expect(max).not.toHaveAttribute("aria-invalid");
-    expect(screen.getByRole("alert")).toHaveTextContent("1 problem to fix before saving");
+    expect(problems()).toHaveAccessibleName("1 problem to fix before saving");
+  });
+
+  it("alerts once per save attempt, while the summary keeps up with each edit", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ max: "", weight: "" }))} />);
+    await user.click(save());
+    expect(screen.getByRole("alert").textContent).toBe("2 problems to fix before saving");
+    expect(screen.getByRole("alert")).not.toContainElement(problems());
+    await user.type(box("Highest, criterion 1"), "5");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(problems()).toHaveAccessibleName("1 problem to fix before saving");
+    await user.clear(box("Highest, criterion 1"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(problems()).toHaveAccessibleName("2 problems to fix before saving");
+    await user.click(save());
+    expect(screen.getByRole("alert").textContent).toBe("2 problems to fix before saving");
+  });
+
+  it("leads from beside Save to the summary", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ max: "" }))} />);
+    expect(screen.queryByRole("button", { name: /^Not saved/ })).toBeNull();
+    await user.click(save());
+    await user.click(button("Not saved. See the problems at the top."));
+    expect(problems()).toHaveFocus();
+  });
+
+  it("asks for an id in place of the hint while the id is missing", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"))} />);
+    const id = box("Id, criterion 1");
+    expect(messageOf(id)).toBe("Leave it blank to fill it from the label.");
+    await user.click(save());
+    expect(messageOf(id)).toBe("Add an id.");
+    await user.type(id, "a");
+    expect(messageOf(id)).toBe("Leave it blank to fill it from the label.");
   });
 
   it("lists rubric-level issues in the summary and marks the rubric id", async () => {
     const user = userEvent.setup();
     render(<Harness onSubmit={vi.fn()} initial={{ id: "", label: "", criteria: [] }} />);
     await user.click(save());
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("2 problems to fix before saving");
-    expect(alert).toHaveTextContent("Rubric id must not be empty.");
-    expect(alert).toHaveTextContent("Rubric needs at least 1 criterion.");
+    const list = problems();
+    expect(screen.getByRole("alert")).toHaveTextContent("2 problems to fix before saving");
+    expect(list).toHaveTextContent("Rubric id must not be empty.");
+    expect(list).toHaveTextContent("Rubric needs at least 1 criterion.");
     expect(box("Rubric id")).toHaveAttribute("aria-invalid", "true");
     expect(messageOf(box("Rubric id"))).toBe("Rubric id must not be empty.");
   });
@@ -540,9 +634,10 @@ describe("RubricBuilder validation", () => {
     const user = userEvent.setup();
     render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ max: "" }))} />);
     await user.click(save());
-    const first = screen.getByText("1 problem to fix before saving");
+    const first = screen.getByRole("alert");
     await user.click(save());
-    expect(screen.getByText("1 problem to fix before saving")).not.toBe(first);
+    expect(screen.getByRole("alert")).toHaveTextContent("1 problem to fix before saving");
+    expect(screen.getByRole("alert")).not.toBe(first);
   });
 
   it("renders no form and no submit button in embedded mode, and shows issues with showValidation", () => {
@@ -742,7 +837,7 @@ describe("RubricBuilder saving", () => {
     // Filling the id here would remove the summary and move Save from under the pointer.
     await user.pointer({ keys: "[MouseLeft>]", target: save() });
     expect(label).toHaveFocus();
-    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(problems()).toBeInTheDocument();
     await user.pointer({ keys: "[/MouseLeft]", target: save() });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0].criteria[0].id).toBe("tone");
@@ -795,6 +890,19 @@ describe("RubricBuilder saving", () => {
     ctrlEnter(field, { repeat: true });
     ctrlEnter(field, { repeat: true });
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["form", "embedded"] as const)("stops a held Enter from repeating anything in %s mode, but not in a textarea", (mode) => {
+    render(<Harness {...(mode === "form" ? { onSubmit: vi.fn() } : { mode })} initial={complete} />);
+    const targets = [box("Label, criterion 1"), button("Add criterion"), button("Add anchor to criterion 1")];
+    if (mode === "form") targets.push(save());
+    for (const target of targets) {
+      // fireEvent returns false when the default action was prevented.
+      expect(fireEvent.keyDown(target, { key: "Enter", repeat: true })).toBe(false);
+      expect(fireEvent.keyDown(target, { key: "Enter" })).toBe(true);
+      expect(fireEvent.keyDown(target, { key: "a", repeat: true })).toBe(true);
+    }
+    expect(fireEvent.keyDown(box("Description (optional), criterion 1"), { key: "Enter", repeat: true })).toBe(true);
   });
 
   it("hides the issues of a later draft again after a successful save", async () => {
@@ -896,8 +1004,11 @@ describe("RubricBuilder changes from the published rubric", () => {
     expect(summary().textContent).toBe("2 changes don't affect scores saved against the published rubric.");
   });
 
-  it("asks for the problems to be fixed first while the draft is incomplete", () => {
+  it("asks for the problems to be fixed first while the draft is incomplete", async () => {
+    const user = userEvent.setup();
     show({ max: "" });
+    expect(summary().textContent).toBe("Finish the rubric to compare it with the published one.");
+    await user.click(save());
     expect(summary().textContent).toBe("Fix the problems above to compare with the published rubric.");
     expect(listed()).toEqual([]);
   });
