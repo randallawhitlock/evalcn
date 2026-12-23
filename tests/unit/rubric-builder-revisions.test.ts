@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { compareRubricRevisions } from "@/registry/evalcn/ui/rubric-builder-state";
+import {
+  compareRubricRevisions,
+  getRubricBuilderDecision,
+  rubricToBuilderValue,
+} from "@/registry/evalcn/ui/rubric-builder-state";
 import {
   validateRubric,
   type Rubric,
@@ -530,5 +534,51 @@ describe("compareRubricRevisions", () => {
 
   it("compares the shipped support-reply rubric with itself without changes", () => {
     expect(compareRubricRevisions(supportReplyRubric, supportReplyRubric)).toEqual(same);
+  });
+
+  it("compares a rubric with itself through conversion, whitespace-only optional text included", () => {
+    const padded: Rubric = {
+      id: "padded",
+      label: "  ",
+      criteria: [
+        { ...accuracy, description: " ", anchors: [{ value: 1, label: "Low", description: "  " }] },
+        {
+          id: "polite",
+          label: "Polite",
+          kind: "boolean",
+          labels: { true: "Yes", false: "No" },
+          descriptions: { true: " ", false: "\t" },
+        },
+        {
+          id: "tone",
+          label: "Tone",
+          kind: "categorical",
+          options: [
+            { value: "warm", label: "Warm", description: " " },
+            { value: "flat", label: "Flat" },
+          ],
+        },
+      ],
+    };
+    const loaded = rubricToBuilderValue(padded);
+    const back = getRubricBuilderDecision(loaded) as Rubric;
+    // Nothing the person didn't type is dropped, so an untouched save lists no changes.
+    expect(back.label).toBe("  ");
+    expect(back.criteria[0]).toMatchObject({ description: " ", anchors: [{ description: "  " }] });
+    expect(back.criteria[1]).toMatchObject({ descriptions: { true: " ", false: "\t" } });
+    expect(back.criteria[2]).toMatchObject({ options: [{ description: " " }, { label: "Flat" }] });
+    expect(compareRubricRevisions(padded, back)).toEqual(same);
+  });
+
+  // The scorer's validator reads `scores.true` and throws on null before the
+  // comparison runs, so only the conversion half can be tested until it doesn't.
+  it("converts a null boolean mapping, from an untyped caller, to no mapping", () => {
+    const untyped = {
+      id: "nulled",
+      criteria: [{ id: "polite", label: "Polite", kind: "boolean", scores: null }],
+    } as unknown as Rubric;
+    const back = getRubricBuilderDecision(rubricToBuilderValue(untyped)) as Rubric;
+    expect(back.criteria[0]).not.toHaveProperty("scores");
+    expect(compareRubricRevisions(back, getRubricBuilderDecision(rubricToBuilderValue(back)) as Rubric)).toEqual(same);
   });
 });

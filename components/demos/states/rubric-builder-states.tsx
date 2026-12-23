@@ -25,8 +25,19 @@ import {
 // Every state names its own builder, and every rubric a state scores has its
 // own label, because a test result is a region named by its rubric's label and
 // a docs page shows all of these at once.
-function existing(label: string): RubricBuilderValue {
-  return rubricToBuilderValue({ ...existingRubricFixture, label });
+//
+// A builder is tall, so a state that isn't about the whole rubric shows only
+// its first criteria: `criteria` of them.
+function smallRubric(label: string, criteria: number): Rubric {
+  return {
+    ...existingRubricFixture,
+    label,
+    criteria: existingRubricFixture.criteria.slice(0, criteria),
+  };
+}
+
+function existing(label: string, criteria = existingRubricFixture.criteria.length): RubricBuilderValue {
+  return rubricToBuilderValue(smallRubric(label, criteria));
 }
 
 function Narrow({ children }: { children: ReactNode }) {
@@ -144,7 +155,7 @@ export function RubricBuilderExistingState() {
   );
 }
 
-/** The existing rubric with five things wrong, each on its own field. */
+/** The existing rubric with five things wrong, each on its own field. It keeps all three criteria, one of each kind. */
 function withProblems(): RubricBuilderValue {
   const loaded = existing("Rubric builder, with problems");
   const criteria = loaded.criteria.map((criterion, index): CriterionDraft => {
@@ -186,7 +197,7 @@ async function openRemovalConfirmation({ root, step }: Script) {
 }
 
 export function RubricBuilderConfirmState() {
-  const [value, setValue] = useState(() => existing("Rubric builder, confirming a removal"));
+  const [value, setValue] = useState(() => existing("Rubric builder, confirming a removal", 1));
   return (
     <Scripted script={openRemovalConfirmation}>
       <RubricBuilder
@@ -201,7 +212,7 @@ export function RubricBuilderConfirmState() {
 
 /** Accuracy now runs to 10, which changes saved scores, and the rubric has a new name, which doesn't. */
 function withChanges(): RubricBuilderValue {
-  const loaded = existing("Rubric builder, changes from the published rubric");
+  const loaded = existing("Rubric builder, changes from the published rubric", 2);
   return {
     ...loaded,
     criteria: loaded.criteria.map((criterion) =>
@@ -217,7 +228,7 @@ export function RubricBuilderPublishedChangesState() {
       label="Rubric builder, changes from the published rubric"
       value={value}
       onValueChange={setValue}
-      publishedRubric={existingRubricFixture}
+      publishedRubric={smallRubric(existingRubricFixture.label ?? "", 2)}
       onSubmit={noop}
     />
   );
@@ -229,7 +240,7 @@ async function runTest({ root, step, until }: Script) {
 }
 
 export function RubricBuilderTestResultState() {
-  const [value, setValue] = useState(() => existing("Support reply rubric, tested"));
+  const [value, setValue] = useState(() => existing("Support reply rubric, tested", 2));
   return (
     <Scripted script={runTest}>
       <RubricBuilder
@@ -244,7 +255,7 @@ export function RubricBuilderTestResultState() {
 }
 
 export function RubricBuilderStaleTestState() {
-  const [value, setValue] = useState(() => existing("Support reply rubric, stale test"));
+  const [value, setValue] = useState(() => existing("Support reply rubric, stale test", 2));
   const [samples, setSamples] = useState<readonly RubricTestSample[]>(rubricTestSamples);
 
   // Run the test, then do all three things that make its result out of date.
@@ -289,7 +300,7 @@ export function RubricBuilderStaleTestState() {
 }
 
 export function RubricBuilderRejectedTestState() {
-  const [value, setValue] = useState(() => existing("Support reply rubric, rejected test"));
+  const [value, setValue] = useState(() => existing("Support reply rubric, rejected test", 2));
   return (
     <Scripted script={runTest}>
       <RubricBuilder
@@ -310,7 +321,7 @@ async function trySaving({ root, step, until }: Script) {
 }
 
 export function RubricBuilderRejectedSaveState() {
-  const [value, setValue] = useState(() => existing("Rubric builder, rejected save"));
+  const [value, setValue] = useState(() => existing("Rubric builder, rejected save", 1));
   return (
     <Scripted script={trySaving}>
       <RubricBuilder
@@ -325,7 +336,7 @@ export function RubricBuilderRejectedSaveState() {
 }
 
 export function RubricBuilderNarrowState() {
-  const [value, setValue] = useState(() => existing("Rubric builder, narrow"));
+  const [value, setValue] = useState(() => existing("Rubric builder, narrow", 2));
   return (
     <Narrow>
       <RubricBuilder

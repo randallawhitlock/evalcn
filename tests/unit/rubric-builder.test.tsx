@@ -1207,12 +1207,176 @@ describe("RubricBuilder confirmations", () => {
     expect(region(container)).toHaveTextContent("Moved Untitled to position 3 of 3.");
   });
 
+  it("asks before removing a criterion whose weight, Required or Allow not applicable was changed", async () => {
+    const user = userEvent.setup();
+    const blank = { id: "", label: "" };
+    for (const draft of [
+      numeric({ ...blank, weight: "2" }),
+      numeric({ ...blank, required: false }),
+      numeric({ ...blank, allowNotApplicable: true }),
+    ]) {
+      render(<Harness onSubmit={vi.fn()} initial={valueOf(draft)} />);
+      await user.click(button("Remove criterion 1, Untitled"));
+      expect(dialog()).toHaveAccessibleName("Remove criterion 1?");
+      cleanup();
+    }
+    // The type change loses only the type's own fields, so it still goes ahead at once.
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ ...blank, weight: "2" }))} />);
+    await user.selectOptions(typeSelect(), "Choice");
+    noDialog();
+  });
+
+  it("asks before removing an anchor or option that holds only a description", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        onSubmit={vi.fn()}
+        initial={valueOf(
+          numeric({ id: "", label: "", anchors: [{ ...newAnchorDraft(), description: "Only words" }] }),
+          choice({ id: "", label: "", options: choice().options.map((o, i) => (i === 0 ? { ...o, description: "Only words" } : o)) }),
+        )}
+      />,
+    );
+    await user.click(button("Remove anchor 1 of criterion 1"));
+    expect(dialog()).toHaveAccessibleName("Remove anchor 1?");
+    await user.click(button("Keep"));
+    await user.click(button("Remove option 1 of criterion 2"));
+    expect(dialog()).toHaveAccessibleName("Remove option 1?");
+  });
+
+  it("leaves no question behind after it is answered", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={existing()} />);
+    await user.click(button("Remove anchor 1 of criterion 1"));
+    await user.click(button("Remove"));
+    noDialog();
+    await user.selectOptions(typeSelect(), "Yes / No");
+    await user.click(button("Change type"));
+    noDialog();
+    // Changing it back asks its own question, about the new change only.
+    await user.selectOptions(typeSelect(), "Number scale");
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    expect(dialog()).toHaveAccessibleName("Change Factual accuracy to Number scale?");
+  });
+
+  it("opens no question when the type picked is the type it already has", () => {
+    render(<Harness onSubmit={vi.fn()} initial={existing()} />);
+    // A change event for the value it already holds, as an assistive technology can send it.
+    const select = typeSelect();
+    Object.defineProperty(select, "value", { configurable: true, get: () => "numeric", set: () => {} });
+    fireEvent.change(select, { target: { value: "numeric" } });
+    noDialog();
+  });
+
+  it("keeps Escape inside the question", async () => {
+    const user = userEvent.setup();
+    const outside = vi.fn();
+    render(
+      <div onKeyDown={outside}>
+        <Harness onSubmit={vi.fn()} initial={existing()} />
+      </div>,
+    );
+    await user.click(button("Remove criterion 1, Factual accuracy"));
+    outside.mockClear();
+    await user.keyboard("{Escape}");
+    noDialog();
+    expect(outside).not.toHaveBeenCalled();
+  });
+
+  it("forgets a question when its criterion is taken away, and doesn't ask again when it returns", async () => {
+    const user = userEvent.setup();
+    const props = { onValueChange: vi.fn(), onSubmit: vi.fn() };
+    const a = numeric();
+    const b = numeric({ id: "b", label: "B" });
+    const { rerender } = render(<RubricBuilder {...props} value={valueOf(a, b)} />);
+    await user.click(button("Remove criterion 1, Accuracy"));
+    expect(button("Keep")).toHaveFocus();
+    // The app removes the criterion its question is about. Focus has to land on something that is still there.
+    rerender(<RubricBuilder {...props} value={valueOf(b)} />);
+    noDialog();
+    expect(typeSelect()).toHaveFocus();
+    // Restored later: the old question is not asked again.
+    rerender(<RubricBuilder {...props} value={valueOf(a, b)} />);
+    noDialog();
+  });
+
+  it("leaves focus alone when a question goes while focus is elsewhere", async () => {
+    const user = userEvent.setup();
+    const props = { onValueChange: vi.fn(), onSubmit: vi.fn() };
+    const a = numeric();
+    const b = numeric({ id: "b", label: "B" });
+    const { rerender } = render(<RubricBuilder {...props} value={valueOf(a, b)} />);
+    await user.click(button("Remove criterion 1, Accuracy"));
+    await user.click(box("Label, criterion 2"));
+    rerender(<RubricBuilder {...props} value={valueOf(b)} />);
+    noDialog();
+    // B is criterion 1 now, and its field kept focus.
+    expect(box("Label, criterion 1")).toHaveFocus();
+    expect(typeSelect()).not.toHaveFocus();
+  });
+
+  it("stops a mouse press from blurring the Label field before a button, a checkbox or a radio, but not before text", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"))} />);
+    await user.type(box("Label, criterion 1"), "Tone");
+    expect(box("Label, criterion 1")).toHaveFocus();
+    // A prevented mousedown returns false: focus stays in the field, so the id is not filled yet.
+    expect(fireEvent.mouseDown(button("Add anchor to criterion 1"))).toBe(false);
+    expect(fireEvent.mouseDown(screen.getByRole("checkbox", { name: /Required/ }))).toBe(false);
+    expect(fireEvent.mouseDown(screen.getByRole("radio", { name: "Lower, criterion 1" }))).toBe(false);
+    expect(fireEvent.mouseDown(screen.getByText("Required"))).toBe(false);
+    expect(fireEvent.mouseDown(box("Rubric id"))).toBe(true);
+  });
+
   it("has no axe violations with a confirmation open", async () => {
     const user = userEvent.setup();
     const { container } = render(<Harness onSubmit={vi.fn()} initial={existing()} />);
     await user.selectOptions(typeSelect(), "Choice");
     expect(dialog()).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("RubricBuilder notes under fields", () => {
+  it("puts the label note directly under the two label fields, and links both to it", () => {
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(yesNo({ scored: true }))} />);
+    const note = screen.getByText("Leave both labels blank to use Yes and No.");
+    for (const name of ["Yes label, criterion 1", "No label, criterion 1"]) {
+      expect(box(name)).toHaveAccessibleDescription(note.textContent ?? "");
+    }
+    // Nothing but the label fields comes before it: the descriptions follow.
+    const fields = [...note.closest("fieldset")!.querySelectorAll("input, textarea")];
+    const labelCount = [box("Yes label, criterion 1"), box("No label, criterion 1")].map((f) => fields.indexOf(f));
+    const noteAfter = fields.findIndex(
+      (f) => note.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(Math.max(...labelCount)).toBeLessThan(noteAfter);
+    expect(fields[noteAfter]).toBe(box("Yes description (optional), criterion 1"));
+  });
+
+  it("links the score fields to the score range note, for Yes / No and Choice", () => {
+    render(
+      <Harness
+        onSubmit={vi.fn()}
+        initial={valueOf(yesNo({ scored: true }), choice({ scored: true }))}
+      />,
+    );
+    const note = "Each score is a number from 0 to 1.";
+    for (const name of ["Score for yes, criterion 1", "Score for no, criterion 1", "Score, option 1 of criterion 2"]) {
+      expect(box(name)).toHaveAccessibleDescription(note);
+    }
+    // Under the Yes / No score fields, not above them.
+    const yes = box("Score for yes, criterion 1");
+    expect(screen.getAllByText(note)[0].compareDocumentPosition(yes) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
+  it("keeps a field's own problem in its description beside the shared note", () => {
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(yesNo({ scored: true, trueScore: "9" }))} />);
+    fireEvent.click(button("Save rubric"));
+    expect(box("Score for yes, criterion 1")).toHaveAccessibleDescription(
+      expect.stringContaining("Each score is a number from 0 to 1."),
+    );
+    expect(box("Score for yes, criterion 1")).toHaveAccessibleDescription(expect.stringMatching(/outside|0 to 1|between/i));
   });
 });
 
@@ -1335,7 +1499,7 @@ describe("RubricBuilder test run", () => {
     await user.click(run());
     await settle(0, answered());
     // 4 on a 1 to 5 scale, with a required criterion not scored.
-    expect(region(container)).toHaveTextContent(/^Test finished\. Score 0\.75, provisional\.$/);
+    expect(region(container)).toHaveTextContent(/^Test finished\. Score 75%, provisional\.$/);
     const result = within(group()).getByRole("region");
     expect(result).toHaveTextContent("75%");
     expect(result).toHaveTextContent("Because.");
@@ -1441,17 +1605,85 @@ describe("RubricBuilder test run", () => {
     expect(await within(group()).findByRole("alert")).toHaveTextContent("The test failed: no key");
   });
 
-  it("ignores a result or a failure after unmount", async () => {
+  it("never reads a result or a failure that arrives after unmount", async () => {
     const user = userEvent.setup();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const touched = vi.fn();
     for (const outcome of ["settle", "fail"] as const) {
       const test = controlled();
       const { unmount } = show(test.onTest);
       await user.click(run());
       unmount();
-      await test[outcome](0, outcome === "settle" ? answered() : new Error("late"));
+      // Reading either getter means the late answer was processed.
+      const late =
+        outcome === "settle"
+          ? {
+              get criteria() {
+                touched("result");
+                return [];
+              },
+            }
+          : {
+              get message() {
+                touched("failure");
+                return "late";
+              },
+            };
+      await test[outcome](0, late);
     }
+    expect(touched).not.toHaveBeenCalled();
     expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the sample picker when the draft became incomplete during the test", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const props = { onValueChange: vi.fn(), onSubmit: vi.fn(), testSamples: [A, B], onTest } as unknown as RubricBuilderProps;
+    const { rerender } = render(<RubricBuilder {...props} value={draft} />);
+    await user.click(run());
+    // A browser drops focus from a button that becomes disabled. jsdom doesn't.
+    act(() => run().blur());
+    rerender(<RubricBuilder {...props} value={valueOf(numeric({ max: "" }))} />);
+    await settle(0, answered());
+    expect(run()).toBeDisabled();
+    expect(picker()).toHaveFocus();
+  });
+
+  it("puts the earlier-version sentence in the announcement of a result that arrives late", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const { container } = show(onTest);
+    await user.click(run());
+    await user.type(box("Label, criterion 1"), "!");
+    await settle(0, answered());
+    expect(region(container)).toHaveTextContent(
+      "Test finished. Score 75%. This result is for an earlier version of the rubric.",
+    );
+  });
+
+  it("announces the score as a percentage, the way the result shows it", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const { container } = show(onTest);
+    await user.click(run());
+    await settle(0, answered(4.5));
+    expect(region(container).textContent).toBe("Test finished. Score 87.5%.");
+    expect(group()).toHaveTextContent("Aggregate 87.5%");
+  });
+
+  it("gives a string rejection as the reason, and still says when there is none", async () => {
+    const user = userEvent.setup();
+    const { onTest, fail } = controlled();
+    show(onTest);
+    await user.click(run());
+    await fail(0, "timeout");
+    expect(alertText()).toBe("The test failed: timeout");
+    await user.click(run());
+    await fail(1, "   ");
+    expect(alertText()).toBe("The test failed: no reason given");
+    await user.click(run());
+    await fail(2, undefined);
+    expect(alertText()).toBe("The test failed: no reason given");
   });
 
   it("shows the scorer's own words when an answer doesn't fit", async () => {
@@ -1505,12 +1737,12 @@ describe("RubricBuilder test run", () => {
     await user.click(run());
     await settle(0, answered());
     const first = region(container).querySelector("p");
-    expect(first).toHaveTextContent("Test finished. Score 0.75.");
+    expect(first).toHaveTextContent("Test finished. Score 75%.");
     await user.click(run());
     expect(region(container)).toBeEmptyDOMElement();
     await settle(1, answered());
     const second = region(container).querySelector("p");
-    expect(second).toHaveTextContent("Test finished. Score 0.75.");
+    expect(second).toHaveTextContent("Test finished. Score 75%.");
     expect(second).not.toBe(first);
   });
 
@@ -1525,7 +1757,7 @@ describe("RubricBuilder test run", () => {
     expect(region(container).textContent).toBe("Removed Low.");
     await user.click(run());
     await settle(1, answered());
-    expect(region(container).textContent).toBe("Test finished. Score 0.75.");
+    expect(region(container).textContent).toBe("Test finished. Score 75%.");
     await user.click(run());
     await fail(2, new Error("x"));
     expect(region(container)).toBeEmptyDOMElement();
@@ -1556,7 +1788,7 @@ describe("RubricBuilder test run", () => {
     const { container } = show(onTest, { initial: inheritedDraft() });
     await user.click(run());
     await settle(0, { criteria: inherited.flatMap((id, i) => answered(i + 1, id).criteria) });
-    expect(region(container)).toHaveTextContent(/^Test finished\. Score 0\.38\.$/);
+    expect(region(container)).toHaveTextContent(/^Test finished\. Score 37.5%\.$/);
     const result = within(group()).getByRole("region");
     for (const id of inherited) expect(result).toHaveTextContent(`Label ${id}`);
     expect(result).not.toHaveTextContent("Not scored");

@@ -731,6 +731,23 @@ describe("locking", () => {
     ).toEqual([copy.key]);
   });
 
+  it("doesn't count whitespace-only option values as duplicates of each other", () => {
+    const options = [
+      { ...newOptionDraft(), value: " ", label: "A" },
+      { ...newOptionDraft(), value: "  ", label: "B" },
+      { ...newOptionDraft(), value: " ", label: "C" },
+    ];
+    const value: RubricBuilderValue = {
+      id: "r",
+      label: "",
+      criteria: [{ ...newCriterionDraft("categorical"), id: "tone", label: "Tone", options } as CriterionDraft],
+    };
+    // Blank values are the scorer's to judge. They are not "the same value twice".
+    const completion = getRubricBuilderCompletion(value);
+    const codes = completion.status === "invalid" ? completion.issues.map((i) => i.code) : [];
+    expect(codes).not.toContain("duplicate-option-value");
+  });
+
   it("never unlocks from the current draft: changing a locked criterion's id leaves it locked", () => {
     const loaded = rubricToBuilderValue(decimalRubric);
     const key = loaded.criteria[0].key;

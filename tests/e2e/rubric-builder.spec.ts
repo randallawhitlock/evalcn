@@ -114,6 +114,25 @@ test.describe("Rubric Builder", () => {
     await noSidewaysScroll(page);
   });
 
+  for (const theme of ["light", "dark"] as const) {
+    test(`makes the confirming button look unlike Keep in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await gotoExample(page, { start: "existing", theme });
+      await button(page, "Remove criterion 1, Accuracy").click();
+      const keep = button(page, "Keep");
+      const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true });
+      const look = (locator: Locator) =>
+        locator.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return { color: style.color, border: style.borderTopColor };
+        });
+      const [kept, confirming] = [await look(keep), await look(confirm)];
+      expect(confirming.color).not.toBe(kept.color);
+      expect(confirming.border).not.toBe(kept.border);
+      // Contrast of the words on the card is axe's check, in the axe test below.
+    });
+  }
+
   test("hydrates without a console error or warning", async ({ page }) => {
     // A draft's keys are random, so server and client markup differ if one reaches an attribute.
     const problems: string[] = [];

@@ -72,6 +72,23 @@ import {
 } from "./rubric-scorer-scoring";
 
 export * from "./rubric-builder-state";
+// The scorer types the builder's public types are built from, so one import is enough.
+export type {
+  AnswerIssue,
+  AnswerIssueCode,
+  BooleanCriterion,
+  CategoricalCriterion,
+  CategoricalOption,
+  CriterionAnswer,
+  CriterionValue,
+  NumericAnchor,
+  NumericCriterion,
+  Rubric,
+  RubricCriterion,
+  RubricIssue,
+  RubricIssueCode,
+  RubricIssueField,
+} from "./rubric-scorer-scoring";
 
 export interface RubricTestSample {
   id: string;
@@ -177,6 +194,7 @@ const fieldGridClass =
   "grid grid-cols-1 items-start gap-x-4 gap-y-3 @min-[40rem]:grid-cols-6";
 const narrowCell = "@min-[40rem]:col-span-2";
 const wideCell = "@min-[40rem]:col-span-4";
+const halfCell = "@min-[40rem]:col-span-3";
 
 // ── Small helpers ───────────────────────────────────────────────────
 function notifyError(
@@ -285,6 +303,20 @@ function isBlankCriterion(criterion: CriterionDraft): boolean {
   return false;
 }
 
+/**
+ * Whether removing the criterion would lose nothing: it is blank, and its
+ * weight, Required and Allow not applicable are what a new criterion starts with.
+ */
+function isUntouchedCriterion(criterion: CriterionDraft): boolean {
+  const fresh = newCriterionDraft(criterion.kind);
+  return (
+    isBlankCriterion(criterion) &&
+    criterion.weight === fresh.weight &&
+    criterion.required === fresh.required &&
+    criterion.allowNotApplicable === fresh.allowNotApplicable
+  );
+}
+
 /** An anchor or option in a sentence: its label, or its position. */
 function itemName(criterion: CriterionDraft, index: number): string {
   const noun = criterion.kind === "numeric" ? "anchor" : "option";
@@ -385,8 +417,10 @@ function describedBy(
   id: string,
   hint: string | undefined,
   issues: readonly RubricBuilderIssue[],
+  extra?: string,
 ): string | undefined {
   const ids = [
+    ...(extra === undefined ? [] : [extra]),
     ...(hint === undefined ? [] : [`${id}-hint`]),
     ...(issues.length === 0 ? [] : [`${id}-issues`]),
   ];
@@ -435,6 +469,8 @@ interface TextFieldProps {
   onFocus?: (event: FocusEvent<HTMLInputElement>) => void;
   onClick?: (event: MouseEvent<HTMLInputElement>) => void;
   hint?: string;
+  /** The id of a note elsewhere that describes this field too. */
+  describedById?: string;
   issues?: readonly RubricBuilderIssue[];
   readOnly?: boolean;
   /** Ids and numbers: no spell checking. */
@@ -462,6 +498,7 @@ function TextField({
   onFocus,
   onClick,
   hint,
+  describedById,
   issues = [],
   readOnly = false,
   code = false,
@@ -479,7 +516,7 @@ function TextField({
     spellCheck: code ? false : undefined,
     "aria-label": suffix === "" ? undefined : `${text}${suffix}`,
     "aria-invalid": issues.length > 0 ? true : undefined,
-    "aria-describedby": describedBy(id, hint, issues),
+    "aria-describedby": describedBy(id, hint, issues, describedById),
     className: cn(controlClass, readOnly && "bg-muted"),
   };
 
@@ -734,7 +771,14 @@ function Confirmation({
         >
           Keep
         </button>
-        <button type="button" onClick={onConfirm} className={addButtonClass}>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className={cn(
+            addButtonClass,
+            "border-destructive font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive",
+          )}
+        >
           {confirm}
         </button>
       </div>
@@ -745,7 +789,7 @@ function Confirmation({
 // ── One criterion ───────────────────────────────────────────────────
 interface CriterionEditorProps {
   id: string;
-  /** Radio groups are named by key: a name that changed on a move could uncheck another group. */
+  /** Radio groups are named by position, so server and client markup agree. A draft's key is random. */
   radioName: string;
   criterion: CriterionDraft;
   index: number;
@@ -959,7 +1003,7 @@ function CriterionEditor({
   );
 
   const scoreRange = (
-    <p className="text-xs text-muted-foreground">
+    <p id={`${id}-score-note`} className="text-xs text-muted-foreground">
       Each score is a number from 0 to 1.
     </p>
   );
@@ -1118,17 +1162,8 @@ function CriterionEditor({
             value={criterion.trueLabel}
             onChange={(trueLabel) => onChange({ ...criterion, trueLabel })}
             issues={issuesAt("true-label")}
-            className={narrowCell}
-          />
-          <TextField
-            id={`${id}-true-description`}
-            text="Yes description (optional)"
-            suffix={suffix}
-            value={criterion.trueDescription}
-            onChange={(trueDescription) =>
-              onChange({ ...criterion, trueDescription })
-            }
-            className={wideCell}
+            describedById={`${id}-label-note`}
+            className={halfCell}
           />
           <TextField
             id={`${id}-false-label`}
@@ -1137,7 +1172,23 @@ function CriterionEditor({
             value={criterion.falseLabel}
             onChange={(falseLabel) => onChange({ ...criterion, falseLabel })}
             issues={issuesAt("false-label")}
-            className={narrowCell}
+            describedById={`${id}-label-note`}
+            className={halfCell}
+          />
+        </div>
+        <p id={`${id}-label-note`} className="text-xs text-muted-foreground">
+          Leave both labels blank to use Yes and No.
+        </p>
+        <div className={fieldGridClass}>
+          <TextField
+            id={`${id}-true-description`}
+            text="Yes description (optional)"
+            suffix={suffix}
+            value={criterion.trueDescription}
+            onChange={(trueDescription) =>
+              onChange({ ...criterion, trueDescription })
+            }
+            className={halfCell}
           />
           <TextField
             id={`${id}-false-description`}
@@ -1147,13 +1198,9 @@ function CriterionEditor({
             onChange={(falseDescription) =>
               onChange({ ...criterion, falseDescription })
             }
-            className={wideCell}
+            className={halfCell}
           />
         </div>
-        <p className="text-xs text-muted-foreground">
-          Leave both labels blank to use Yes and No.
-        </p>
-        {criterion.scored && scoreRange}
         {criterion.scored && (
           <div className={fieldGridClass}>
             <TextField
@@ -1164,6 +1211,7 @@ function CriterionEditor({
               value={criterion.trueScore}
               onChange={(trueScore) => onChange({ ...criterion, trueScore })}
               issues={issuesAt("true-score")}
+              describedById={`${id}-score-note`}
               className={narrowCell}
             />
             <TextField
@@ -1174,10 +1222,12 @@ function CriterionEditor({
               value={criterion.falseScore}
               onChange={(falseScore) => onChange({ ...criterion, falseScore })}
               issues={issuesAt("false-score")}
+              describedById={`${id}-score-note`}
               className={narrowCell}
             />
           </div>
         )}
+        {criterion.scored && scoreRange}
       </>
     );
   } else if (criterion.kind === "categorical") {
@@ -1238,6 +1288,7 @@ function CriterionEditor({
                       value={option.score}
                       onChange={(score) => setOption({ score })}
                       issues={issuesAt("option-score", option.key)}
+                      describedById={`${id}-score-note`}
                       className={narrowCell}
                     />
                   )}
@@ -1389,11 +1440,19 @@ type TestState =
   | { status: "finished"; record: TestRecord };
 
 function reasonOf(error: unknown): string {
+  if (typeof error === "string" && error.trim() !== "") return error;
   return isRecord(error) &&
     typeof error.message === "string" &&
     error.message.trim() !== ""
     ? error.message
     : "no reason given";
+}
+
+const EARLIER_RUBRIC = "This result is for an earlier version of the rubric.";
+
+/** The same format the scorer shows its aggregate in. */
+function formatPercent(fraction: number): string {
+  return `${Number((fraction * 100).toFixed(1))}%`;
 }
 
 /** Decisions come from one function, so equal rubrics have equal JSON. Drafts hold keys and don't. */
@@ -1426,6 +1485,7 @@ function RubricTest({
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [test, setTest] = useState<TestState>({ status: "idle" });
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const sampleRef = useRef<HTMLSelectElement>(null);
   const mounted = useRef(false);
   // A ref, so a second activation before React renders again starts nothing.
   const pending = useRef(false);
@@ -1434,6 +1494,8 @@ function RubricTest({
 
   const decision = useMemo(() => getRubricBuilderDecision(value), [value]);
   const picked = samples.find((s) => s.id === pickedId) ?? samples[0];
+  const latestDecision = useRef<Rubric | null>(null);
+  latestDecision.current = decision;
   const isRunning = test.status === "running";
 
   useEffect(() => {
@@ -1450,7 +1512,11 @@ function RubricTest({
     const button = buttonRef.current;
     if (!button) return;
     const { body, activeElement: active } = button.ownerDocument;
-    if (active === null || active === body) button.focus();
+    // The draft can have become incomplete while the test ran: the button is
+    // disabled then, so the sample picker takes focus instead.
+    if (active === null || active === body) {
+      (button.disabled ? sampleRef.current ?? button : button).focus();
+    }
   }, [isRunning]);
 
   async function run() {
@@ -1504,9 +1570,13 @@ function RubricTest({
     const result =
       score.aggregate === null
         ? "No score"
-        : `Score ${score.aggregate.toFixed(2)}`;
+        : `Score ${formatPercent(score.aggregate)}`;
+    // The draft may have changed while the test ran.
+    const late = sameRubric(latestDecision.current, rubric)
+      ? ""
+      : ` ${EARLIER_RUBRIC}`;
     announce(
-      `Test finished. ${result}${score.provisional ? ", provisional" : ""}.`,
+      `Test finished. ${result}${score.provisional ? ", provisional" : ""}.${late}`,
     );
   }
 
@@ -1514,7 +1584,7 @@ function RubricTest({
   const notes: string[] = [];
   if (record !== null) {
     if (!sameRubric(decision, record.rubric)) {
-      notes.push("This result is for an earlier version of the rubric.");
+      notes.push(EARLIER_RUBRIC);
     }
     const now = samples.find((s) => s.id === record.sample.id);
     if (now !== undefined && now.content !== record.sample.content) {
@@ -1547,6 +1617,7 @@ function RubricTest({
               Sample
             </label>
             <select
+              ref={sampleRef}
               id={`${id}-sample`}
               value={picked?.id}
               disabled={disabled}
@@ -1760,6 +1831,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
 
   const regionRef = useRef<HTMLDivElement>(null);
+  // Whether focus was last inside a question. A question that vanishes takes focus with it, silently.
+  const focusInQuestion = useRef(false);
   const submitRef = useRef<HTMLButtonElement>(null);
   const submitLock = useRef(false);
   // Where focus was when the submit started, and whether its end has been dealt with.
@@ -1814,6 +1887,26 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     pendingFocus.current = null;
     target.focus();
   });
+
+  // The app can remove the criterion a question is about, or change it so the
+  // question no longer applies. The question goes, and so does the request:
+  // it must not come back if the criterion is restored later.
+  useEffect(() => {
+    if (pendingEdit === null) return;
+    const criterion = criteria.find((c) => c.key === pendingEdit.criterionKey);
+    const stillAsks =
+      criterion !== undefined &&
+      describePendingEdit(pendingEdit, criterion, criteria.indexOf(criterion)) !== null;
+    if (stillAsks) return;
+    setPendingEdit(null);
+    const doc = regionRef.current?.ownerDocument;
+    if (!doc || !focusInQuestion.current) return;
+    focusInQuestion.current = false;
+    const { body, activeElement: active } = doc;
+    if (active !== null && active !== body) return;
+    // Something that survives: the first criterion's type, or Add criterion.
+    firstEnabled(doc, [`${criterionDomId(id, 0)}-type`, `${id}-add`])?.focus();
+  }, [pendingEdit, criteria, id]);
 
   // Saving disables every control, which drops focus to the body. Once the
   // controls are enabled again, after a save that worked or one that didn't,
@@ -2334,7 +2427,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
           onRemove={() =>
             requestEdit(
               { criterionKey: criterion.key, itemKey: null, action: "remove" },
-              isBlankCriterion(criterion),
+              isUntouchedCriterion(criterion),
             )
           }
           onAddItem={() => addItem(criterion)}
@@ -2395,6 +2488,10 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     "aria-labelledby": headingId,
     onMouseDown: handleMouseDown,
     onClick: handleClick,
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      focusInQuestion.current =
+        event.target.closest('[data-slot="rubric-builder-confirm"]') !== null;
+    },
     className: cn(
       "@container rounded-xl border bg-card text-card-foreground",
       className,

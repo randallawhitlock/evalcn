@@ -7,6 +7,18 @@ import {
   type RubricTestSample,
 } from "../../registry/evalcn/ui/rubric-builder";
 import type { Rubric } from "../../registry/evalcn/ui/rubric-scorer-scoring";
+import type {
+  CriterionAnswer as ScorerAnswer,
+  Rubric as ScorerRubric,
+} from "../../registry/evalcn/ui/rubric-scorer-scoring";
+import type {
+  CriterionAnswer,
+  Rubric as BuilderRubric,
+  RubricCriterion,
+  RubricIssue,
+  RubricIssueCode,
+  RubricIssueField,
+} from "../../registry/evalcn/ui/rubric-builder";
 
 const value = emptyRubricBuilderValue();
 const noop = () => {};
@@ -65,6 +77,27 @@ describe("RubricBuilder prop contract", () => {
       <RubricBuilder value={value} onSubmit={noop} />;
       // @ts-expect-error form mode needs onSubmit
       <RubricBuilder value={value} onValueChange={noop} />;
+    };
+    void never;
+  });
+});
+
+// The builder re-exports the scorer types its public types are built from.
+describe("RubricBuilder type exports", () => {
+  it("re-exports the same types the scorer file defines", () => {
+    const never = () => {
+      const rubric: BuilderRubric = { id: "a", criteria: [] };
+      const asScorer: ScorerRubric = rubric;
+      const back: BuilderRubric = asScorer;
+      const answer: CriterionAnswer = { status: "unscored" };
+      const asScorerAnswer: ScorerAnswer = answer;
+      const criterion: RubricCriterion | undefined = rubric.criteria[0];
+      const code: RubricIssueCode = "empty-label";
+      const field: RubricIssueField = "true-score";
+      const issue: RubricIssue = { code, criterionId: "a", message: "", criterionIndex: 0, field };
+      // @ts-expect-error not a field a rubric issue can point at
+      const badField: RubricIssueField = "rationale";
+      void [back, asScorerAnswer, criterion, issue, badField];
     };
     void never;
   });

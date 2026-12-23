@@ -4862,6 +4862,12 @@ export const componentDocs = {
           calls nothing.
         </>,
         <>
+          In embedded mode, pressing Enter in a Label field submits the
+          outer form before the blank id has been filled from the label. The
+          builder then asks for an id. In form mode the builder fills the id
+          first, so the same key press saves.
+        </>,
+        <>
           The state module (<code>rubric-builder-state.ts</code>) has no React
           and no <code>&quot;use client&quot;</code>. Import the conversion,
           completion, decision and comparison helpers from it in a Server
@@ -5079,7 +5085,7 @@ export const componentDocs = {
       "Every repeated control has its own accessible name. It starts with its visible text and adds the item: \"Weight, criterion 2\", \"Score, option 1 of criterion 3\", \"Move up criterion 2, Accuracy\", \"Remove anchor 3 of criterion 2\". A blank label is called \"Untitled\", and a blank anchor or option goes by its position.",
       "A problem is marked on its field with aria-invalid and aria-describedby, and its message sits under the field. The visible summary is a group named by its count, \"2 problems to fix before saving\", and has one button per criterion that moves focus to that criterion's first invalid field. A visually hidden alert says the count once per attempt to save, and goes on the next edit, so typing doesn't re-announce it. After a failed save, \"Not saved. See the problems at the top.\" sits beside Save.",
       "Removing something, or changing a criterion's type, asks first in a role=\"alertdialog\" inside the criterion. It isn't modal, so the rest of the builder stays usable. Keep is focused when it opens, Escape is Keep, and focus returns to the control that opened it.",
-      "A polite live region says \"Moved Accuracy to position 2 of 3.\", \"Removed Accuracy.\" and \"Test finished. Score 0.82.\". The same message twice in a row is announced twice, and an edit that follows doesn't wipe it. The weight line under each weight is text, never only a bar.",
+      "A polite live region says \"Moved Accuracy to position 2 of 3.\", \"Removed Accuracy.\" and \"Test finished. Score 82%.\". The same message twice in a row is announced twice. Filling an id from the label doesn't wipe it. The next edit clears it. The weight line under each weight is text, never only a bar.",
       "The \"Changes from the published rubric\" status holds one sentence, so typing in a field never re-reads the list under it. It is polite, never an alert, and never blocks saving.",
       "In form mode a failed save shows \"Couldn't save the rubric. Your changes are still here.\" in an alert and keeps the draft. It's hidden while a save is pending. After a failed save, focus returns to Save if the save took it away.",
       "Every target is at least 44px tall, number fields take what the keyboard can type, and nothing depends on color alone: a problem is words, a locked id has a sentence, and a change is listed in words.",
@@ -5103,7 +5109,7 @@ export const componentDocs = {
       "The comparison matches criteria by id and options by value, so a changed id reads as a removal and an addition.",
       "A weight change is reported as breaking even on a criterion that can't join the aggregate, and even when every weight is scaled by the same factor, which leaves the aggregate unchanged.",
       "A step change isn't breaking, because the scorer never checks the step. It can change which values Rubric Scorer offers as radios, so a saved off-step answer may have no matching radio when it is reopened. Its score doesn't change.",
-      "The check reports one problem per kind of problem. A second problem of the same kind on a sibling field can stay hidden until the first is fixed: with both Yes / No scores out of range, only Score for yes is marked, and Score for no shows its own once that is fixed. Several Choice options with no mapping work the same way.",
+      "The check reports one problem per kind of problem. A second problem of the same kind on a sibling field can stay hidden until the first is fixed: with both Yes / No scores out of range, only Score for yes is marked, and Score for no shows its own once that is fixed.",
       "A loaded Choice criterion with scores on only some of its options counts as scored, so each option without a score is marked as a problem. Fill them in, or untick \"Counts toward the score\".",
       "A label with no letters or digits gives no id, so the id has to be typed.",
       "Save still works while a confirmation is open, and saves the draft as it is shown.",

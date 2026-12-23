@@ -423,7 +423,7 @@ function buildRubric(value: RubricBuilderValue): Built {
     const common = {
       id,
       label: textOf(draft.label),
-      ...(textOf(draft.description).trim() === ""
+      ...(textOf(draft.description) === ""
         ? {}
         : { description: textOf(draft.description) }),
       weight: parse(at, draft.key, draft.weight, "weight"),
@@ -455,7 +455,7 @@ function buildRubric(value: RubricBuilderValue): Built {
       const anchors = draft.anchors.map((a, index) => ({
         value: parse(at, draft.key, a.value, "anchor-value", { key: a.key, index }),
         label: textOf(a.label),
-        ...(isBlankText(a.description) ? {} : { description: textOf(a.description) }),
+        ...(textOf(a.description) === "" ? {} : { description: textOf(a.description) }),
       }));
       return {
         ...common,
@@ -473,8 +473,8 @@ function buildRubric(value: RubricBuilderValue): Built {
       const falseLabel = textOf(draft.falseLabel);
       const trueDescription = textOf(draft.trueDescription);
       const falseDescription = textOf(draft.falseDescription);
-      const trueHasText = !isBlankText(trueDescription);
-      const falseHasText = !isBlankText(falseDescription);
+      const trueHasText = trueDescription !== "";
+      const falseHasText = falseDescription !== "";
       return {
         ...common,
         kind: "boolean",
@@ -501,7 +501,7 @@ function buildRubric(value: RubricBuilderValue): Built {
     }
 
     const valueCounts = countBy(
-      draft.options.map((o) => textOf(o.value)).filter((v) => v !== ""),
+      draft.options.map((o) => textOf(o.value)).filter((v) => !isBlankText(v)),
     );
     const unlockedValueCounts = countBy(
       draft.options.filter((o) => o.valueLocked !== true).map((o) => textOf(o.value)),
@@ -528,7 +528,7 @@ function buildRubric(value: RubricBuilderValue): Built {
         return {
           value: optionValue,
           label: textOf(o.label),
-          ...(isBlankText(o.description) ? {} : { description: textOf(o.description) }),
+          ...(textOf(o.description) === "" ? {} : { description: textOf(o.description) }),
           ...(draft.scored
             ? { score: parse(at, draft.key, o.score, "option-score", { key: o.key, index }) }
             : {}),
@@ -539,7 +539,7 @@ function buildRubric(value: RubricBuilderValue): Built {
 
   const rubric: Rubric = {
     id: source.id,
-    ...(isBlankText(source.label) ? {} : { label: source.label }),
+    ...(source.label === "" ? {} : { label: source.label }),
     criteria,
   };
 
@@ -751,7 +751,8 @@ function effectiveWeight(c: RubricCriterion): number {
 
 function isMapped(c: RubricCriterion): boolean {
   if (c.kind === "numeric") return true;
-  if (c.kind === "boolean") return c.scores !== undefined;
+  // A null mapping, from an untyped caller, is no mapping.
+  if (c.kind === "boolean") return (c.scores ?? undefined) !== undefined;
   return c.options.length > 0 && c.options.every((o) => o.score !== undefined);
 }
 
@@ -815,8 +816,8 @@ function compareCriterion(p: RubricCriterion, n: RubricCriterion): RubricRevisio
       );
     }
   } else if (p.kind === "boolean" && n.kind === "boolean") {
-    const before = p.scores;
-    const after = n.scores;
+    const before = p.scores ?? undefined;
+    const after = n.scores ?? undefined;
     if (before === undefined && after !== undefined) {
       add("mapping-added", `${label} now counts toward the score.`);
     } else if (before !== undefined && after === undefined) {
