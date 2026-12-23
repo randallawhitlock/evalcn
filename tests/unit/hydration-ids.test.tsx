@@ -1,6 +1,6 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useId, useState, type ReactElement } from "react";
+import { Suspense, useId, useState, type ReactElement } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
@@ -17,8 +17,9 @@ import {
   newCriterionDraft,
   type RubricBuilderValue,
 } from "../../registry/evalcn/ui/rubric-builder-state";
-import { RubricScorer } from "../../registry/evalcn/ui/rubric-scorer";
+import { RubricScorer, RubricScorerResult } from "../../registry/evalcn/ui/rubric-scorer";
 import type { Rubric } from "../../registry/evalcn/ui/rubric-scorer-scoring";
+import { PairwiseCompareListExample } from "../../app/examples/pairwise-compare-list-example";
 import { ScoreDelta } from "../../registry/evalcn/ui/score-delta";
 import {
   SpanAnnotator,
@@ -274,6 +275,39 @@ const pairwise = (showDiff: boolean, answered: boolean) =>
     );
   };
 
+const pairwiseForm = (showDiff: boolean) =>
+  function PairwiseForm(name: string) {
+    return (
+      <PairwiseCompare
+        title={name}
+        responseA={{ id: "a", label: "Model A", content: "The museum opened in 1990." }}
+        responseB={{ id: "b", label: "Model B", content: "The museum opened in 1991." }}
+        value={null}
+        onValueChange={noop}
+        rationale=""
+        onRationaleChange={noop}
+        showDiff={showDiff}
+        onSubmit={noop}
+      />
+    );
+  };
+
+const scorerForm = (rubric: Rubric) =>
+  function ScorerForm(name: string) {
+    return (
+      <RubricScorer
+        rubric={{ ...rubric, label: name }}
+        value={{}}
+        onValueChange={noop}
+        onSubmit={noop}
+      />
+    );
+  };
+
+const result = (name: string) => (
+  <RubricScorerResult rubric={{ ...yesNoRubric, label: name }} value={{}} />
+);
+
 const source: SpanSource = { id: "s", revision: "1", text: "The museum opened in 1990." };
 const tags: readonly SpanTag[] = [
   { id: "error", label: "Factual error", code: "ERR", marker: "dashed" },
@@ -325,6 +359,13 @@ const firstOnly =
 const cases: Case[] = [
   ["Pairwise Compare, answered", pairwise(true, false), pairwise(true, true)],
   ["Pairwise Compare, differences turned on", pairwise(false, true), pairwise(true, true)],
+  ["Pairwise Compare form, differences turned on", pairwiseForm(false), pairwiseForm(true)],
+  ["Rubric Scorer form, number to choices", scorerForm(numericRubric), scorerForm(yesNoRubric)],
+  [
+    "Eval Run Summary turns valid beside a rubric result",
+    firstOnly(summary(""), result),
+    firstOnly(summary("Run one"), result),
+  ],
   ["Span Annotator, first span", spans(false), spans(true)],
   ["Span Annotator, tags arrive", spans(false, []), spans(true)],
   ["Review Queue, items load", queue([]), queue([{ id: "one" }])],
@@ -436,5 +477,68 @@ describe("Span Annotator tagging after a mismatch", () => {
     expect(submit).toHaveAccessibleDescription("No spans tagged Tag at least one span.");
     expect(screen.getAllByText("Tag at least one span.")).toHaveLength(1);
     expect(brokenReferences(target)).toEqual([]);
+  });
+});
+
+describe("Rubric Builder, when a click is what hydrates it", () => {
+  function Editor() {
+    const [value, setValue] = useState(builderValue("one", "two"));
+    return <RubricBuilder mode="embedded" value={value} onValueChange={setValue} />;
+  }
+
+  // The click runs before the browser's ids are corrected, and focus goes by id.
+  it.each<[string, RegExp, () => HTMLElement]>([
+    ["Move", /^Move down criterion 1/, () => screen.getByRole("button", { name: /^Move up criterion 2/ })],
+    ["Remove", /^Remove criterion 1/, () => screen.getByRole("button", { name: "Keep" })],
+  ])("%s puts focus where it should", async (_, name, expected) => {
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tree = (
+      <Suspense fallback={null}>
+        <Editor />
+      </Suspense>
+    );
+    const target = document.createElement("div");
+    container = target;
+    target.innerHTML = renderToString(tree, { identifierPrefix: "server" });
+    document.body.append(target);
+    const button = screen.getByRole("button", { name });
+
+    await act(async () => {
+      root = hydrateRoot(target, tree, { identifierPrefix: "client" });
+      button.focus();
+      fireEvent.click(button);
+    });
+
+    expect(expected()).toHaveFocus();
+  });
+});
+
+describe("the comparison list example after a mismatch", () => {
+  it("links each unfinished comparison to its place in the list", async () => {
+    const { target } = await hydrate(
+      (name) => (
+        <PairwiseCompareListExample
+          width={null}
+          pairs={[
+            {
+              id: name,
+              title: name,
+              prompt: "Which is correct?",
+              responseA: { id: "a", label: "Model A", content: "1990" },
+              responseB: { id: "b", label: "Model B", content: "1991" },
+              criteria: [],
+            },
+          ]}
+        />
+      ),
+      "prefix",
+    );
+    const [first] = target.querySelectorAll<HTMLElement>("[data-instance]");
+    if (!first) throw new Error("no instance");
+    await act(async () => within(first).getByRole("button", { name: "Submit all" }).click());
+
+    const link = within(first).getByRole("link", { name: "First" });
+    const place = document.getElementById(link.getAttribute("href")?.slice(1) ?? "");
+    expect(place).toBe(within(first).getAllByRole("listitem")[0]);
   });
 });

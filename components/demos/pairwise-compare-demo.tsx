@@ -393,7 +393,9 @@ function PairList(settings: DemoSettings) {
           return (
             <li
               key={pair.id}
-              id={`${id}-${pair.id}`}
+              // Not from useId: links find it by id, and React can change a useId
+              // between the server and the browser (react/react#38049).
+              id={`comparison-${pair.id}`}
               tabIndex={-1}
               ref={(node) => {
                 if (node) items.current.set(pair.id, node);
@@ -447,7 +449,7 @@ function PairList(settings: DemoSettings) {
             {incomplete.map(({ pair, completion }) => (
               <li key={pair.id}>
                 <a
-                  href={`#${id}-${pair.id}`}
+                  href={`#comparison-${pair.id}`}
                   className="font-semibold underline underline-offset-[0.2em]"
                 >
                   {pair.title}

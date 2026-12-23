@@ -33,6 +33,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1940,7 +1941,9 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   // React can hydrate with a different useId than the server rendered, and it
   // leaves the server's ids in the page (react/react#38049). Changing the id
   // makes React write every id and every reference to one again, together.
-  useEffect(() => {
+  // A layout effect, because focus goes by id: when a click is what hydrates
+  // the builder, this has to land before the click's focus move.
+  useLayoutEffect(() => {
     const region = regionRef.current;
     if (region && region.id !== announcementsId) setIdsDiffer(true);
   }, [announcementsId]);

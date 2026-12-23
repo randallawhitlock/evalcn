@@ -1199,8 +1199,22 @@ export function RubricScorerResult({
   response,
   className,
 }: RubricScorerResultProps): React.JSX.Element {
-  const id = useId();
+  const generatedId = useId();
+  const [idsDiffer, setIdsDiffer] = useState(false);
+  const id = idsDiffer ? `${generatedId}-client` : generatedId;
   const headingId = `${id}-heading`;
+  const labelledRef = useRef<HTMLElement | null>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Changing the id
+  // makes React write every id and every reference to one again, together.
+  useEffect(() => {
+    const labelled = labelledRef.current;
+    if (labelled && labelled.getAttribute("aria-labelledby") !== headingId) {
+      setIdsDiffer(true);
+    }
+  }, [headingId]);
+
   const score = scoreRubric(rubric, value);
   const completion = completionFromScore(rubric, score);
 
@@ -1213,6 +1227,7 @@ export function RubricScorerResult({
       )}
     >
       <section
+        ref={labelledRef}
         aria-labelledby={headingId}
         className="space-y-5 p-4 @min-[32rem]:p-6"
       >
