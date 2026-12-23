@@ -487,3 +487,69 @@ describe("ConfidenceRating", () => {
 });
 
 export type { ConfidenceRatingDecision };
+
+describe("ConfidenceRating save status in form mode", () => {
+  const rated = { level: "very", reason: "" };
+  const status = () => screen.getByRole("status");
+  const form = () => document.querySelector("form") as HTMLFormElement;
+  const save = () => screen.getByRole("button", { name: /^Sav/ });
+
+  it("shows the submit shortcut in form mode only", () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    expect(screen.getByText("Ctrl / Cmd + Enter to submit")).toBeInTheDocument();
+    cleanup();
+    render(<Harness mode="embedded" />);
+    expect(screen.queryByText(/Enter to submit/)).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("is busy and says so while saving, then says it saved until the next edit", async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    render(
+      <Harness
+        initial={rated}
+        onSubmit={() => new Promise<void>((resolve) => { release = resolve; })}
+      />,
+    );
+    expect(form()).toHaveAttribute("aria-busy", "false");
+    expect(status()).toBeEmptyDOMElement();
+    // aria-busy can silence a live region inside the busy element.
+    expect(form()).not.toContainElement(status());
+
+    await user.click(save());
+    expect(form()).toHaveAttribute("aria-busy", "true");
+    expect(status()).toHaveTextContent("Saving rating.");
+
+    await act(async () => release());
+    expect(form()).toHaveAttribute("aria-busy", "false");
+    expect(status()).toHaveTextContent("Rating saved.");
+
+    await user.type(screen.getByRole("textbox"), "x");
+    expect(status()).toBeEmptyDOMElement();
+    // Back to the saved text, but nothing was saved since.
+    await user.type(screen.getByRole("textbox"), "{Backspace}");
+    expect(status()).toBeEmptyDOMElement();
+  });
+
+  it("drops the saved message when the value changes from outside", async () => {
+    const user = userEvent.setup();
+    const props = { onValueChange: vi.fn(), onSubmit: vi.fn() };
+    const { rerender } = render(<ConfidenceRating {...props} value={rated} />);
+    await user.click(save());
+    await waitFor(() => expect(status()).toHaveTextContent("Rating saved."));
+    // The same rating in a new object is still the saved one.
+    rerender(<ConfidenceRating {...props} value={{ ...rated }} />);
+    expect(status()).toHaveTextContent("Rating saved.");
+    rerender(<ConfidenceRating {...props} value={EMPTY_CONFIDENCE_VALUE} />);
+    expect(status()).toBeEmptyDOMElement();
+  });
+
+  it("never says it saved after a failed save", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={rated} onSubmit={() => Promise.reject(new Error("no"))} />);
+    await user.click(save());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(status()).toBeEmptyDOMElement();
+  });
+});

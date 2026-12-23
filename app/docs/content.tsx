@@ -1149,6 +1149,7 @@ export function ReviewConfidence({
 //     reason: { requiredAtOrBelow: "fair" },
 //     scaleId: "evalcn-confidence-5",
 //   });
+//   const rubricFor = (item) => drafts.get(item.id)?.rubric ?? {};
 //   const ratingFor = (item) => drafts.get(item.id)?.rating ?? EMPTY_CONFIDENCE_VALUE;
 //
 //   getCompletion={(item) => {
@@ -1167,7 +1168,7 @@ export function ReviewConfidence({
 //       ...ratingConfig(item),
 //       value: ratingFor(item),
 //     });
-//     await saveRating(item.id, decision);
+//     await saveItemRating(item.id, decision);
 //   }}
 //
 //   <ConfidenceRating
@@ -3879,6 +3880,7 @@ export const componentDocs = {
       "\"Pick a level.\" sits under the group, and the radio group carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
       "The reason field is labelled \"Why?\", and \"Why? (required)\" once a level that needs a reason is chosen. When it becomes required, a polite live region says \"A reason is needed for this level.\" The region is visually hidden and stays on the page. The message is announced again each time, and it is removed when the reason is no longer required.",
       "An invalid scale or reason rule isn't repaired. The component shows every reason in an alert and no radio buttons.",
+      "In form mode a polite status says \"Saving rating.\" and then \"Rating saved.\", until the next edit. The form is marked busy meanwhile.",
       "In form mode a failed save shows \"Couldn't save. Your rating is still here.\" in an alert, and the value is kept. It's hidden while a save is pending.",
       "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a save, whether it worked or failed, focus returns to Save if the save took it away.",
       "The layout follows the width of the component's container, not the viewport.",

@@ -146,6 +146,22 @@ test.describe("Confidence Rating", () => {
     }
   });
 
+  test("lines up described levels at the top of their segments", async ({ page }) => {
+    await gotoExample(page, { scale: "described", width: "700" });
+    const tops = await page.locator("fieldset label").evaluateAll((labels) =>
+      labels.map((label) => ({
+        row: Math.round(label.getBoundingClientRect().top),
+        text: Math.round(
+          label.querySelectorAll("span")[0].getBoundingClientRect().top -
+            label.getBoundingClientRect().top
+        ),
+      }))
+    );
+    expect(tops).toHaveLength(5);
+    expect(new Set(tops.map(({ row }) => row)).size).toBe(1);
+    expect(new Set(tops.map(({ text }) => text)).size).toBe(1);
+  });
+
   test("returns focus to Save after a slow save", async ({ page }) => {
     await gotoExample(page, { slow: "1" });
     await pickLevel(page, "Certain");
