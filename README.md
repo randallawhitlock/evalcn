@@ -4,7 +4,7 @@ Accessible React components for LLM evaluation and human review, distributed as 
 
 ## Status
 
-Early development, pre-release. Pairwise Compare (v0.1), Rubric Scorer (v0.2), Review Queue, the Human Review Workbench block, Eval Matrix, Model Leaderboard, Span Annotator and Score Delta are the components with docs pages so far, and all of them are still being hardened. Nothing is deployed yet, so there is no public registry URL.
+Early development, pre-release. Pairwise Compare (v0.1), Rubric Scorer (v0.2), Review Queue, the Human Review Workbench block, Eval Matrix, Model Leaderboard, Span Annotator, Score Delta, Expected / Actual and Confidence Rating are the components with docs pages so far, and all of them are still being hardened. Nothing is deployed yet, so there is no public registry URL.
 
 ## What Pairwise Compare does today
 
@@ -42,7 +42,7 @@ With the default aliases this writes `components/evalcn/pairwise-compare.tsx` an
 
 `pnpm dev`, or `pnpm build` followed by `pnpm start`, serves the site at `http://localhost:3000`:
 
-- `/`: the landing page. It opens with a live Pairwise Compare on one synthetic case, followed by the install command and the roadmap.
+- `/`: the landing page. It tells one story in three parts, compare, mark up and measure, with live examples on synthetic data, then lists every component. There is no roadmap on it; the roadmap is below.
 - `/docs/rubric-scorer`: the Rubric Scorer documentation, with a live example on synthetic rubrics. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-scorer.json`; it writes `components/evalcn/rubric-scorer.tsx` and `components/evalcn/rubric-scorer-scoring.ts` and adds no dependencies.
 - `/docs/review-queue`: the Review Queue documentation, with a live example on synthetic response pairs. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/review-queue.json`; it writes `components/evalcn/review-queue.tsx` and `components/evalcn/review-queue-state.ts` and adds no dependencies.
 - `/docs/human-review-workbench`: the Human Review Workbench documentation, with a live example on synthetic pairs and rubric items. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/human-review-workbench.json`; it writes `human-review-workbench.tsx`, `review-queue.tsx`, `review-queue-state.ts`, `pairwise-compare.tsx`, `rubric-scorer.tsx` and `rubric-scorer-scoring.ts` into `components/evalcn/` and adds the `diff` package.
@@ -124,7 +124,6 @@ export function ReviewScreen({
 - Blind mode is presentation-only. Labels passed as props still reach the browser, so a truly blind evaluation must not send model identities to the client.
 - When the response pair changes, reset or re-associate the controlled preference and rationale, and key the component (or its state owner) by the pair id.
 - The component renders its own `<form>`. Do not nest it inside another form.
-- Responsive styles use viewport breakpoints rather than container width, and highlighted differences are not yet announced to screen readers. Both are being fixed next.
 
 ## Review Queue usage
 
@@ -176,12 +175,20 @@ Flagging and skipping are opt-in: pass `flagged` with `onFlaggedChange`, and `on
 
 ## Roadmap
 
-1. v0.1 preview: Pairwise Compare.
-2. v0.2: Rubric Scorer.
-3. Public launch: Review Queue joins Pairwise Compare and Rubric Scorer.
-4. Second wave: Eval Matrix and Model Leaderboard.
-5. Third wave: Span Annotator.
-6. v1.0: API freeze.
+Shipped (docs pages and registry items, still being hardened):
+
+1. Pairwise Compare (v0.1), Rubric Scorer (v0.2).
+2. Review Queue and the Human Review Workbench.
+3. Eval Matrix and Model Leaderboard.
+4. Span Annotator.
+5. Score Delta, Expected / Actual and Confidence Rating.
+
+In progress:
+
+- Rubric Builder (0.7).
+- Eval Run Summary (0.8).
+
+Then: v1.0, the API freeze.
 
 ## Accessibility
 
