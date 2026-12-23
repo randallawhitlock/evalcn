@@ -16,6 +16,8 @@ export interface RubricScorerExampleProps {
   width: number | null;
   /** Show the read-only result of the fixture's partial value instead. */
   readOnly: boolean;
+  /** Make submitting take a moment, then keep the answers or go to a next response. */
+  after?: "keep" | "next";
 }
 
 /**
@@ -27,16 +29,28 @@ export function RubricScorerExample({
   fixture,
   width,
   readOnly,
+  after,
 }: RubricScorerExampleProps) {
   const [value, setValue] = useState<RubricScorerValue>({});
   const [submitted, setSubmitted] = useState<RubricScorerDecision | null>(null);
+
+  const [round, setRound] = useState(0);
+
+  async function submit(decision: RubricScorerDecision) {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    setSubmitted(decision);
+    if (after === "next") {
+      setValue({});
+      setRound((current) => current + 1);
+    }
+  }
 
   // Lets tests wait for hydration before they interact with the controls.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
 
   const response = {
-    id: fixture.response.id,
+    id: round === 0 ? fixture.response.id : `${fixture.response.id}-${round}`,
     label: fixture.response.label,
     content: fixture.response.content,
   };
@@ -64,7 +78,7 @@ export function RubricScorerExample({
             response={response}
             value={value}
             onValueChange={setValue}
-            onSubmit={setSubmitted}
+            onSubmit={after === undefined ? setSubmitted : submit}
           />
         )}
       </div>

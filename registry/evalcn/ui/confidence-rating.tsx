@@ -159,9 +159,8 @@ export function ConfidenceRating(
   });
   const submitLock = useRef(false);
   const submitRef = useRef<HTMLButtonElement>(null);
-  // Where focus was when the submit started, and whether a failure has been dealt with.
+  // Where focus was when the last save started, until it has been dealt with.
   const submitFocus = useRef<Element | null>(null);
-  const focusHandled = useRef(true);
   const firstRadioRef = useRef<HTMLInputElement>(null);
 
   const input: ConfidenceRatingInput = { scale, value, required, reason, scaleId };
@@ -178,18 +177,15 @@ export function ConfidenceRating(
   const reasonMissing = showErrors && missing.includes("reason");
   const showSaveError = status === "error" && !externalSubmitting;
 
-  // After a rejection, return focus to Save only if the submit took it away.
+  // Once a save is over, return focus to Save only if the save took it away.
   // While the controls are still disabled (an external `submitting` or
   // `disabled`), Save cannot take focus, so this waits and then acts once.
   useEffect(() => {
-    if (status !== "error" || isDisabled || focusHandled.current) return;
-    focusHandled.current = true;
-
-    const button = submitRef.current;
     const previous = submitFocus.current;
-    if (!button || !previous) return;
+    if (previous === null || isDisabled) return;
+    submitFocus.current = null;
 
-    const { body, activeElement: active } = button.ownerDocument;
+    const { body, activeElement: active } = previous.ownerDocument;
     if (previous === body) return;
 
     const lost =
@@ -198,7 +194,7 @@ export function ConfidenceRating(
       (active === previous &&
         (!previous.isConnected || previous.matches(":disabled")));
 
-    if (lost) button.focus();
+    if (lost) submitRef.current?.focus();
   }, [status, isDisabled]);
 
   function announce(text: string) {
@@ -240,7 +236,6 @@ export function ConfidenceRating(
 
     submitLock.current = true;
     submitFocus.current = event.currentTarget.ownerDocument.activeElement;
-    focusHandled.current = false;
     setStatus("pending");
     try {
       await onSubmit(decision);

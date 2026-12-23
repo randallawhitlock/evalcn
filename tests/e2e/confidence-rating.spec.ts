@@ -109,6 +109,16 @@ test.describe("Confidence Rating", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("returns focus to Save after a slow save", async ({ page }) => {
+    await gotoExample(page, { slow: "1" });
+    await pickLevel(page, "Certain");
+    const save = page.getByRole("button", { name: "Save" });
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("saved")).not.toHaveText("null");
+    await expect(save).toBeFocused();
+  });
+
   test("completes a queue item only when the rubric and the confidence are both done", async ({
     page,
   }) => {

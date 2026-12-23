@@ -162,6 +162,25 @@ test.describe("Pairwise Compare", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("keeps focus in the form after a slow submit", async ({ page }) => {
+    await gotoExample(page, { after: "keep" });
+    await page.getByRole("radio", { name: "Prefer A" }).check();
+    const submit = page.getByRole("button", { name: "Submit evaluation" });
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("submitted")).not.toHaveText("null");
+    await expect(submit).toBeFocused();
+
+    // Submit is off on an unanswered pair, so its heading takes focus instead.
+    await gotoExample(page, { after: "next" });
+    await page.getByRole("radio", { name: "Prefer A" }).check();
+    await page.getByRole("textbox", { name: /^Rationale/ }).focus();
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByTestId("submitted")).not.toHaveText("null");
+    await expect(submit).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Compare responses" })).toBeFocused();
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test(`has no axe violations in the ${theme} theme with differences shown`, async ({
       page,

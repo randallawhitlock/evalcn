@@ -365,6 +365,25 @@ test.describe("Rubric Scorer", () => {
     await expect(page.getByTestId("submitted")).not.toHaveText("null");
   });
 
+  test("keeps focus in the form after a slow submit", async ({ page }) => {
+    await gotoExample(page, { after: "keep", fixture: "optional-number" });
+    const submit = page.getByRole("button", { name: "Submit scores" });
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("submitted")).not.toHaveText("null");
+    await expect(submit).toBeFocused();
+
+    // Submit is off on an unscored response, so the heading takes focus instead.
+    await gotoExample(page, { after: "next", fixture: "decimal" });
+    await page.getByRole("spinbutton").fill("1");
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByTestId("submitted")).not.toHaveText("null");
+    await expect(submit).toBeDisabled();
+    await expect(
+      page.getByRole("heading", { name: "Decimal score (synthetic)" })
+    ).toBeFocused();
+  });
+
   test("announces success after Ctrl+Enter too", async ({ page }) => {
     await gotoExample(page);
 

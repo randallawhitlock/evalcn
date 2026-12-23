@@ -24,6 +24,8 @@ export interface PairwiseCompareExampleProps {
   blind: boolean;
   /** Container width in pixels, or null to fill the available width. */
   width: number | null;
+  /** Make submitting take a moment, then keep the answers or go to a next pair. */
+  after?: "keep" | "next";
 }
 
 /**
@@ -37,10 +39,25 @@ export function PairwiseCompareExample({
   showDiff,
   blind,
   width,
+  after,
 }: PairwiseCompareExampleProps) {
   const [preference, setPreference] = useState<Preference | null>(null);
   const [rationale, setRationale] = useState("");
   const [submitted, setSubmitted] = useState<PairwiseDecision | null>(null);
+
+  const [round, setRound] = useState(0);
+
+  async function submit(decision: PairwiseDecision) {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    setSubmitted(decision);
+    if (after === "next") {
+      setPreference(null);
+      setRationale("");
+      setRound((current) => current + 1);
+    }
+  }
+
+  const idOf = (id: string) => (round === 0 ? id : `${id}-${round}`);
 
   // Lets tests wait for hydration before they interact with the controls.
   const [hydrated, setHydrated] = useState(false);
@@ -57,13 +74,13 @@ export function PairwiseCompareExample({
         <PairwiseCompare
           key={pair.id}
           prompt={pair.prompt}
-          responseA={pair.responseA}
-          responseB={pair.responseB}
+          responseA={{ ...pair.responseA, id: idOf(pair.responseA.id) }}
+          responseB={{ ...pair.responseB, id: idOf(pair.responseB.id) }}
           value={preference}
           onValueChange={setPreference}
           rationale={rationale}
           onRationaleChange={setRationale}
-          onSubmit={setSubmitted}
+          onSubmit={after === undefined ? setSubmitted : submit}
           layout={layout}
           showDiff={showDiff}
           blind={blind}

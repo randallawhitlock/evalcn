@@ -1790,6 +1790,7 @@ export const componentDocs = {
         moves to the group&apos;s first choice instead of the page. It is
         hidden while the component is disabled or submitting.
       </>,
+      "In form mode, after a submit, focus returns to the submit button if disabling the controls took it away, or to the heading when submit is off because the answers were cleared.",
       "Submission errors in form mode appear in an alert. So does a configuration error for repeated or blank criterion ids, in place of the questions.",
       <>
         In embedded mode the root is a <code>&lt;section&gt;</code> named by
@@ -2062,6 +2063,7 @@ export const componentDocs = {
       "Submission errors and rubric problems appear in an alert. While a submit is pending, the error is hidden, so it never shares the screen with \"Submitting...\".",
       "A message about an answer, such as \"Required, not scored\", is linked to the criterion's radio group or number input, which is also marked invalid.",
       "Text in a number input that isn't a number, such as \"1e\", shows \"Enter a number.\" under it, linked to the input, and the input is marked invalid. In form mode the browser blocks the submit. In embedded mode the answer counts as unscored, so an optional one can be saved without it. Clear answer removes the text.",
+      "After a submit, focus returns to the submit button if disabling the controls took it away, or to the heading when submit is off because the answers were cleared.",
       "Each optional criterion has its own Clear answer button, and the criterion's label is part of its accessible name, such as \"Clear answer for Tone\".",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
@@ -3878,7 +3880,7 @@ export const componentDocs = {
       "The reason field is labelled \"Why?\", and \"Why? (required)\" once a level that needs a reason is chosen. When it becomes required, a polite live region says \"A reason is needed for this level.\" The region is visually hidden and stays on the page. The message is announced again each time, and it is removed when the reason is no longer required.",
       "An invalid scale or reason rule isn't repaired. The component shows every reason in an alert and no radio buttons.",
       "In form mode a failed save shows \"Couldn't save. Your rating is still here.\" in an alert, and the value is kept. It's hidden while a save is pending.",
-      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a failed save, focus returns to Save if the save took it away.",
+      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a save, whether it worked or failed, focus returns to Save if the save took it away.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],

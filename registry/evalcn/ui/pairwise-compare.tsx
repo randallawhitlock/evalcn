@@ -648,8 +648,6 @@ const focusRing =
 interface Submission {
   generation: number;
   status: "pending" | "error";
-  /** The element that had focus when the submission started. */
-  focus: Element | null;
 }
 
 const validationClass = "text-sm font-medium text-destructive";
@@ -695,6 +693,7 @@ export function PairwiseCompare(
   const rationaleErrorId = `${id}-rationale-error`;
 
   const submitRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Each new pair of response ids starts a new generation, so pending and
   // error state from an earlier pair never shows on the current one.
@@ -801,26 +800,24 @@ export function PairwiseCompare(
 
   const statusText = describeDiff(diff);
 
-  // The failed submission whose focus has been dealt with.
-  const focusHandled = useRef<Submission | null>(null);
+  // The element that had focus when the last submit started, until its focus
+  // has been dealt with.
+  const submitFocus = useRef<Element | null>(null);
 
-  // After a rejection, return focus to submit only if the submission took it
-  // away: disabling the focused control drops focus to the body, or in some
-  // browsers leaves it on the disabled or removed element. Focus the
-  // reviewer moved anywhere else, inside the component or not, stays put.
-  // While the controls are still disabled (an external `submitting` or
-  // `disabled`), submit cannot take focus, so this waits until they are
-  // enabled again, and then acts once.
+  // Once a submit is over, or its pair is gone, put focus back only if the
+  // submit took it away: disabling the focused control drops focus to the
+  // body, or in some browsers leaves it on the disabled or removed element.
+  // Focus the reviewer moved anywhere else, inside the component or not, stays
+  // put. While the controls are still disabled (an external `submitting` or
+  // `disabled`), this waits until they are enabled again, and then acts once.
+  // Submit is off when the answers were cleared for what comes next, so the
+  // heading takes focus then.
   useEffect(() => {
-    if (current?.status !== "error" || isDisabled) return;
-    if (focusHandled.current === current) return;
-    focusHandled.current = current;
+    const previous = submitFocus.current;
+    if (previous === null || isDisabled) return;
+    submitFocus.current = null;
 
-    const button = submitRef.current;
-    const previous = current.focus;
-    if (!button || !previous) return;
-
-    const { body, activeElement: active } = button.ownerDocument;
+    const { body, activeElement: active } = previous.ownerDocument;
     if (previous === body) return;
 
     const lost =
@@ -828,9 +825,11 @@ export function PairwiseCompare(
       active === body ||
       (active === previous &&
         (!previous.isConnected || previous.matches(":disabled")));
+    if (!lost) return;
 
-    if (lost) button.focus();
-  }, [current, isDisabled]);
+    const button = submitRef.current;
+    (button && !button.disabled ? button : headingRef.current)?.focus();
+  }, [submission, generation, isDisabled]);
 
   function clearError() {
     setSubmission((latest) =>
@@ -880,10 +879,10 @@ export function PairwiseCompare(
 
     const submitted = generation;
     submissionLock.current = submitted;
+    submitFocus.current = event.currentTarget.ownerDocument.activeElement;
     setSubmission({
       generation: submitted,
       status: "pending",
-      focus: event.currentTarget.ownerDocument.activeElement,
     });
 
     try {
@@ -1012,8 +1011,14 @@ export function PairwiseCompare(
     <>
       <div className="space-y-2">
         <h2
+          ref={headingRef}
           id={headingId}
-          className="text-lg font-semibold [overflow-wrap:anywhere]"
+          // Takes focus after a submit, when submit itself can't.
+          tabIndex={embedded ? undefined : -1}
+          className={cn(
+            "rounded-sm text-lg font-semibold [overflow-wrap:anywhere]",
+            focusRing
+          )}
         >
           {hasTitle ? title : "Compare responses"}
         </h2>

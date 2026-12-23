@@ -789,8 +789,6 @@ function CriterionFields({
 interface Submission {
   generation: number;
   status: "pending" | "error" | "done";
-  /** The element that had focus when the submission started. */
-  focus: Element | null;
   /** The value that was submitted; "done" shows only while it is still current. */
   value: RubricScorerValue;
 }
@@ -816,6 +814,7 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   const headingId = `${id}-heading`;
   const statusId = `${id}-status`;
   const submitRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Each new rubric or response id starts a new generation, so pending and
   // error state from an earlier item never shows on the current one.
@@ -843,23 +842,24 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   const completion = completionFromScore(rubric, score);
   const canSubmit = !isDisabled && completion.status === "complete";
 
-  // The failed submission whose focus has been dealt with.
-  const focusHandled = useRef<Submission | null>(null);
+  // The element that had focus when the last submit started, until its focus
+  // has been dealt with.
+  const submitFocus = useRef<Element | null>(null);
 
-  // After a rejection, return focus to submit only if the submission took it
-  // away. While the controls are still disabled (an external `submitting` or
-  // `disabled`), submit cannot take focus, so this waits until they are
-  // enabled again, and then acts once.
+  // Once a submit is over, or its response is gone, put focus back only if the
+  // submit took it away: disabling the focused control drops focus to the
+  // body, or in some browsers leaves it on the disabled or removed element.
+  // Focus the reviewer moved anywhere else, inside the component or not, stays
+  // put. While the controls are still disabled (an external `submitting` or
+  // `disabled`), this waits until they are enabled again, and then acts once.
+  // Submit is off when the answers were cleared for what comes next, so the
+  // heading takes focus then.
   useEffect(() => {
-    if (current?.status !== "error" || isDisabled) return;
-    if (focusHandled.current === current) return;
-    focusHandled.current = current;
+    const previous = submitFocus.current;
+    if (previous === null || isDisabled) return;
+    submitFocus.current = null;
 
-    const button = submitRef.current;
-    const previous = current.focus;
-    if (!button || !previous) return;
-
-    const { body, activeElement: active } = button.ownerDocument;
+    const { body, activeElement: active } = previous.ownerDocument;
     if (previous === body) return;
 
     const lost =
@@ -867,9 +867,11 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
       active === body ||
       (active === previous &&
         (!previous.isConnected || previous.matches(":disabled")));
+    if (!lost) return;
 
-    if (lost) button.focus();
-  }, [current, isDisabled]);
+    const button = submitRef.current;
+    (button && !button.disabled ? button : headingRef.current)?.focus();
+  }, [submission, generation, isDisabled]);
 
   function clearError() {
     setSubmission((latest) => (latest?.status === "error" ? null : latest));
@@ -905,10 +907,10 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
 
     const submitted = generation;
     submissionLock.current = submitted;
+    submitFocus.current = event.currentTarget.ownerDocument.activeElement;
     setSubmission({
       generation: submitted,
       status: "pending",
-      focus: event.currentTarget.ownerDocument.activeElement,
       value,
     });
 
@@ -951,7 +953,13 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
 
   const heading = (
     <div className="space-y-2">
-      <h2 id={headingId} className="text-lg font-semibold">
+      <h2
+        ref={headingRef}
+        id={headingId}
+        // Takes focus after a submit, when submit itself can't.
+        tabIndex={isForm ? -1 : undefined}
+        className={cn("rounded-sm text-lg font-semibold", focusRing)}
+      >
         {rubric.label ?? "Score against the rubric"}
       </h2>
       <p className="text-sm text-muted-foreground">

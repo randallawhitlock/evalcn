@@ -59,11 +59,16 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   fixture=<id>                        an id from fixtures/evaluations.ts or
  *                                       fixtures/edge-cases.ts; default is the
  *                                       first case in fixtures/evaluations.ts
+ *   after=keep|next                     submitting takes a moment, then keeps
+ *                                       the answers, or clears them and shows
+ *                                       the same content under new response ids;
+ *                                       default submits at once
  *
  * rubric-scorer accepts width, theme and:
  *   fixture=<id>                        an id from fixtures/rubrics.ts;
  *                                       default is the first rubric
  *   readonly=1                          show the read-only result
+ *   after=keep|next                     as for pairwise-compare
  *
  * review-queue accepts width, theme and:
  *   state=fresh|partly-done|finished|empty|invalid
@@ -135,6 +140,7 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   scale=default|described             alone only: the default five-level
  *                                       scale, or one whose levels carry
  *                                       descriptions; default default
+ *   slow=1                              alone only: saving takes a moment
  * Saved decisions show as JSON in data-testid="saved".
  */
 
@@ -239,6 +245,11 @@ function parseWidth(value: string | undefined): number | null {
   return width;
 }
 
+function parseAfter(value: string | undefined): "keep" | "next" | undefined {
+  if (value === undefined || value === "keep" || value === "next") return value;
+  notFound();
+}
+
 export default async function ExamplePage({
   params,
   searchParams,
@@ -316,6 +327,7 @@ export default async function ExamplePage({
         layout={layout}
         showDiff={parseFlag(single(query, "diff"))}
         blind={parseFlag(single(query, "blind"))}
+        after={parseAfter(single(query, "after"))}
         width={width}
       />
     </main>
@@ -356,6 +368,7 @@ function RubricScorerPage({ query }: { query: SearchParams }) {
         fixture={fixture}
         width={parseWidth(single(query, "width"))}
         readOnly={parseFlag(single(query, "readonly"))}
+        after={parseAfter(single(query, "after"))}
       />
     </main>
   );
@@ -570,6 +583,7 @@ function ConfidenceRatingPage({ query }: { query: SearchParams }) {
         width={parseWidth(single(query, "width"))}
         layout={layoutParam}
         scale={scaleParam}
+        slow={parseFlag(single(query, "slow"))}
       />
     </main>
   );

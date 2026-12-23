@@ -33,6 +33,8 @@ export interface ConfidenceRatingExampleProps {
   scale: "default" | "described";
   /** Container width in pixels, or null to fill the available width. */
   width: number | null;
+  /** Make saving take a moment, when alone. */
+  slow: boolean;
 }
 
 interface Draft {
@@ -63,6 +65,7 @@ export function ConfidenceRatingExample({
   layout,
   scale,
   width,
+  slow,
 }: ConfidenceRatingExampleProps) {
   // Lets tests wait for hydration before they interact with the controls.
   const [hydrated, setHydrated] = useState(false);
@@ -76,7 +79,7 @@ export function ConfidenceRatingExample({
         // max-width keeps a fixed-width container from overflowing a narrower page.
         style={width === null ? undefined : { width: `${width}px`, maxWidth: "100%" }}
       >
-        {layout === "alone" ? <Alone scale={scale} /> : <Queue />}
+        {layout === "alone" ? <Alone scale={scale} slow={slow} /> : <Queue />}
       </div>
 
       <p className="mt-4 text-xs text-muted-foreground">{confidenceMetadata.note}</p>
@@ -84,7 +87,7 @@ export function ConfidenceRatingExample({
   );
 }
 
-function Alone({ scale }: { scale: "default" | "described" }) {
+function Alone({ scale, slow }: { scale: "default" | "described"; slow: boolean }) {
   const [value, setValue] = useState<ConfidenceRatingValue>(EMPTY_CONFIDENCE_VALUE);
   const [saved, setSaved] = useState<ConfidenceRatingDecision | null>(null);
   const described = scale === "described";
@@ -99,7 +102,10 @@ function Alone({ scale }: { scale: "default" | "described" }) {
         reason={{ requiredAtOrBelow: "fair" }}
         // The default scale keeps its own id. A scale with other levels gets another.
         scaleId={described ? "evalcn-confidence-5-described" : "evalcn-confidence-5"}
-        onSubmit={(decision) => setSaved(decision)}
+        onSubmit={async (decision) => {
+          if (slow) await new Promise((resolve) => setTimeout(resolve, 80));
+          setSaved(decision);
+        }}
       />
 
       <h2 className="mt-6 text-sm font-medium">Saved decision</h2>
