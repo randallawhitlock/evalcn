@@ -79,6 +79,18 @@ async function isFocused(locator: Locator) {
   return locator.evaluate((element) => element === document.activeElement);
 }
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Pairwise Compare", () => {
   test("completes an evaluation with the keyboard alone", async ({ page }) => {
     await gotoExample(page);
@@ -160,6 +172,46 @@ test.describe("Pairwise Compare", () => {
 
     expectOneColumn(await panelBoxes(page));
     await expectNoHorizontalOverflow(page);
+  });
+
+  test("submits once for a held Enter key", async ({ page }) => {
+    for (const params of [{}, { after: "keep" }] as Record<string, string>[]) {
+      for (const from of ["button", "radio"] as const) {
+        await gotoExample(page, params);
+        await page.getByRole("radio", { name: "Prefer A" }).check();
+        await page
+          .getByRole(from, { name: from === "button" ? "Submit evaluation" : "Prefer A" })
+          .focus();
+        await holdEnter(page);
+        await expect
+          .soft(page.getByTestId("submitted"), `${from} ${JSON.stringify(params)}`)
+          .toHaveAttribute("data-submits", "1");
+      }
+    }
+
+    const rationale = page.getByRole("textbox", { name: /^Rationale/ });
+    await rationale.focus();
+    await holdEnter(page);
+    await expect(rationale).toHaveValue("\n".repeat(25));
+  });
+
+  test("keeps focus in the form after a slow submit", async ({ page }) => {
+    await gotoExample(page, { after: "keep" });
+    await page.getByRole("radio", { name: "Prefer A" }).check();
+    const submit = page.getByRole("button", { name: "Submit evaluation" });
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("submitted")).not.toHaveText("null");
+    await expect(submit).toBeFocused();
+
+    // Submit is off on an unanswered pair, so its heading takes focus instead.
+    await gotoExample(page, { after: "next" });
+    await page.getByRole("radio", { name: "Prefer A" }).check();
+    await page.getByRole("textbox", { name: /^Rationale/ }).focus();
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByTestId("submitted")).not.toHaveText("null");
+    await expect(submit).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Compare responses" })).toBeFocused();
   });
 
   for (const theme of ["light", "dark"] as const) {
@@ -356,7 +408,7 @@ function radio(
   choice: (typeof choiceNames)[number]
 ): Locator {
   return scope
-    .getByRole("group", { name: groupName, exact: true })
+    .getByRole("radiogroup", { name: groupName, exact: true })
     .getByRole("radio", { name: choice, exact: true });
 }
 
@@ -528,11 +580,11 @@ test.describe("Pairwise Compare list in embedded mode", () => {
 
     // Focus lands on the first unanswered question, already marked invalid.
     await expect(radio(first, "Helpfulness", "Prefer A")).toBeFocused();
-    await expect(first.getByRole("group", { name: "Helpfulness", exact: true })).toHaveAttribute(
+    await expect(first.getByRole("radiogroup", { name: "Helpfulness", exact: true })).toHaveAttribute(
       "aria-invalid",
       "true"
     );
-    await expect(first.getByRole("group", { name: "Accuracy", exact: true })).not.toHaveAttribute(
+    await expect(first.getByRole("radiogroup", { name: "Accuracy", exact: true })).not.toHaveAttribute(
       "aria-invalid"
     );
     await expect(first.getByText("Choose a preference for Helpfulness.")).toBeVisible();
@@ -721,7 +773,7 @@ test.describe("Pairwise Compare list in embedded mode", () => {
       // locator here made the scan below crash Firefox 159 in every CI
       // attempt, so this one avoids naming the comparison regions.
       await listForm(page)
-        .getByRole("group", { name: "Tone (optional)", exact: true })
+        .getByRole("radiogroup", { name: "Tone (optional)", exact: true })
         .first()
         .getByRole("radio", { name: "Prefer A", exact: true })
         .check();

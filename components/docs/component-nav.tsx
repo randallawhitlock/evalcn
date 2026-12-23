@@ -1,8 +1,8 @@
 import Link from "next/link";
 
 /**
- * The docs sidebar, grouped the way the landing page tells the story: judge
- * one response, review many, measure the results. Titles are kept here rather
+ * The docs sidebar, grouped the way the landing page tells the story: write
+ * the rubric, judge one response, review many, measure the results. Titles are kept here rather
  * than read from the docs content, so the landing page can list components
  * without loading every docs demo. Unit tests fail when a documented slug is
  * missing or a title differs from its docs page.
@@ -11,6 +11,10 @@ export const componentGroups: ReadonlyArray<{
   title: string;
   items: ReadonlyArray<{ slug: string; title: string }>;
 }> = [
+  {
+    title: "Write the rubric",
+    items: [{ slug: "rubric-builder", title: "Rubric Builder" }],
+  },
   {
     title: "Judge",
     items: [

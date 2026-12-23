@@ -103,7 +103,30 @@ const seed = spanInitialValues[0][0];
 const trip = spanSources[1];
 const crlf = spanSources[2];
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Span Annotator", () => {
+  test("submits once for a held Enter key", async ({ page }) => {
+    for (const params of [{ instant: "1" }, {}] as Record<string, string>[]) {
+      await gotoExample(page, params);
+      await page.getByRole("button", { name: "Submit annotations" }).focus();
+      await holdEnter(page);
+      await expect
+        .soft(page.getByTestId("last-decision"), JSON.stringify(params))
+        .toHaveAttribute("data-submits", "1");
+    }
+  });
+
   test("tags a span and submits from the keyboard alone at 320px", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     await gotoExample(page, { width: "320", required: "1" });

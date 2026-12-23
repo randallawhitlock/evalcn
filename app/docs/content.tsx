@@ -70,6 +70,19 @@ import {
   ConfidenceThreeLevelState,
   ConfidenceUnratedState,
 } from "@/components/demos/states/confidence-rating-states";
+import { RubricBuilderDemo } from "@/components/demos/rubric-builder-demo";
+import {
+  RubricBuilderConfirmState,
+  RubricBuilderEmptyState,
+  RubricBuilderExistingState,
+  RubricBuilderInvalidState,
+  RubricBuilderNarrowState,
+  RubricBuilderPublishedChangesState,
+  RubricBuilderRejectedSaveState,
+  RubricBuilderRejectedTestState,
+  RubricBuilderStaleTestState,
+  RubricBuilderTestResultState,
+} from "@/components/demos/states/rubric-builder-states";
 import { EvalRunSummaryDemo } from "@/components/demos/eval-run-summary-demo";
 import {
   EvalRunDifferentCasesState,
@@ -485,16 +498,19 @@ type RubricIssueCode =
   | "duplicate-option-value"
   | "partial-mapping"
   | "mapping-out-of-range"
-  | "empty-label";
+  | "empty-label"
+  | "invalid-direction"
+  | "invalid-kind";
 
 type RubricIssueField =
   | "id" | "label" | "weight" | "min" | "max" | "step"
   | "anchor-value" | "anchor-label" | "option-value" | "option-label"
-  | "option-score" | "true-label" | "false-label" | "true-score" | "false-score";
+  | "option-score" | "true-label" | "false-label" | "true-score" | "false-score"
+  | "direction" | "kind";
 
 interface RubricIssue {
   code: RubricIssueCode;
-  criterionId: string | null; // null for rubric-level issues
+  criterionId: string | null; // null for rubric-level issues, and for a criterion that isn't an object
   message: string;
   criterionIndex?: number; // zero-based position in rubric.criteria, on every criterion-level issue
   field?: RubricIssueField; // which part of the criterion
@@ -1119,6 +1135,110 @@ type ScoreDeltaRelative =
 // formatShare(0.82) === "82.0%"
 function formatShare(value: number, precision?: number): string;`;
 
+const rubricBuilderUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  RubricBuilder,
+  emptyRubricBuilderValue,
+  rubricToBuilderValue,
+  type Rubric,
+  type RubricBuilderValue,
+  type RubricRevisionComparison,
+} from "@/components/evalcn/rubric-builder";
+
+// Form mode, the default: one rubric with its own Save button.
+export function EditRubric({
+  published,
+  saveRubric,
+  judge,
+}: {
+  published: Rubric | null; // the version saved scores were made against
+  saveRubric: (rubric: Rubric, comparable: boolean) => Promise<void>;
+  judge: (rubric: Rubric, sample: { id: string; label: string; content: string }) => Promise<{
+    criteria: { criterionId: string; answer: { status: "scored"; value: number | boolean | string }; rationale?: string }[];
+  }>;
+}) {
+  // The value is a draft: every field is the text the person typed, so "1." and "-" survive typing.
+  // Start from an existing rubric, or from emptyRubricBuilderValue().
+  const [value, setValue] = useState<RubricBuilderValue>(() =>
+    published ? rubricToBuilderValue(published) : emptyRubricBuilderValue(),
+  );
+
+  return (
+    <RubricBuilder
+      value={value}
+      onValueChange={setValue}
+      publishedRubric={published ?? undefined}
+      // Your judge, run on the rubric as it is now. Optional: leave both props out for no test group.
+      onTest={judge}
+      testSamples={[{ id: "s1", label: "Refund reply", content: "Your refund went out today." }]}
+      // The rubric is a real Rubric, ready for Rubric Scorer. The revision says whether saved scores still mean
+      // the same thing: comparable is false when a change affects them. Issue a new rubric id or version then.
+      onSubmit={async (rubric, revision: RubricRevisionComparison | null) => {
+        const comparable = revision === null || (revision.status === "compared" && revision.comparable);
+        await saveRubric(rubric, comparable);
+      }}
+      onError={(error) => console.error(error)}
+    />
+  );
+}
+`;
+
+const rubricBuilderTypes = `// The controlled value. Every field is text, so what was typed is kept exactly.
+interface RubricBuilderValue {
+  id: string;
+  label: string;
+  criteria: readonly CriterionDraft[];
+}
+
+type CriterionDraft = {
+  key: string; // the draft's own identity, never saved
+  origin: "existing" | "new";
+  id: string;
+  idLocked: boolean; // set when an existing rubric is loaded
+  label: string;
+  description: string;
+  weight: string;
+  required: boolean;
+  allowNotApplicable: boolean;
+} & (
+  | { kind: "numeric"; min: string; max: string; step: string; direction: "higher-is-better" | "lower-is-better"; anchors: readonly AnchorDraft[] }
+  | { kind: "boolean"; scored: boolean; trueLabel: string; falseLabel: string; trueScore: string; falseScore: string /* and descriptions */ }
+  | { kind: "categorical"; scored: boolean; options: readonly OptionDraft[] }
+);
+
+interface RubricTestSample { id: string; label: string; content: string }
+
+interface RubricTestResult {
+  criteria: readonly { criterionId: string; answer: CriterionAnswer; rationale?: string }[];
+}
+
+type RubricBuilderCompletion =
+  | { status: "complete" }
+  | { status: "invalid"; issues: readonly RubricBuilderIssue[] };
+
+// null when the draft isn't complete, like getRubricScorerDecision.
+function getRubricBuilderDecision(value: RubricBuilderValue): Rubric | null;
+
+type RubricRevisionComparison =
+  | { status: "invalid"; side: "previous" | "next"; issues: readonly RubricIssue[] }
+  | {
+      status: "compared";
+      comparable: boolean; // false when any breaking change exists
+      breakingChanges: readonly RubricRevisionChange[]; // they change what saved scores mean
+      nonBreakingChanges: readonly RubricRevisionChange[]; // wording, order, new criteria and the like
+    };
+
+interface RubricRevisionChange {
+  code: RubricRevisionChangeCode; // "range-changed", "weight-changed", "kind-changed" and so on
+  criterionId?: string;
+  optionValue?: string;
+  scope: "criterion-score" | "aggregate" | "presentation";
+  message: string;
+}`;
+
 const evalRunSummaryUsage = `"use client";
 
 import { EvalRunSummary, type EvalRun } from "@/components/evalcn/eval-run-summary";
@@ -1251,6 +1371,7 @@ export function ReviewConfidence({
 //     reason: { requiredAtOrBelow: "fair" },
 //     scaleId: "evalcn-confidence-5",
 //   });
+//   const rubricFor = (item) => drafts.get(item.id)?.rubric ?? {};
 //   const ratingFor = (item) => drafts.get(item.id)?.rating ?? EMPTY_CONFIDENCE_VALUE;
 //
 //   getCompletion={(item) => {
@@ -1269,7 +1390,7 @@ export function ReviewConfidence({
 //       ...ratingConfig(item),
 //       value: ratingFor(item),
 //     });
-//     await saveRating(item.id, decision);
+//     await saveItemRating(item.id, decision);
 //   }}
 //
 //   <ConfidenceRating
@@ -1683,7 +1804,10 @@ export const componentDocs = {
             rationale are in. The rationale is trimmed and left out when
             empty. It may return a promise: further submits are ignored while
             it is pending, and if it rejects, an error message appears and the
-            form stays usable for a retry.
+            form stays usable for a retry. Return the promise, so the component
+            knows when the save finished and gives focus back. If you return
+            nothing and drive <code>submitting</code> yourself, focus may not
+            come back.
           </>
         ),
       },
@@ -1830,7 +1954,7 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Form mode: submits, when focus is inside the component and every required answer is in. Embedded mode has no shortcut.",
+            "Form mode: submits, when focus is inside the component and every required answer is in. A held key, plain Enter included, submits once. Embedded mode has no shortcut.",
         },
       ],
       note: "Input method (IME) composition is never intercepted: while a composition is in progress, every key goes to the input method.",
@@ -1893,6 +2017,7 @@ export const componentDocs = {
         moves to the group&apos;s first choice instead of the page. It is
         hidden while the component is disabled or submitting.
       </>,
+      "In form mode, after a submit, focus returns to the submit button if disabling the controls took it away, or to the heading when submit is off because the answers were cleared.",
       "Submission errors in form mode appear in an alert. So does a configuration error for repeated or blank criterion ids, in place of the questions.",
       <>
         In embedded mode the root is a <code>&lt;section&gt;</code> named by
@@ -2045,7 +2170,7 @@ export const componentDocs = {
         type: "(decision: RubricScorerDecision) => void | Promise<void>",
         required: true,
         description:
-          "Form mode only. Called once with the decision when the rubric is complete.",
+          "Form mode only. Called once with the decision when the rubric is complete. Return the promise from onSubmit, so the component knows when and whether the save finished. Then it says \"Scores submitted.\" and gives focus back. If it returns nothing and you drive submitting yourself, the success message never shows and focus may not come back.",
       },
       {
         name: "onError",
@@ -2113,7 +2238,7 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Submits in form mode, when focus is inside the component and the rubric is complete.",
+            "Submits in form mode, when focus is inside the component and the rubric is complete. A held key, plain Enter included, submits once.",
         },
       ],
       note: "Input method (IME) composition is never intercepted.",
@@ -2163,6 +2288,9 @@ export const componentDocs = {
       </>,
       "Aggregate, provisional state, missing results and unmapped criteria are all stated in words. A missing aggregate reads as \"No result\", never as a number.",
       "Submission errors and rubric problems appear in an alert. While a submit is pending, the error is hidden, so it never shares the screen with \"Submitting...\".",
+      "A message about an answer, such as \"Required, not scored\", is linked to the criterion's radio group or number input, which is also marked invalid.",
+      "Text in a number input that isn't a number, such as \"1e\", shows \"Enter a number.\" under it, linked to the input, and the input is marked invalid. In form mode the browser blocks the submit. In embedded mode the answer counts as unscored, so an optional one can be saved without it. Clear answer removes the text.",
+      "After a submit, focus returns to the submit button if disabling the controls took it away, or to the heading when submit is off because the answers were cleared.",
       "Each optional criterion has its own Clear answer button, and the criterion's label is part of its accessible name, such as \"Clear answer for Tone\".",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
@@ -2170,6 +2298,7 @@ export const componentDocs = {
     motion: "This component doesn't animate.",
     appResponsibilities: [
       "Validate the rubric before it reaches a reviewer. The component refuses an invalid rubric and says why, but it can't fix your data.",
+      "When you reset the value to {} for something new, also change the response id or give the scorer a new key. Text that isn't a number, such as \"1e\", never reaches the value, so resetting the value alone leaves it in the input.",
       "Give each rubric its own title when you show more than one scorer on a page. Each scorer is named after its rubric: a form in form mode, a group in embedded mode and a region in the read-only result. Two with the same name are hard to tell apart with a screen reader.",
       "Save the decision, and decide what a failed save means for the reviewer. The component keeps the answers and shows an error; retries and drafts are up to you.",
       <>
@@ -2534,7 +2663,8 @@ export const componentDocs = {
       "The active item is a labelled region named with the queue's label and its position, such as \"Support replies: Item 2 of 5\". Give each queue its own label when several share a page, so each region has a distinct name.",
       "Progress, saves and \"All items reviewed.\" are announced in a polite live region. A failed save for the active item, an incomplete item and a configuration error appear in an alert. A save that fails after the reviewer has moved to another item is announced in the live region instead (\"Item 2 was not saved.\"), and that item reads \"not saved\" in the item list until a save for it succeeds.",
       "Leaving an item with an unsaved draft opens a confirmation that returns focus to where it came from. If the move can no longer happen when the reviewer chooses Discard changes, for example because its target left the list, the draft is kept and the live region says \"That move is no longer available, so your draft was kept.\"",
-      "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page.",
+      "When a save or a navigation changes the active item, focus is put back on the item or the save button instead of being dropped to the page. When a toolbar button disables itself, as Next does on the last item, focus goes to the item.",
+      "The alert that says an item is not complete follows the answers: it names only what is still missing, and goes away once the item is complete.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
@@ -3862,7 +3992,7 @@ export const componentDocs = {
         type: "(decision: ConfidenceRatingDecision) => void | Promise<void>",
         required: false,
         description:
-          "Form mode only, and required there. Called with the decision when the rating is complete. Not accepted in embedded mode.",
+          "Form mode only, and required there. Called with the decision when the rating is complete. Return the promise from onSubmit, so the component knows when and whether the save finished. Then it says \"Rating saved.\" and gives focus back. If it returns nothing and you drive submitting yourself, the success message never shows and focus may not come back. Not accepted in embedded mode.",
       },
       {
         name: "onError",
@@ -3918,7 +4048,7 @@ export const componentDocs = {
         {
           keys: [["Ctrl", "Enter"], ["⌘", "Enter"]],
           action:
-            "Saves from anywhere in the form, in form mode. Nothing happens while the rating is disabled or a save is pending. It ignores key repeat and IME composition.",
+            "Saves from anywhere in the form, in form mode. Nothing happens while the rating is disabled or a save is pending. It ignores IME composition, and a held key, plain Enter included, saves once.",
         },
       ],
       note: "There are no single-character shortcuts. Clear moves focus back to the first level.",
@@ -3977,11 +4107,12 @@ export const componentDocs = {
     accessibility: [
       "The levels are native radio buttons in a fieldset, named by its legend. The arrow keys, Space and Tab work as they do in any radio group, and nothing is intercepted.",
       "The chosen level has a thicker border, a check mark and a background, so it doesn't rely on color. Each level's description is part of its label.",
-      "\"Pick a level.\" sits under the group, and the fieldset carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
+      "\"Pick a level.\" sits under the group, and the radio group carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
       "The reason field is labelled \"Why?\", and \"Why? (required)\" once a level that needs a reason is chosen. When it becomes required, a polite live region says \"A reason is needed for this level.\" The region is visually hidden and stays on the page. The message is announced again each time, and it is removed when the reason is no longer required.",
       "An invalid scale or reason rule isn't repaired. The component shows every reason in an alert and no radio buttons.",
+      "In form mode a polite status says \"Saving rating.\" and then \"Rating saved.\", until the next edit. The form is marked busy meanwhile.",
       "In form mode a failed save shows \"Couldn't save. Your rating is still here.\" in an alert, and the value is kept. It's hidden while a save is pending.",
-      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a failed save, focus returns to Save if the save took it away.",
+      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a save, whether it worked or failed, focus returns to Save if the save took it away.",
       "The layout follows the width of the component's container, not the viewport.",
       "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
     ],
@@ -4241,7 +4372,11 @@ export const componentDocs = {
             Called with <code>{"{ sourceId, revision, spans }"}</code>, with the
             spans in text order. A second submit is ignored while the first is
             running. If it throws or rejects, the tagged spans stay and an
-            alert offers another try.
+            alert offers another try. Return the promise from{" "}
+            <code>onSubmit</code>, so the component knows when and whether the
+            save finished. If you return nothing and drive{" "}
+            <code>submitting</code> yourself, &ldquo;Annotations
+            submitted.&rdquo; never shows.
           </>
         ),
       },
@@ -4738,6 +4873,367 @@ export const componentDocs = {
       "Invisible, bidirectional and no-break-space characters are shown as \\uXXXX escapes, so a zero-width space or a right-to-left override can't hide. A joined emoji shows its \\u200d joiners. Values that differ only by Unicode form (NFC against NFD) or by look-alike letters, such as a Latin and a Cyrillic a, still look the same and are marked Different.",
       "Invalid input is rejected, not repaired: a value that isn't JSON, a cycle, a number that isn't finite, a bad tolerance or a bad limit each shows an alert that says why.",
       "No virtualization. The rows you allow are drawn in full.",
+    ],
+  },
+  "rubric-builder": {
+    title: "Rubric Builder",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "Write a rubric, or revise one that reviewers have already scored against. It edits number scales, Yes / No and Choice criteria with anchors and weights, marks every problem on its own field, locks the ids that saved scores use, sorts a revision's changes into those that affect saved scores and those that don't, and can try the rubric on a sample. It builds the rubric and scores nothing itself.",
+    example: <RubricBuilderDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-builder.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/rubric-builder.tsx</code> and{" "}
+          <code>components/evalcn/rubric-builder-state.ts</code>, plus Rubric
+          Scorer&apos;s <code>rubric-scorer.tsx</code> and{" "}
+          <code>rubric-scorer-scoring.ts</code> unchanged, because the builder
+          checks a rubric and scores a test with the scorer&apos;s own code. It
+          adds no dependencies beyond the shadcn <code>utils</code> helper. If
+          you have already installed Rubric Scorer and edited your copy of
+          those two files, merge them by hand rather than overwriting.
+        </>
+      ),
+    },
+    usage: {
+      code: rubricBuilderUsage,
+      notes: [
+        <>
+          The value is a draft, not a <code>Rubric</code>. Every field holds the
+          text the person typed, so &quot;1.&quot;, &quot;-&quot; and a
+          half-finished label survive typing and nothing is rewritten under
+          their cursor. <code>getRubricBuilderDecision(value)</code> turns a
+          complete draft into a real <code>Rubric</code>, and returns{" "}
+          <code>null</code> while the draft has problems.{" "}
+          <code>getRubricBuilderCompletion</code> lists them.{" "}
+          <code>rubricToBuilderValue(rubric)</code> goes the other way, to load
+          an existing rubric, and <code>emptyRubricBuilderValue()</code> starts
+          a new one.
+        </>,
+        <>
+          Number fields are plain text inputs, and they accept decimal numbers
+          only: &quot;Enter a decimal number, such as 4, -1 or 0.5.&quot;
+          &quot;0x10&quot;, &quot;1,000&quot; and &quot;1e999&quot; are
+          rejected, and &quot; 4 &quot; reads as 4 while the field still shows
+          what was typed. They are not <code>type=&quot;number&quot;</code>,
+          because a browser rewrites those and some keypads can&apos;t type
+          &quot;-&quot;.
+        </>,
+        <>
+          Ids and option values are locked when a rubric is loaded, if they
+          were non-blank and unique then, because saved scores point at them.
+          The lock is set at load time, so a new criterion that copies a
+          locked id gets the duplicate problem and the locked one stays
+          locked. A blank or repeated id comes in editable, so it can be
+          fixed. When the Label field loses focus with the Id blank, the Id is
+          filled from the label: lowercase letters and digits joined by
+          hyphens, at most 64 characters. A slug another criterion already has
+          gets &quot;-2&quot;, then &quot;-3&quot;. A label with no letters or
+          digits gives no id, so the person types one.
+        </>,
+        <>
+          Each weight shows its share of the total. Only number scales, and Yes
+          / No or Choice criteria that count toward the score, are in the
+          total, whatever their weight, and every counted criterion is assumed
+          to be scored and applicable. A Yes / No or Choice criterion that
+          doesn&apos;t count reads &quot;Doesn&apos;t count toward the
+          score&quot;.
+        </>,
+        <>
+          Pass <code>publishedRubric</code>, the version saved scores were made
+          against, and a &quot;Changes from the published rubric&quot; section
+          lists what the draft would do.{" "}
+          <code>compareRubricRevisions(previous, next)</code> does the same
+          work with the scorer&apos;s own math, and{" "}
+          <code>onSubmit</code> receives its result as <code>revision</code>.
+          A change is breaking when it can change a criterion&apos;s score or
+          the aggregate: a removed criterion or option, a new type, a different
+          range or direction, a changed score mapping, a changed weight, a new
+          scored criterion, and not-applicable taken away. Wording, order,
+          anchors, a step, which criteria are required, a new option, the
+          rubric&apos;s name and a new criterion that can&apos;t count toward
+          the score are not.{" "}
+          <code>comparable: false</code> is the cue to issue a new rubric id or
+          version, because old scores stop being comparable with new ones. The
+          section never blocks saving.
+        </>,
+        <>
+          <code>onTest</code> receives the rubric as it is now and the whole
+          sample, and your judge answers each criterion. The builder scores
+          those answers with Rubric Scorer&apos;s own code and shows the
+          result, the sample it was for and, when the draft or the sample has
+          changed since, that the result is out of date. Answers that don&apos;t
+          fit the rubric are listed, never repaired. It never calls a model
+          itself.
+        </>,
+        <>
+          In form mode the component owns a <code>&lt;form&gt;</code> and the
+          Save button. In embedded mode there is no form and no Save, so an
+          outer component can own the one form, and{" "}
+          <code>showValidation</code> turns the problems on. Save stays enabled
+          while the draft is incomplete: saving then shows the problems and
+          calls nothing.
+        </>,
+        <>
+          In embedded mode, pressing Enter in a Label field submits the
+          outer form before the blank id has been filled from the label. The
+          builder then asks for an id. In form mode the builder fills the id
+          first, so the same key press saves.
+        </>,
+        <>
+          The state module (<code>rubric-builder-state.ts</code>) has no React
+          and no <code>&quot;use client&quot;</code>. Import the conversion,
+          completion, decision and comparison helpers from it in a Server
+          Component or on the server, so the saved rubric is checked with the
+          same code the form used.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "value",
+        type: "RubricBuilderValue",
+        required: true,
+        description:
+          "The draft. Start from emptyRubricBuilderValue() or rubricToBuilderValue(rubric). You own it.",
+      },
+      {
+        name: "onValueChange",
+        type: "(value: RubricBuilderValue) => void",
+        required: true,
+        description:
+          "Called with the next draft on every edit. Only the criterion, anchor or option that changed is a new object.",
+      },
+      {
+        name: "label",
+        type: "string",
+        required: false,
+        defaultValue: '"Rubric"',
+        description:
+          "The heading, and the name of the form or section. Give each builder on a page its own label.",
+      },
+      {
+        name: "publishedRubric",
+        type: "Rubric",
+        required: false,
+        description:
+          'The version saved scores were made against. Adds the "Changes from the published rubric" section and the revision passed to onSubmit. Without it the revision is null.',
+      },
+      {
+        name: "mode",
+        type: '"form" | "embedded"',
+        required: false,
+        defaultValue: '"form"',
+        description:
+          "Form mode renders a <form> with a Save button. Embedded mode renders neither, so an outer component can own the one form.",
+      },
+      {
+        name: "onSubmit",
+        type: "(rubric: Rubric, revision: RubricRevisionComparison | null) => void | Promise<void>",
+        required: false,
+        description:
+          "Form mode only, and required there. Called with the rubric when the draft is complete, and with the comparison against publishedRubric. A function that takes only the rubric is fine. Not accepted in embedded mode.",
+      },
+      {
+        name: "onError",
+        type: "(error: unknown) => void",
+        required: false,
+        description:
+          "Form mode only. Called with the rejection when onSubmit throws or rejects, after the component has settled its own submit state. If it throws, the exception is reported with reportError.",
+      },
+      {
+        name: "submitting",
+        type: "boolean",
+        required: false,
+        description:
+          "Form mode only. Your own pending state. The controls and Save are disabled, and the save error is hidden, while it is true.",
+      },
+      {
+        name: "showValidation",
+        type: "boolean",
+        required: false,
+        description:
+          "Embedded mode only. Marks every problem on its field and lists them. In form mode they show after the first attempt to save.",
+      },
+      {
+        name: "onTest",
+        type: "(rubric: Rubric, sample: RubricTestSample) => Promise<RubricTestResult>",
+        required: false,
+        description:
+          'Adds the "Test the rubric" group. Receives copies of the rubric as it is now and of the picked sample, { id, label, content }. Needs testSamples, and the reverse.',
+      },
+      {
+        name: "testSamples",
+        type: "readonly RubricTestSample[]",
+        required: false,
+        description:
+          'The samples to pick from, by label. With none, the group says "Add a sample to test with."',
+      },
+      {
+        name: "disabled",
+        type: "boolean",
+        required: false,
+        description:
+          "Disables every control, and Ctrl+Enter. Nothing is removed from the page.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: rubricBuilderTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"], ["Shift", "Tab"]],
+          action:
+            "Moves through the fields in reading order. In a criterion, Move up, Move down and Remove come first, then Type, Label, Id and the rest.",
+        },
+        {
+          keys: [["Enter"], ["Space"]],
+          action:
+            "Presses the focused button: move, remove, add, run a test. Holding Enter does it once, not once per repeat, and holding it in a field submits once. In a multi-line field it still types new lines.",
+        },
+        {
+          keys: [["←"], ["→"], ["↑"], ["↓"]],
+          action:
+            "On Better is, moves to the other direction and chooses it, as native radio buttons do. On a select, they change the picked option.",
+        },
+        {
+          keys: [["Escape"]],
+          action:
+            "In a confirmation, the same as Keep: nothing is removed or changed, and focus goes back to the control that asked.",
+        },
+        {
+          keys: [["Ctrl", "Enter"], ["⌘", "Enter"]],
+          action:
+            "Saves from anywhere in the form, in form mode. Nothing happens while the builder is disabled or a save is pending. It ignores key repeat and IME composition.",
+        },
+      ],
+      note: "There are no single-character shortcuts. After a move, focus stays on the same button of the moved item, or on the other move button when it has reached an end. After a removal, focus goes to the next criterion, then the previous one, then Add criterion.",
+    },
+    states: [
+      {
+        id: "empty",
+        title: "Empty",
+        description:
+          "A new rubric: one number scale from 1 to 5 and nothing else. Nothing is marked until a save is tried.",
+        example: <RubricBuilderEmptyState />,
+      },
+      {
+        id: "existing",
+        title: "An existing rubric",
+        description:
+          "Loaded with rubricToBuilderValue. Each criterion's id and each option's value are read-only, with the reason, because saved scores use them.",
+        example: <RubricBuilderExistingState />,
+      },
+      {
+        id: "invalid",
+        title: "Problems",
+        description:
+          "Embedded, with showValidation. A weight and a Highest that aren't numbers, a missing label, a score out of range and a Choice criterion with scores on only some options. Each is marked on its field, and a summary links to them.",
+        example: <RubricBuilderInvalidState />,
+      },
+      {
+        id: "confirm",
+        title: "Confirming a removal",
+        description:
+          "Removing Accuracy asks first, and says that saved scores reference it. Keep is focused when it opens, and Escape means Keep. A blank criterion is removed without asking.",
+        example: <RubricBuilderConfirmState />,
+      },
+      {
+        id: "published-changes",
+        title: "Changes from the published rubric",
+        description:
+          "Accuracy now runs to 10. That is breaking, and the list says how. The rubric's new name isn't, and is counted apart.",
+        example: <RubricBuilderPublishedChangesState />,
+      },
+      {
+        id: "test-result",
+        title: "A test result",
+        description:
+          'The test ran on "Refund reply". The result names the sample, keeps its content behind "Tested content", and is scored by Rubric Scorer\'s own code.',
+        example: <RubricBuilderTestResultState />,
+      },
+      {
+        id: "stale-test",
+        title: "A stale test result",
+        description:
+          "After the test, a label was edited, the sample's content changed and another sample was picked. The result says all three, and still shows the content it was run on.",
+        example: <RubricBuilderStaleTestState />,
+      },
+      {
+        id: "rejected-test",
+        title: "A rejected test",
+        description:
+          'Your judge rejected. An alert says "The test failed:" and why, and the draft is untouched.',
+        example: <RubricBuilderRejectedTestState />,
+      },
+      {
+        id: "rejected-save",
+        title: "A rejected save",
+        description:
+          "onSubmit rejected. An alert says the changes are still here, the draft is kept, and onError was called.",
+        example: <RubricBuilderRejectedSaveState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The fields stack in one column and Remove loses its noun when the container is narrow, whatever the viewport. This one sits in a 320px box.",
+        example: <RubricBuilderNarrowState />,
+      },
+    ],
+    accessibility: [
+      <>
+        The builder is a <code>&lt;form&gt;</code>, or a{" "}
+        <code>&lt;section&gt;</code> in embedded mode, named by its heading.
+        Each criterion is a <code>&lt;fieldset&gt;</code> whose legend reads
+        &quot;Criterion 2: Accuracy&quot;. Give each builder on a page its own{" "}
+        <code>label</code>, and each rubric a test scores its own label too,
+        because a test result is a region named by its rubric.
+      </>,
+      "Every repeated control has its own accessible name. It starts with its visible text and adds the item: \"Weight, criterion 2\", \"Score, option 1 of criterion 3\", \"Move up criterion 2, Accuracy\", \"Remove anchor 3 of criterion 2\". A blank label is called \"Untitled\", and a blank anchor or option goes by its position.",
+      "A problem is marked on its field with aria-invalid and aria-describedby, and its message sits under the field. The visible summary is a group named by its count, \"2 problems to fix before saving\", and has one button per criterion that moves focus to that criterion's first invalid field. A visually hidden alert says the count once per attempt to save, and goes on the next edit, so typing doesn't re-announce it. After a failed save, \"Not saved. See the problems at the top.\" sits beside Save.",
+      "Removing something, or changing a criterion's type, asks first in a role=\"alertdialog\" inside the criterion. It isn't modal, so the rest of the builder stays usable. Keep is focused when it opens, Escape is Keep, and focus returns to the control that opened it.",
+      "A polite live region says \"Moved Accuracy to position 2 of 3.\", \"Removed Accuracy.\" and \"Test finished. Score 82%.\". The same message twice in a row is announced twice. Filling an id from the label doesn't wipe it. The next edit clears it. The weight line under each weight is text, never only a bar.",
+      "The \"Changes from the published rubric\" status holds one sentence, so typing in a field never re-reads the list under it. It is polite, never an alert, and never blocks saving.",
+      "In form mode a failed save shows \"Couldn't save the rubric. Your changes are still here.\" in an alert and keeps the draft. It's hidden while a save is pending. After a failed save, focus returns to Save if the save took it away.",
+      "Every target is at least 44px tall, number fields take what the keyboard can type, and nothing depends on color alone: a problem is words, a locked id has a sentence, and a change is listed in words.",
+      "The layout follows the width of the component's container, not the viewport.",
+      "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container, including with problems, a confirmation and a test result showing. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Version your rubrics. When the comparison says comparable: false, issue a new rubric id or version, because scores saved against the old one stop being comparable with new scores.",
+      "Store the draft if people need to leave and come back. The value is yours, and it serializes as plain JSON.",
+      "Store the rubric. onSubmit gives you a Rubric and checks nothing about your backend, your permissions or who may edit.",
+      "Run the test against your own judge, and decide what a test costs. The builder calls onTest once at a time, and never a model.",
+      "Don't present the synthetic rubric and test answers as real review results. Label them, as the demo above does.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "No drag and drop, no undo history, and one test at a time. Reorder with Move up and Move down.",
+      "The comparison matches criteria by id and options by value, so a changed id reads as a removal and an addition.",
+      "A weight change is reported as breaking even on a criterion that can't join the aggregate, and even when every weight is scaled by the same factor, which leaves the aggregate unchanged.",
+      "A step change isn't breaking, because the scorer never checks the step. It can change which values Rubric Scorer offers as radios, so a saved off-step answer may have no matching radio when it is reopened. Its score doesn't change.",
+      "The check reports one problem per kind of problem. A second problem of the same kind on a sibling field can stay hidden until the first is fixed: with both Yes / No scores out of range, only Score for yes is marked, and Score for no shows its own once that is fixed.",
+      "A loaded Choice criterion with scores on only some of its options counts as scored, so each option without a score is marked as a problem. Fill them in, or untick \"Counts toward the score\".",
+      "A label with no letters or digits gives no id, so the id has to be typed.",
+      "Save still works while a confirmation is open, and saves the draft as it is shown.",
+      "Labels, descriptions and the sample are plain text. Treat model-generated text as untrusted.",
+      "Invalid input is rejected, not repaired: a blank id or label, a duplicate id or option value, a range with Highest not above Lowest, a weight that isn't a number of 0 or more, a score outside 0 to 1, a Choice criterion with fewer than two options or with scores on only some, and a test answer that doesn't fit are each rejected with a reason in words.",
     ],
   },
   "eval-run-summary": {

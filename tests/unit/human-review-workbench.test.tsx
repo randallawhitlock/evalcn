@@ -277,19 +277,19 @@ function newRecorder(): Recorder {
 
 async function answerPair(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    within(screen.getByRole("group", { name: /Accuracy/ })).getByRole("radio", { name: /Prefer A/ }),
+    within(screen.getByRole("radiogroup", { name: /Accuracy/ })).getByRole("radio", { name: /Prefer A/ }),
   );
   await user.click(
-    within(screen.getByRole("group", { name: /Overall/ })).getByRole("radio", { name: /Prefer B/ }),
+    within(screen.getByRole("radiogroup", { name: /Overall/ })).getByRole("radio", { name: /Prefer B/ }),
   );
 }
 
 function overallRadio(name: RegExp) {
-  return within(screen.getByRole("group", { name: /Overall/ })).getByRole("radio", { name });
+  return within(screen.getByRole("radiogroup", { name: /Overall/ })).getByRole("radio", { name });
 }
 
 function accuracyRadio(name: RegExp) {
-  return within(screen.getByRole("group", { name: /Accuracy/ })).getByRole("radio", { name });
+  return within(screen.getByRole("radiogroup", { name: /Accuracy/ })).getByRole("radio", { name });
 }
 
 function rubricRadio(group: RegExp, name: string | RegExp) {
@@ -317,7 +317,7 @@ async function discardPairEdit(user: ReturnType<typeof userEvent.setup>) {
 describe("HumanReviewWorkbench", () => {
   it("renders the matching judgment component, in embedded mode, inside one form", () => {
     const { container } = render(<Harness />);
-    expect(screen.getByRole("group", { name: /Overall/ })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: /Overall/ })).toBeInTheDocument();
     expect(container.querySelectorAll("form")).toHaveLength(1);
     const submits = container.querySelectorAll('button[type="submit"]');
     expect(submits).toHaveLength(1);
@@ -353,7 +353,7 @@ describe("HumanReviewWorkbench", () => {
       }),
     );
     expect(await screen.findByText("Rubric response")).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: /Overall/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: /Overall/ })).not.toBeInTheDocument();
   });
 
   it("saves an untouched item whose rubric has only optional criteria, and advances", async () => {
@@ -461,7 +461,7 @@ describe("HumanReviewWorkbench", () => {
     await user.click(screen.getByRole("button", { name: "Previous item" }));
     expect(overallRadio(/Prefer B/)).toBeChecked();
     expect(
-      within(screen.getByRole("group", { name: /Accuracy/ })).getByRole("radio", { name: /Prefer A/ }),
+      within(screen.getByRole("radiogroup", { name: /Accuracy/ })).getByRole("radio", { name: /Prefer A/ }),
     ).toBeChecked();
     expect(screen.getAllByText(/1 of 2 completed/).length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Next item" }));
@@ -516,7 +516,7 @@ describe("HumanReviewWorkbench", () => {
     expect(await screen.findByText("Alpha two")).toBeInTheDocument();
     expect(overallRadio(/Prefer B/)).not.toBeChecked();
     expect(
-      within(screen.getByRole("group", { name: /Accuracy/ })).getByRole("radio", { name: /Prefer A/ }),
+      within(screen.getByRole("radiogroup", { name: /Accuracy/ })).getByRole("radio", { name: /Prefer A/ }),
     ).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
     expect(
@@ -775,7 +775,7 @@ describe("HumanReviewWorkbench drafts and revisions", () => {
       "role",
       "alert",
     );
-    expect(screen.queryByRole("group", { name: /Overall/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: /Overall/ })).not.toBeInTheDocument();
     await user.click(saveButton());
     expect(
       await screen.findByText(
@@ -842,5 +842,41 @@ describe("HumanReviewWorkbench drafts and revisions", () => {
       ),
     ).toHaveAttribute("role", "alert");
     expect(recorder.saves).toHaveLength(0);
+  });
+});
+
+describe("HumanReviewWorkbench focus when an item's content is replaced", () => {
+  it("moves focus from the replaced field to the item, never to the page", () => {
+    const props = {
+      activeId: rubricItem.id,
+      onActiveIdChange: vi.fn(),
+      statuses: {},
+      onSaveJudgment: vi.fn(),
+    };
+    const { rerender } = render(<HumanReviewWorkbench {...props} items={[rubricItem]} />);
+    const rationale = () => screen.getByRole("textbox", { name: /Rationale for Clarity/ });
+    act(() => rationale().focus());
+    rerender(<HumanReviewWorkbench {...props} items={[{ ...rubricItem, revision: "r2" }]} />);
+    expect(rationale()).not.toHaveFocus();
+    expect(screen.getByRole("region", { name: /Item 1 of 1$/ })).toHaveFocus();
+  });
+});
+
+describe("HumanReviewWorkbench with a missing criterion", () => {
+  it("shows why the rubric can't be used instead of crashing", () => {
+    const item = {
+      ...rubricItem,
+      rubric: { id: "quality", criteria: [null] },
+    } as unknown as WorkbenchRubricItem;
+    render(
+      <HumanReviewWorkbench
+        items={[item]}
+        activeId={item.id}
+        onActiveIdChange={vi.fn()}
+        statuses={{}}
+        onSaveJudgment={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("This rubric cannot be used.");
   });
 });

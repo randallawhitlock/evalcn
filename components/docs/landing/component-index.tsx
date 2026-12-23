@@ -22,6 +22,7 @@ const blurbs: Readonly<Record<string, string>> = {
   "expected-actual": "Two JSON values, field by field, in words.",
   "eval-run-summary": "A run's counts and metrics against a baseline.",
   "confidence-rating": "How sure the reviewer is, with a reason when it matters.",
+  "rubric-builder": "Write the rubric, and see what a revision does to saved scores.",
 };
 
 export function ComponentIndex() {
@@ -39,7 +40,7 @@ export function ComponentIndex() {
           </p>
         </div>
 
-        <div className="mt-10 grid gap-8 @5xl/page:grid-cols-3">
+        <div className="mt-10 grid gap-8 @3xl/page:grid-cols-2 @6xl/page:grid-cols-4">
           {componentGroups.map((group) => (
             <div key={group.title} className="space-y-3">
               <h3 className="font-mono text-xs font-semibold tracking-[0.08em] uppercase text-muted-foreground">

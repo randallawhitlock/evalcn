@@ -20,6 +20,8 @@ export interface HumanReviewWorkbenchExampleProps {
   width: number | null;
   /** Item ids whose save the fake backend rejects. */
   failIds: readonly string[];
+  /** Save at once instead of after a moment. */
+  instant: boolean;
 }
 
 /** Short enough for fast tests, long enough to see the saving state. */
@@ -35,11 +37,15 @@ export function HumanReviewWorkbenchExample({
   initialStatuses,
   width,
   failIds,
+  instant,
 }: HumanReviewWorkbenchExampleProps) {
   const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
   const [statuses, setStatuses] = useState<ReviewStatuses>(initialStatuses);
   const [flagged, setFlagged] = useState<readonly string[]>([]);
   const [judgments, setJudgments] = useState<readonly WorkbenchJudgment[]>([]);
+
+  /** How many times onSaveJudgment was called. */
+  const [saves, setSaves] = useState(0);
 
   // Lets tests wait for hydration before they interact with the controls.
   const [hydrated, setHydrated] = useState(false);
@@ -88,7 +94,8 @@ export function HumanReviewWorkbenchExample({
           onSkip={(id) => setStatus(id, "skipped")}
           onUndo={handleUndo}
           onSaveJudgment={async (judgment) => {
-            await backend.save(judgment.itemId);
+            setSaves((current) => current + 1);
+            if (!instant) await backend.save(judgment.itemId);
             setStatus(judgment.itemId, "completed");
             setJudgments((current) => [
               ...current.filter((item) => item.itemId !== judgment.itemId),
@@ -102,6 +109,7 @@ export function HumanReviewWorkbenchExample({
 
       <pre
         data-testid="saved-judgments"
+        data-saves={saves}
         className="mt-2 whitespace-pre-wrap break-all rounded-md border bg-muted p-3 font-mono text-xs"
       >
         {JSON.stringify(judgments, null, 2)}

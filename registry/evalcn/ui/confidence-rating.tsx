@@ -152,16 +152,17 @@ export function ConfidenceRating(
   const reasonMessageId = `${id}-reason-message`;
 
   const [attempted, setAttempted] = useState(false);
-  const [status, setStatus] = useState<"idle" | "pending" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "pending" | "error" | "saved">("idle");
+  // The value last saved. "Rating saved." shows only while it is still current.
+  const [savedValue, setSavedValue] = useState<ConfidenceRatingValue | null>(null);
   const [announcement, setAnnouncement] = useState<Announcement>({
     text: "",
     key: 0,
   });
   const submitLock = useRef(false);
   const submitRef = useRef<HTMLButtonElement>(null);
-  // Where focus was when the submit started, and whether a failure has been dealt with.
+  // Where focus was when the last save started, until it has been dealt with.
   const submitFocus = useRef<Element | null>(null);
-  const focusHandled = useRef(true);
   const firstRadioRef = useRef<HTMLInputElement>(null);
 
   const input: ConfidenceRatingInput = { scale, value, required, reason, scaleId };
@@ -169,8 +170,13 @@ export function ConfidenceRating(
   const completion = getConfidenceRatingCompletion(input);
   const reasonRequired = isReasonRequired(input);
 
+  // With its own `submitting`, the consumer knows how its save went and this
+  // doesn't: onSubmit has already returned. So don't claim it was saved.
+  if (externalSubmitting && status === "saved") setStatus("idle");
+
   const isPending = status === "pending";
-  const isDisabled = disabled || externalSubmitting || isPending;
+  const isSaving = isPending || externalSubmitting;
+  const isDisabled = disabled || isSaving;
   const showErrors =
     props.mode === "embedded" ? (props.showValidation ?? false) : attempted;
   const missing = completion.status === "incomplete" ? completion.missing : [];
@@ -178,18 +184,15 @@ export function ConfidenceRating(
   const reasonMissing = showErrors && missing.includes("reason");
   const showSaveError = status === "error" && !externalSubmitting;
 
-  // After a rejection, return focus to Save only if the submit took it away.
+  // Once a save is over, return focus to Save only if the save took it away.
   // While the controls are still disabled (an external `submitting` or
   // `disabled`), Save cannot take focus, so this waits and then acts once.
   useEffect(() => {
-    if (status !== "error" || isDisabled || focusHandled.current) return;
-    focusHandled.current = true;
-
-    const button = submitRef.current;
     const previous = submitFocus.current;
-    if (!button || !previous) return;
+    if (previous === null || isDisabled) return;
+    submitFocus.current = null;
 
-    const { body, activeElement: active } = button.ownerDocument;
+    const { body, activeElement: active } = previous.ownerDocument;
     if (previous === body) return;
 
     const lost =
@@ -198,7 +201,8 @@ export function ConfidenceRating(
       (active === previous &&
         (!previous.isConnected || previous.matches(":disabled")));
 
-    if (lost) button.focus();
+    // The reviewer may have scrolled on to something else meanwhile.
+    if (lost) submitRef.current?.focus({ preventScroll: true });
   }, [status, isDisabled]);
 
   function announce(text: string) {
@@ -206,8 +210,8 @@ export function ConfidenceRating(
     setAnnouncement((current) => ({ text, key: current.key + 1 }));
   }
 
-  function clearError() {
-    setStatus((latest) => (latest === "error" ? "idle" : latest));
+  function clearOutcome() {
+    setStatus((latest) => (latest === "pending" ? latest : "idle"));
   }
 
   function handleLevelChange(level: string) {
@@ -215,18 +219,18 @@ export function ConfidenceRating(
     if (!reasonRequired && isReasonRequired({ ...input, value: next })) {
       announce("A reason is needed for this level.");
     }
-    clearError();
+    clearOutcome();
     onValueChange(next);
   }
 
   function handleClear() {
     firstRadioRef.current?.focus();
-    clearError();
+    clearOutcome();
     onValueChange({ ...value, level: null });
   }
 
   function handleReasonChange(text: string) {
-    clearError();
+    clearOutcome();
     onValueChange({ ...value, reason: text });
   }
 
@@ -240,13 +244,13 @@ export function ConfidenceRating(
 
     submitLock.current = true;
     submitFocus.current = event.currentTarget.ownerDocument.activeElement;
-    focusHandled.current = false;
     setStatus("pending");
     try {
       await onSubmit(decision);
       submitLock.current = false;
       setAttempted(false);
-      setStatus("idle");
+      setSavedValue(value);
+      setStatus("saved");
     } catch (error) {
       // Settle first, so an onError that throws cannot leave the form stuck.
       submitLock.current = false;
@@ -256,6 +260,19 @@ export function ConfidenceRating(
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    // Focus stays on, or comes back to, the submit button, so a held Enter
+    // would save again and again. One press counts once. In the text area a
+    // held Enter still adds lines.
+    if (
+      event.repeat &&
+      event.key === "Enter" &&
+      !event.nativeEvent.isComposing &&
+      !(event.target instanceof HTMLTextAreaElement)
+    ) {
+      event.preventDefault();
+      return;
+    }
+
     if (
       event.nativeEvent.isComposing ||
       // Safari reports the keydown that ends IME composition as 229.
@@ -286,8 +303,8 @@ export function ConfidenceRating(
   if (issues.length > 0) {
     return (
       <div data-slot="confidence-rating" className={rootClass}>
-        <p className="px-4 pt-4 text-sm font-medium">{label}</p>
-        <div role="alert" className="flex flex-col gap-1 p-4 text-sm text-destructive">
+        <p className="px-4 pt-4 text-sm font-medium [overflow-wrap:anywhere]">{label}</p>
+        <div role="alert" className="flex flex-col gap-1 p-4 text-sm text-destructive [overflow-wrap:anywhere]">
           {issues.map((issue, index) => (
             <p key={index}>{describeConfidenceIssue(issue)}</p>
           ))}
@@ -296,18 +313,26 @@ export function ConfidenceRating(
     );
   }
 
+  const didSave =
+    status === "saved" &&
+    savedValue !== null &&
+    savedValue.level === value.level &&
+    savedValue.reason === value.reason;
+  const hasDescriptions = scale.some((level) => Boolean(level.description));
   const levelDescribedBy = levelMissing ? levelMessageId : undefined;
   const reasonVisible = reason !== "off";
 
   const fields = (
     <div className="flex flex-col gap-4 p-4">
       <fieldset
+        // A plain fieldset is a group, where ARIA 1.2 doesn't allow aria-invalid.
+        role="radiogroup"
         disabled={isDisabled}
         aria-invalid={levelMissing ? true : undefined}
         aria-describedby={levelDescribedBy}
         className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
       >
-        <legend className="mb-2 p-0 text-sm font-medium">
+        <legend className="mb-2 max-w-full min-w-0 p-0 text-sm font-medium [overflow-wrap:anywhere]">
           {label}
           {required ? " (required)" : ""}
         </legend>
@@ -320,7 +345,12 @@ export function ConfidenceRating(
                 data-slot="confidence-rating-level"
                 data-selected={selected ? "" : undefined}
                 className={cn(
-                  "relative flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-md text-sm @xs:flex-1",
+                  // Breaking a word is a last resort: "anywhere" would let the
+                  // segments shrink below their words instead of wrapping.
+                  "relative flex min-h-11 max-w-full cursor-pointer flex-col gap-0.5 rounded-md text-sm [overflow-wrap:break-word] @xs:flex-1",
+                  // Descriptions differ in length, so their labels line up at
+                  // the top. Labels alone sit in the middle.
+                  hasDescriptions ? "justify-start" : "justify-center",
                   "has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
                   "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
                   selected
@@ -352,7 +382,7 @@ export function ConfidenceRating(
                       <path d="M3 8.5l3.5 3.5L13 4.5" />
                     </svg>
                   )}
-                  {level.label}
+                  <span className="min-w-0">{level.label}</span>
                 </span>
                 {level.description && (
                   <span className="text-xs text-muted-foreground">
@@ -429,32 +459,41 @@ export function ConfidenceRating(
   }
 
   return (
-    <form
-      noValidate
-      data-slot="confidence-rating"
-      className={rootClass}
-      onSubmit={handleSubmit}
-      onKeyDown={handleKeyDown}
-    >
-      {fields}
-      <div className="flex flex-wrap items-center gap-3 px-4 pb-4">
-        <button
-          ref={submitRef}
-          type="submit"
-          disabled={isDisabled}
-          className={cn(
-            "min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50",
-            focusRing,
-          )}
-        >
-          {isPending ? "Saving…" : "Save"}
-        </button>
-        {showSaveError && (
-          <p role="alert" className="text-sm text-destructive">
-            Couldn&apos;t save. Your rating is still here.
+    <div data-slot="confidence-rating" className={rootClass}>
+      <form
+        noValidate
+        aria-busy={isSaving}
+        onSubmit={handleSubmit}
+        onKeyDown={handleKeyDown}
+      >
+        {fields}
+        <div className="flex flex-wrap items-center gap-3 px-4 pb-4">
+          <button
+            ref={submitRef}
+            type="submit"
+            disabled={isDisabled}
+            className={cn(
+              "min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50",
+              focusRing,
+            )}
+          >
+            {isPending ? "Saving…" : "Save"}
+          </button>
+          <p className="text-xs text-muted-foreground">
+            Ctrl / Cmd + Enter to submit
           </p>
-        )}
-      </div>
-    </form>
+          {showSaveError && (
+            <p role="alert" className="text-sm text-destructive">
+              Couldn&apos;t save. Your rating is still here.
+            </p>
+          )}
+        </div>
+      </form>
+
+      {/* Outside the form: aria-busy can silence live regions inside it. */}
+      <p role="status" className="px-4 pb-4 text-sm empty:sr-only">
+        {isSaving ? "Saving rating." : didSave ? "Rating saved." : null}
+      </p>
+    </div>
   );
 }

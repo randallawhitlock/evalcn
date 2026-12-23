@@ -105,3 +105,9 @@ export const describedConfidenceScale: readonly ConfidenceLevel[] = [
   { value: "very", label: "Very confident", description: "I checked and found no gaps." },
   { value: "certain", label: "Certain", description: "I would stake the review on it." },
 ];
+
+/** Labels with no place to break, for the end-to-end harness. */
+export const longLabelConfidenceScale: readonly ConfidenceLevel[] = [
+  { value: "low", label: "Low_confidence_level_".repeat(4), description: "description_".repeat(8) },
+  { value: "high", label: "High_confidence_level_".repeat(4) },
+];

@@ -55,6 +55,7 @@ import {
   getRubricScorerCompletion,
   getRubricScorerDecision,
   type Rubric,
+  type RubricCriterion,
   type RubricScorerDecision,
   type RubricScorerValue,
 } from "./rubric-scorer-scoring";
@@ -292,7 +293,10 @@ function draftIdentity(item: WorkbenchItem): string | null {
       item.revision,
       item.rubric.id,
       item.response.id,
-      item.rubric.criteria.map((criterion) => criterion.id),
+      // Untyped data can hold a missing criterion, which the scorer reports.
+      item.rubric.criteria.map(
+        (criterion: RubricCriterion | null) => criterion?.id ?? null,
+      ),
     ]);
   }
   return null;
@@ -531,6 +535,9 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
         const problem = itemProblem(item);
         if (problem !== null) return <p role="alert">{problem}</p>;
         const draft = draftFor(item) ?? emptyWorkbenchDraft(item);
+        // A fresh component per item and revision, so nothing it holds itself,
+        // such as text typed into a number input, shows on the next item.
+        const itemKey = JSON.stringify([item.id, item.revision]);
         if (item.kind === "pairwise" && draft.kind === "pairwise") {
           // The latest draft of a pair is always a pair draft; the check narrows the type.
           const updatePair = (change: (current: PairDraft) => PairDraft) =>
@@ -556,9 +563,10 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
             disabled: context.disabled,
           } as const;
           return item.criteria === undefined ? (
-            <PairwiseCompare {...shared} />
+            <PairwiseCompare key={itemKey} {...shared} />
           ) : (
             <PairwiseCompare
+              key={itemKey}
               {...shared}
               criteria={item.criteria}
               criteriaValues={draft.criteriaValues}
@@ -571,6 +579,7 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
         if (item.kind === "rubric" && draft.kind === "rubric") {
           return (
             <RubricScorer
+              key={itemKey}
               mode="embedded"
               rubric={item.rubric}
               prompt={item.prompt}

@@ -24,6 +24,8 @@ export interface PairwiseCompareExampleProps {
   blind: boolean;
   /** Container width in pixels, or null to fill the available width. */
   width: number | null;
+  /** Make submitting take a moment, then keep the answers or go to a next pair. */
+  after?: "keep" | "next";
 }
 
 /**
@@ -37,10 +39,27 @@ export function PairwiseCompareExample({
   showDiff,
   blind,
   width,
+  after,
 }: PairwiseCompareExampleProps) {
   const [preference, setPreference] = useState<Preference | null>(null);
   const [rationale, setRationale] = useState("");
   const [submitted, setSubmitted] = useState<PairwiseDecision | null>(null);
+
+  const [round, setRound] = useState(0);
+  /** How many times onSubmit was called. */
+  const [submits, setSubmits] = useState(0);
+
+  async function submit(decision: PairwiseDecision) {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    setSubmitted(decision);
+    if (after === "next") {
+      setPreference(null);
+      setRationale("");
+      setRound((current) => current + 1);
+    }
+  }
+
+  const idOf = (id: string) => (round === 0 ? id : `${id}-${round}`);
 
   // Lets tests wait for hydration before they interact with the controls.
   const [hydrated, setHydrated] = useState(false);
@@ -57,13 +76,17 @@ export function PairwiseCompareExample({
         <PairwiseCompare
           key={pair.id}
           prompt={pair.prompt}
-          responseA={pair.responseA}
-          responseB={pair.responseB}
+          responseA={{ ...pair.responseA, id: idOf(pair.responseA.id) }}
+          responseB={{ ...pair.responseB, id: idOf(pair.responseB.id) }}
           value={preference}
           onValueChange={setPreference}
           rationale={rationale}
           onRationaleChange={setRationale}
-          onSubmit={setSubmitted}
+          onSubmit={(decision) => {
+            setSubmits((current) => current + 1);
+            if (after !== undefined) return submit(decision);
+            setSubmitted(decision);
+          }}
           layout={layout}
           showDiff={showDiff}
           blind={blind}
@@ -74,6 +97,7 @@ export function PairwiseCompareExample({
 
       <pre
         data-testid="submitted"
+        data-submits={submits}
         className="mt-2 whitespace-pre-wrap break-all rounded-md border bg-muted p-3 font-mono text-xs"
       >
         {JSON.stringify(submitted, null, 2)}

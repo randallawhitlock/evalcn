@@ -126,7 +126,7 @@ interface UndoRecord extends ReviewUndoEntry {
 const MAX_UNDO_RECORDS = 50;
 
 /** Per-item message, stored by kind so the item number is formatted at render time. */
-type ItemError = { kind: "incomplete"; message: string } | { kind: "save-failed" };
+type ItemError = { kind: "incomplete" } | { kind: "save-failed" };
 
 /** Where the reviewer's focus last was inside the queue. */
 type FocusZone = "item" | "submit" | "other";
@@ -286,6 +286,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const itemRegionRef = useRef<HTMLElement | null>(null);
   const submitRef = useRef<HTMLButtonElement | null>(null);
   const focusZoneRef = useRef<FocusZone>("other");
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  /** The control in the queue that has focus, or lost it by being disabled or removed. */
+  const lastControlRef = useRef<HTMLElement | null>(null);
   const keepEditingRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const previousActiveIdRef = useRef(activeId);
@@ -366,6 +369,25 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       itemRegionRef.current?.focus();
     }
   }, [pending]);
+
+  // A toolbar button can disable itself: Next on reaching the last item, Undo
+  // on using up its stack. New item content can also remove the focused
+  // control. Either drops focus to the page, where the shortcuts don't work,
+  // so it goes to the item. This checks after every commit, because the
+  // consumer may commit a move late, and it comes after the effects above, so
+  // a place they chose wins.
+  useEffect(() => {
+    const control = lastControlRef.current;
+    if (control === null || !isFocusLost()) return;
+    const gone =
+      !control.isConnected ||
+      (control.matches(":disabled") &&
+        toolbarRef.current?.contains(control) === true);
+    if (!gone) return;
+    lastControlRef.current = null;
+    itemRegionRef.current?.focus();
+  });
+
   const flagsWired = flagged !== undefined;
   const flaggedSet: ReadonlySet<string> = new Set(flagged);
 
@@ -376,7 +398,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   );
 
   const heading = (
-    <h2 id={headingId} className="text-base font-semibold">
+    <h2
+      id={headingId}
+      className="text-base font-semibold [overflow-wrap:anywhere]"
+    >
       {label}
     </h2>
   );
@@ -390,7 +415,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       >
         <div className="space-y-3 p-4 @min-[32rem]:p-6">
           {heading}
-          <div role="alert" className="space-y-1 text-sm text-destructive">
+          <div role="alert" className="space-y-1 text-sm text-destructive [overflow-wrap:anywhere]">
             {configErrors.map((error, index) => (
               <p key={index}>{describeConfigError(error)}</p>
             ))}
@@ -701,10 +726,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     const result = props.getCompletion(item);
     if (!result.complete) {
       setErrors((current) =>
-        withEntry(current, startedId, {
-          kind: "incomplete",
-          message: result.message,
-        }),
+        withEntry(current, startedId, { kind: "incomplete" }),
       );
       setValidated((current) => withMember(current, startedId));
       return;
@@ -735,6 +757,20 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   }
 
   function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    // Focus stays on, or comes back to, the submit button, so a held Enter
+    // would save item after item. One press counts once. An input submits the
+    // form too. Anything else in the item is the consumer's own.
+    if (
+      event.repeat &&
+      event.key === "Enter" &&
+      !event.nativeEvent.isComposing &&
+      (event.target === submitRef.current ||
+        event.target instanceof HTMLInputElement)
+    ) {
+      event.preventDefault();
+      return;
+    }
+
     if (
       event.nativeEvent.isComposing ||
       // Safari reports the keydown that ends IME composition as 229.
@@ -837,12 +873,16 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     );
   } else {
     const itemError = errors.get(activeItem.id);
-    const activeError =
-      itemError === undefined
-        ? undefined
-        : itemError.kind === "incomplete"
-          ? `Item ${activeIndex + 1} is not complete: ${itemError.message}`
-          : `Item ${activeIndex + 1} was not saved. Your answers are kept, so you can try again.`;
+    let activeError: string | undefined;
+    if (itemError?.kind === "save-failed") {
+      activeError = `Item ${activeIndex + 1} was not saved. Your answers are kept, so you can try again.`;
+    } else if (itemError?.kind === "incomplete") {
+      // Asked again on each render, so it never names an answer since given.
+      const current = props.getCompletion(activeItem);
+      if (!current.complete) {
+        activeError = `Item ${activeIndex + 1} is not complete: ${current.message}`;
+      }
+    }
     const context: ReviewItemContext = {
       index: activeIndex,
       total: items.length,
@@ -871,7 +911,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
           {renderItem(activeItem, context)}
         </section>
         {activeError !== undefined && (
-          <p role="alert" className="text-sm text-destructive">
+          <p
+            role="alert"
+            className="text-sm text-destructive [overflow-wrap:anywhere]"
+          >
             {activeError}
           </p>
         )}
@@ -898,6 +941,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       onKeyDown={handleShortcutKeyDown}
       onFocus={(event) => {
         const target = event.target;
+        lastControlRef.current = target;
         focusZoneRef.current = itemRegionRef.current?.contains(target)
           ? "item"
           : target === submitRef.current
@@ -911,6 +955,16 @@ export function ReviewQueue<T extends ReviewQueueItem>(
         if (next instanceof Node && !event.currentTarget.contains(next)) {
           focusZoneRef.current = "other";
         }
+        // A control that is still there and enabled was left on purpose. When
+        // only the window lost focus, the control is still the active element.
+        const { target } = event;
+        if (
+          target.isConnected &&
+          !target.matches(":disabled") &&
+          document.activeElement !== target
+        ) {
+          lastControlRef.current = null;
+        }
       }}
       data-slot="review-queue"
       aria-labelledby={headingId}
@@ -920,6 +974,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
         {heading}
 
         <div
+          ref={toolbarRef}
           role="group"
           aria-label="Queue actions"
           className="flex flex-wrap items-center gap-2"

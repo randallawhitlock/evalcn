@@ -9,8 +9,12 @@ import {
   reviewQueueFixtures,
   reviewQueueStatusFixtures,
 } from "../../../fixtures/review-items";
-import { rubricFixtures } from "../../../fixtures/rubrics";
-import { workbenchItems, workbenchOptionalItems } from "../../../fixtures/workbench-items";
+import { rubricFixtures, rubricHarnessFixtures } from "../../../fixtures/rubrics";
+import {
+  workbenchItems,
+  workbenchNumberItems,
+  workbenchOptionalItems,
+} from "../../../fixtures/workbench-items";
 import {
   spanInitialValues,
   spanSources,
@@ -31,6 +35,7 @@ import { ScoreDeltaExample } from "../score-delta-example";
 import { ExpectedActualExample } from "../expected-actual-example";
 import { expectedActualFixtures } from "../../../fixtures/expected-actual";
 import { ConfidenceRatingExample } from "../confidence-rating-example";
+import { RubricBuilderExample } from "../rubric-builder-example";
 import { ModelLeaderboardExample } from "../model-leaderboard-example";
 import { ReviewQueueExample } from "../review-queue-example";
 import { RubricScorerExample } from "../rubric-scorer-example";
@@ -56,11 +61,19 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   fixture=<id>                        an id from fixtures/evaluations.ts or
  *                                       fixtures/edge-cases.ts; default is the
  *                                       first case in fixtures/evaluations.ts
+ *   after=keep|next                     submitting takes a moment, then keeps
+ *                                       the answers, or clears them and shows
+ *                                       the same content under new response ids;
+ *                                       default submits at once
  *
  * rubric-scorer accepts width, theme and:
  *   fixture=<id>                        an id from fixtures/rubrics.ts;
  *                                       default is the first rubric
  *   readonly=1                          show the read-only result
+ *   after=keep|next|slow                as for pairwise-compare; slow is keep
+ *                                       with a 600ms submit
+ *   swap=1                              an "evalcn:next-response" event on
+ *                                       window changes the response id alone
  *
  * review-queue accepts width, theme and:
  *   state=fresh|partly-done|finished|empty|invalid
@@ -70,6 +83,10 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *   shortcuts=1                         turn the keyboard shortcuts on
  *   fail=<itemId>                       the fake backend rejects this item's
  *                                       save; an id from fixtures/review-items.ts
+ *   long=1                              a long unbroken queue label and
+ *                                       not-complete message
+ *   plus=1                              add a button to each item that counts
+ *                                       its own presses
  *   dirty=1                             report an item as dirty while its
  *                                       draft differs from what was last saved
  *
@@ -78,6 +95,10 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       every item completed; default fresh
  *   items=optional                      two rubric items with no required
  *                                       criterion, from workbenchOptionalItems
+ *   instant=1                           save at once, not after a moment
+ *   items=number                        two items sharing a rubric with an
+ *                                       optional typed number, from
+ *                                       workbenchNumberItems
  *   fail=<itemId>                       the fake backend rejects this item's
  *                                       save; an id from fixtures/workbench-items.ts
  *
@@ -105,6 +126,7 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       CRLF line endings); default 0. Each
  *                                       source starts with its own spans.
  *   required=1                          require at least one span to submit
+ *   instant=1                           submit at once, not after a moment
  *   fail=1                              the first submit rejects; later ones
  *                                       succeed
  *   revise=1                            a CustomEvent "evalcn:span-revision"
@@ -126,10 +148,26 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       Review Queue pairing an embedded Rubric
  *                                       Scorer with an embedded Confidence
  *                                       Rating; default alone
- *   scale=default|described             alone only: the default five-level
- *                                       scale, or one whose levels carry
- *                                       descriptions; default default
+ *   scale=default|described|long|invalid
+ *                                       alone only: the default five-level
+ *                                       scale, one whose levels carry
+ *                                       descriptions, one with long unbroken
+ *                                       labels, or an invalid one with a long
+ *                                       label; default default
+ *   slow=1                              alone only: saving takes a moment
  * Saved decisions show as JSON in data-testid="saved".
+ *
+ * rubric-builder accepts width, theme and:
+ *   start=empty|existing                an empty draft, or the existing rubric
+ *                                       of fixtures/rubric-builder.ts; default empty
+ *   mode=form|embedded                  embedded has no form or Save, and shows
+ *                                       its problems; default form
+ *   test=1                              adds the test group with a fake judge
+ *   published=1                         passes the existing rubric as the
+ *                                       published one
+ * The last saved rubric shows as JSON in data-testid="saved-rubric", the
+ * revision it was saved with in data-testid="saved-revision", and the number
+ * of saves in data-testid="save-count".
  *
  * eval-run-summary accepts width, theme and:
  *   baseline=0|1                        whether the run has a baseline; default 1
@@ -152,6 +190,7 @@ const slugs = [
   "span-annotator",
   "score-delta",
   "confidence-rating",
+  "rubric-builder",
   "eval-run-summary",
 ] as const;
 
@@ -174,6 +213,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "span-annotator": "Span Annotator example",
   "score-delta": "Score Delta example",
   "confidence-rating": "Confidence Rating example",
+  "rubric-builder": "Rubric Builder example",
   "eval-run-summary": "Eval Run Summary example",
 };
 
@@ -243,6 +283,11 @@ function parseWidth(value: string | undefined): number | null {
   return width;
 }
 
+function parseAfter(value: string | undefined): "keep" | "next" | undefined {
+  if (value === undefined || value === "keep" || value === "next") return value;
+  notFound();
+}
+
 export default async function ExamplePage({
   params,
   searchParams,
@@ -262,6 +307,7 @@ export default async function ExamplePage({
   if (slug === "span-annotator") return <SpanAnnotatorPage query={query} />;
   if (slug === "score-delta") return <ScoreDeltaPage query={query} />;
   if (slug === "confidence-rating") return <ConfidenceRatingPage query={query} />;
+  if (slug === "rubric-builder") return <RubricBuilderPage query={query} />;
   if (slug === "eval-run-summary") return <EvalRunSummaryPage query={query} />;
 
   const themeParam = single(query, "theme") ?? "light";
@@ -321,6 +367,7 @@ export default async function ExamplePage({
         layout={layout}
         showDiff={parseFlag(single(query, "diff"))}
         blind={parseFlag(single(query, "blind"))}
+        after={parseAfter(single(query, "after"))}
         width={width}
       />
     </main>
@@ -332,7 +379,9 @@ function RubricScorerPage({ query }: { query: SearchParams }) {
   const fixture =
     fixtureParam === undefined
       ? rubricFixtures[0]
-      : rubricFixtures.find((item) => item.id === fixtureParam);
+      : [...rubricFixtures, ...rubricHarnessFixtures].find(
+          (item) => item.id === fixtureParam
+        );
 
   const themeParam = single(query, "theme") ?? "light";
 
@@ -359,6 +408,12 @@ function RubricScorerPage({ query }: { query: SearchParams }) {
         fixture={fixture}
         width={parseWidth(single(query, "width"))}
         readOnly={parseFlag(single(query, "readonly"))}
+        after={
+          single(query, "after") === "slow"
+            ? "slow"
+            : parseAfter(single(query, "after"))
+        }
+        swap={parseFlag(single(query, "swap"))}
       />
     </main>
   );
@@ -425,6 +480,8 @@ function ReviewQueuePage({ query }: { query: SearchParams }) {
         shortcuts={parseFlag(single(query, "shortcuts"))}
         failIds={failIds}
         trackDirty={parseFlag(single(query, "dirty"))}
+        longText={parseFlag(single(query, "long"))}
+        plusButton={parseFlag(single(query, "plus"))}
       />
     </main>
   );
@@ -437,8 +494,14 @@ function WorkbenchPage({ query }: { query: SearchParams }) {
   const state = workbenchStates.find((item) => item === stateParam);
 
   const itemsParam = single(query, "items");
-  if (itemsParam !== undefined && itemsParam !== "optional") notFound();
-  const items = itemsParam === "optional" ? workbenchOptionalItems : workbenchItems;
+  const items =
+    itemsParam === undefined
+      ? workbenchItems
+      : itemsParam === "optional"
+        ? workbenchOptionalItems
+        : itemsParam === "number"
+          ? workbenchNumberItems
+          : notFound();
 
   const failParam = single(query, "fail");
   const failIds: string[] = [];
@@ -481,6 +544,7 @@ function WorkbenchPage({ query }: { query: SearchParams }) {
         initialStatuses={initialStatuses}
         width={parseWidth(single(query, "width"))}
         failIds={failIds}
+        instant={parseFlag(single(query, "instant"))}
       />
     </main>
   );
@@ -541,6 +605,36 @@ function ScoreDeltaPage({ query }: { query: SearchParams }) {
   );
 }
 
+function RubricBuilderPage({ query }: { query: SearchParams }) {
+  const themeParam = single(query, "theme") ?? "light";
+  if (themeParam !== "light" && themeParam !== "dark") notFound();
+  const dark = themeParam === "dark";
+
+  const startParam = single(query, "start") ?? "empty";
+  if (startParam !== "empty" && startParam !== "existing") notFound();
+
+  const modeParam = single(query, "mode") ?? "form";
+  if (modeParam !== "form" && modeParam !== "embedded") notFound();
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Rubric Builder example</h1>
+
+      <RubricBuilderExample
+        width={parseWidth(single(query, "width"))}
+        start={startParam}
+        mode={modeParam}
+        test={parseFlag(single(query, "test"))}
+        published={parseFlag(single(query, "published"))}
+      />
+    </main>
+  );
+}
+
 function EvalRunSummaryPage({ query }: { query: SearchParams }) {
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -582,8 +676,15 @@ function ConfidenceRatingPage({ query }: { query: SearchParams }) {
   if (layoutParam !== "alone" && layoutParam !== "queue") notFound();
 
   const scaleParam = single(query, "scale") ?? "default";
-  if (scaleParam !== "default" && scaleParam !== "described") notFound();
-  if (scaleParam === "described" && layoutParam !== "alone") notFound();
+  if (
+    scaleParam !== "default" &&
+    scaleParam !== "described" &&
+    scaleParam !== "long" &&
+    scaleParam !== "invalid"
+  ) {
+    notFound();
+  }
+  if (scaleParam !== "default" && layoutParam !== "alone") notFound();
 
   return (
     <main
@@ -599,6 +700,7 @@ function ConfidenceRatingPage({ query }: { query: SearchParams }) {
         width={parseWidth(single(query, "width"))}
         layout={layoutParam}
         scale={scaleParam}
+        slow={parseFlag(single(query, "slow"))}
       />
     </main>
   );
@@ -693,6 +795,7 @@ function SpanAnnotatorPage({ query }: { query: SearchParams }) {
         initialValue={initialValue}
         required={parseFlag(single(query, "required"))}
         fail={parseFlag(single(query, "fail"))}
+        instant={parseFlag(single(query, "instant"))}
         revise={parseFlag(single(query, "revise"))}
       />
     </main>
