@@ -15,6 +15,8 @@ import {
   type RubricBuilderCompletion,
   type RubricBuilderProps,
   type RubricBuilderValue,
+  type RubricTestResult,
+  type RubricTestSample,
 } from "../../registry/evalcn/ui/rubric-builder";
 import type { Rubric } from "../../registry/evalcn/ui/rubric-scorer-scoring";
 
@@ -1098,6 +1100,359 @@ describe("RubricBuilder confirmations", () => {
     const { container } = render(<Harness onSubmit={vi.fn()} initial={existing()} />);
     await user.selectOptions(typeSelect(), "Choice");
     expect(dialog()).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("RubricBuilder test run", () => {
+  const A: RubricTestSample = { id: "a", label: "Sample A", content: "First line\n  second line" };
+  const B: RubricTestSample = { id: "b", label: "Sample B", content: "Other" };
+  const draft = valueOf(numeric());
+  const answered = (value: number | string = 4, criterionId = "accuracy"): RubricTestResult => ({
+    criteria: [{ criterionId, answer: { status: "scored", value }, rationale: "Because." }],
+  });
+  const run = () => button(/^(Run test|Testing…)$/);
+  const picker = () => screen.getByRole("combobox", { name: "Sample" });
+  const group = () => screen.getByRole("group", { name: "Test the rubric" });
+  const alertText = () => within(group()).getByRole("alert").textContent;
+
+  type OnTest = (rubric: Rubric, sample: RubricTestSample) => Promise<RubricTestResult>;
+  /** onTest calls that settle when the test says so. */
+  function controlled() {
+    const calls: { resolve: (r: unknown) => void; reject: (e: unknown) => void }[] = [];
+    const onTest = vi.fn<OnTest>(
+      () =>
+        new Promise((resolve, reject) => {
+          calls.push({ resolve: resolve as (r: unknown) => void, reject });
+        }),
+    );
+    return { onTest, settle: (n: number, r: unknown) => act(async () => calls[n].resolve(r)), fail: (n: number, e: unknown) => act(async () => calls[n].reject(e)) };
+  }
+  function show(onTest: OnTest, extra: Partial<HarnessProps> = {}) {
+    const props = { onSubmit: vi.fn(), initial: draft, testSamples: [A, B], onTest, ...extra } as HarnessProps;
+    return render(<Harness {...props} />);
+  }
+
+  it("shows no test group without onTest", () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    expect(screen.queryByRole("group", { name: "Test the rubric" })).toBeNull();
+  });
+
+  it("asks for a sample when there are none", () => {
+    show(vi.fn(), { testSamples: [] } as Partial<HarnessProps>);
+    expect(group()).toHaveTextContent("Add a sample to test with.");
+    expect(run()).toBeDisabled();
+  });
+
+  it("is disabled with a hint while the draft is incomplete, and while the builder is disabled", () => {
+    show(vi.fn(), { initial: valueOf(numeric({ max: "" })) });
+    expect(run()).toBeDisabled();
+    expect(run()).toHaveAccessibleDescription("Fix the problems above to run a test.");
+    cleanup();
+    show(vi.fn(), { disabled: true });
+    expect(run()).toBeDisabled();
+    expect(picker()).toBeDisabled();
+    cleanup();
+    show(vi.fn());
+    expect(run()).toBeEnabled();
+    expect(run()).toHaveAttribute("type", "button");
+    expect(run()).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("passes the rubric and the whole sample, as copies", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    show(onTest);
+    await user.selectOptions(picker(), "Sample B");
+    await user.click(run());
+    expect(onTest).toHaveBeenCalledWith(builderState.getRubricBuilderDecision(draft), B);
+    // What the test does to its copies can't change what the result says.
+    const [rubric, sample] = onTest.mock.calls[0];
+    sample.label = "Changed";
+    rubric.id = "changed";
+    await settle(0, answered());
+    expect(group()).toHaveTextContent("Tested on: Sample B");
+    expect(group()).not.toHaveTextContent("earlier version");
+    expect(B.label).toBe("Sample B");
+  });
+
+  it("starts one test for two activations, and shows and announces one result", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { container, unmount } = show(onTest);
+    act(() => {
+      run().click();
+      run().click();
+    });
+    expect(onTest).toHaveBeenCalledTimes(1);
+    expect(button("Testing…")).toBeDisabled();
+    expect(picker()).toBeEnabled();
+    await settle(0, answered());
+    expect(button("Run test")).toBeEnabled();
+    expect(screen.getAllByText("Tested on: Sample A")).toHaveLength(1);
+    expect(region(container).querySelectorAll("p")).toHaveLength(1);
+
+    await user.click(run());
+    unmount();
+    await settle(1, answered());
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("scores the answers with the scorer's own code", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const two = valueOf(numeric(), numeric({ id: "tone", label: "Tone", weight: "2" }));
+    const { container } = show(onTest, { initial: two });
+    await user.click(run());
+    await settle(0, answered());
+    // 4 on a 1 to 5 scale, with a required criterion not scored.
+    expect(region(container)).toHaveTextContent(/^Test finished\. Score 0\.75, provisional\.$/);
+    const result = within(group()).getByRole("region");
+    expect(result).toHaveTextContent("75%");
+    expect(result).toHaveTextContent("Because.");
+    expect(result).toHaveTextContent("Not scored");
+  });
+
+  it("says when there is no score", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const { container } = show(onTest, { initial: valueOf(yesNo()) });
+    await user.click(run());
+    await settle(0, { criteria: [{ criterionId: "polite", answer: { status: "scored", value: true } }] });
+    expect(region(container)).toHaveTextContent(/^Test finished\. No score\.$/);
+  });
+
+  it("shows the tested content as plain text", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const html = { ...A, content: "<b>bold</b>\n  kept" };
+    show(onTest, { testSamples: [html] } as Partial<HarnessProps>);
+    await user.click(run());
+    await settle(0, answered());
+    const details = screen.getByText("Tested content").closest("details") as HTMLElement;
+    const content = details.querySelector(".whitespace-pre-wrap") as HTMLElement;
+    expect(content.textContent).toBe(html.content);
+    expect(group().querySelector("b")).toBeNull();
+  });
+
+  it("names the tested sample when another is picked while the test runs", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    show(onTest);
+    await user.click(run());
+    await user.selectOptions(picker(), "Sample B");
+    await settle(0, answered());
+    expect(group()).toHaveTextContent("Tested on: Sample A");
+    expect(group()).toHaveTextContent("This result is for Sample A, not the sample now selected.");
+    expect(group().querySelector("details")).toHaveTextContent("First line");
+    await user.selectOptions(picker(), "Sample A");
+    expect(group()).not.toHaveTextContent("not the sample now selected");
+  });
+
+  it("marks a result whose rubric or sample has changed since, in order", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const props = { onValueChange: vi.fn(), onSubmit: vi.fn(), onTest };
+    const { rerender } = render(<RubricBuilder {...props} value={draft} testSamples={[A, B]} />);
+    await user.click(run());
+    await settle(0, answered());
+    const stale = () =>
+      [...group().querySelectorAll("p")].map((p) => p.textContent).filter((t) => t?.startsWith("This result is"));
+    expect(stale()).toEqual([]);
+
+    const edited = { ...A, content: "New content" };
+    rerender(<RubricBuilder {...props} value={draft} testSamples={[edited, B]} />);
+    expect(stale()).toEqual(["This result is for an earlier version of this sample."]);
+    expect(group().querySelector("details")).toHaveTextContent("First line");
+
+    await user.selectOptions(picker(), "Sample B");
+    rerender(<RubricBuilder {...props} value={valueOf(numeric({ max: "" }))} testSamples={[edited, B]} />);
+    expect(stale()).toEqual([
+      "This result is for an earlier version of the rubric.",
+      "This result is for an earlier version of this sample.",
+      "This result is for Sample A, not the sample now selected.",
+    ]);
+    // Back to the same rubric, in a new draft with new keys.
+    rerender(<RubricBuilder {...props} value={valueOf(numeric())} testSamples={[A, B]} />);
+    expect(stale()).toEqual(["This result is for Sample A, not the sample now selected."]);
+  });
+
+  it("marks a result that arrives after an edit to the rubric", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    show(onTest);
+    await user.click(run());
+    await user.type(box("Label, criterion 1"), "!");
+    await settle(0, answered());
+    expect(group()).toHaveTextContent("This result is for an earlier version of the rubric.");
+  });
+
+  it("shows why a test failed, keeps the draft, and clears it on the next run", async () => {
+    const user = userEvent.setup();
+    const { onTest, fail } = controlled();
+    const onChange = vi.fn();
+    show(onTest, { onChange });
+    await user.click(run());
+    await fail(0, new Error("judge is down"));
+    expect(alertText()).toBe("The test failed: judge is down");
+    await user.click(run());
+    expect(within(group()).queryByRole("alert")).toBeNull();
+    await fail(1, undefined);
+    expect(alertText()).toBe("The test failed: no reason given");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(run()).toBeEnabled();
+  });
+
+  it("treats an onTest that throws at once as a failed test", async () => {
+    const user = userEvent.setup();
+    show(() => {
+      throw new Error("no key");
+    });
+    await user.click(run());
+    expect(await within(group()).findByRole("alert")).toHaveTextContent("The test failed: no key");
+  });
+
+  it("ignores a result or a failure after unmount", async () => {
+    const user = userEvent.setup();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const outcome of ["settle", "fail"] as const) {
+      const test = controlled();
+      const { unmount } = show(test.onTest);
+      await user.click(run());
+      unmount();
+      await test[outcome](0, outcome === "settle" ? answered() : new Error("late"));
+    }
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("shows the scorer's own words when an answer doesn't fit", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const { container } = show(onTest);
+    await user.click(run());
+    await settle(0, { criteria: [...answered(9).criteria, ...answered(1, "nope").criteria] });
+    expect(alertText()).toContain("The test answers don't fit the rubric.");
+    expect(alertText()).toContain('Criterion "accuracy": 9 is outside [1, 5].');
+    expect(alertText()).toContain('"nope", which is not a criterion of this rubric.');
+    expect(within(group()).queryByRole("region")).toBeNull();
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it("rejects two answers for one criterion", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    show(onTest);
+    await user.click(run());
+    await settle(0, { criteria: [...answered(4).criteria, ...answered(5).criteria] });
+    expect(alertText()).toContain('The test returned two answers for "accuracy".');
+    expect(within(group()).queryByRole("region")).toBeNull();
+  });
+
+  it.each<[string, unknown, string]>([
+    ["nothing", undefined, "The test didn't return a list of answers."],
+    ["null criteria", { criteria: null }, "The test didn't return a list of answers."],
+    ["criteria that aren't a list", { criteria: { accuracy: 4 } }, "The test didn't return a list of answers."],
+    ["a null entry", { criteria: [null] }, "Answer 1 from the test has no criterion id."],
+    ["a missing entry", { criteria: Array(1) }, "Answer 1 from the test has no criterion id."],
+    ["a numeric id", { criteria: [{ ...answered().criteria[0], criterionId: 7 }] }, "Answer 1 from the test has no criterion id."],
+    ["no answer", { criteria: [{ criterionId: "accuracy" }] }, 'The test\'s answer for "accuracy" can\'t be read.'],
+    ["a null answer", { criteria: [{ criterionId: "accuracy", answer: null }] }, 'The test\'s answer for "accuracy" can\'t be read.'],
+    ["an unknown status", { criteria: [{ criterionId: "accuracy", answer: { status: "done", value: 4 } }] }, 'The test\'s answer for "accuracy" can\'t be read.'],
+    ["a rationale that isn't text", { criteria: [{ ...answered().criteria[0], rationale: 5 }] }, 'The test\'s rationale for "accuracy" isn\'t text.'],
+  ])("explains %s instead of throwing", async (_name, response, message) => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    show(onTest);
+    await user.click(run());
+    await settle(0, response);
+    expect(alertText()).toContain(message);
+    expect(run()).toBeEnabled();
+  });
+
+  it("announces the same outcome again when the test is run twice", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const { container } = show(onTest);
+    await user.click(run());
+    await settle(0, answered());
+    const first = region(container).querySelector("p");
+    expect(first).toHaveTextContent("Test finished. Score 0.75.");
+    await user.click(run());
+    expect(region(container)).toBeEmptyDOMElement();
+    await settle(1, answered());
+    const second = region(container).querySelector("p");
+    expect(second).toHaveTextContent("Test finished. Score 0.75.");
+    expect(second).not.toBe(first);
+  });
+
+  it("keeps only the newest announcement", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle, fail } = controlled();
+    const { container } = show(onTest, { initial: valueOf(numeric({ anchors: [{ ...newAnchorDraft(), value: "1", label: "Low" }] })) });
+    await user.click(run());
+    await settle(0, answered());
+    await user.click(button("Remove anchor 1 of criterion 1"));
+    await user.click(button("Remove"));
+    expect(region(container).textContent).toBe("Removed Low.");
+    await user.click(run());
+    await settle(1, answered());
+    expect(region(container).textContent).toBe("Test finished. Score 0.75.");
+    await user.click(run());
+    await fail(2, new Error("x"));
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it("returns focus to Run test when running it dropped focus, and only then", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    show(onTest);
+    await user.click(run());
+    // Browsers drop focus from a button when it is disabled. jsdom doesn't.
+    act(() => (document.activeElement as HTMLElement).blur());
+    await settle(0, answered());
+    expect(run()).toHaveFocus();
+    await user.click(run());
+    await user.click(picker());
+    await settle(1, answered());
+    expect(picker()).toHaveFocus();
+  });
+
+  const inherited = ["constructor", "toString", "__proto__", "hasOwnProperty"];
+  const inheritedDraft = (required = true) =>
+    valueOf(...inherited.map((id) => numeric({ id, label: `Label ${id}`, required })));
+
+  it("scores ids that name Object.prototype members", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const { container } = show(onTest, { initial: inheritedDraft() });
+    await user.click(run());
+    await settle(0, { criteria: inherited.flatMap((id, i) => answered(i + 1, id).criteria) });
+    expect(region(container)).toHaveTextContent(/^Test finished\. Score 0\.38\.$/);
+    const result = within(group()).getByRole("region");
+    for (const id of inherited) expect(result).toHaveTextContent(`Label ${id}`);
+    expect(result).not.toHaveTextContent("Not scored");
+  });
+
+  it("shows an unanswered criterion with such an id as not scored", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    show(onTest, { initial: inheritedDraft(false) });
+    await user.click(run());
+    await settle(0, { criteria: inherited.slice(1).flatMap((id) => answered(3, id).criteria) });
+    expect(within(group()).getAllByText(/Not scored/)).toHaveLength(1);
+  });
+
+  it("has no axe violations with a result, stale labels or an alert", async () => {
+    const user = userEvent.setup();
+    const { onTest, settle } = controlled();
+    const { container } = show(onTest);
+    await user.click(run());
+    await user.selectOptions(picker(), "Sample B");
+    await settle(0, answered());
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(run());
+    await settle(1, null);
     expect(await axe(container)).toHaveNoViolations();
   });
 });

@@ -61,7 +61,14 @@ import {
   type RubricBuilderValue,
   type RubricRevisionComparison,
 } from "./rubric-builder-state";
-import type { CriterionAnswer, Rubric } from "./rubric-scorer-scoring";
+import { RubricScorerResult } from "./rubric-scorer";
+import {
+  scoreRubric,
+  type CriterionAnswer,
+  type CriterionValue,
+  type Rubric,
+  type RubricScorerValue,
+} from "./rubric-scorer-scoring";
 
 export * from "./rubric-builder-state";
 
@@ -1245,6 +1252,330 @@ function CriterionEditor({
   );
 }
 
+// ── Test run ────────────────────────────────────────────────────────
+const ANSWER_STATUSES: readonly unknown[] = [
+  "unscored",
+  "not-applicable",
+  "scored",
+];
+
+function isRecord(input: unknown): input is Record<string, unknown> {
+  return typeof input === "object" && input !== null;
+}
+
+function isAnswer(input: unknown): input is CriterionAnswer {
+  return isRecord(input) && ANSWER_STATUSES.includes(input.status);
+}
+
+/**
+ * The test's response as a scorer value, or what is wrong with it. The
+ * response comes from the consumer's judge, so its type can't be trusted.
+ */
+function readTestResponse(
+  response: unknown,
+): { value: RubricScorerValue } | { problems: readonly string[] } {
+  const listed = isRecord(response) ? response.criteria : undefined;
+  if (!Array.isArray(listed)) {
+    return { problems: ["The test didn't return a list of answers."] };
+  }
+
+  const problems: string[] = [];
+  const entries: [string, CriterionValue][] = [];
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  // Array.from, because forEach would skip a hole in the list.
+  Array.from(listed as readonly unknown[]).forEach((entry, index) => {
+    if (!isRecord(entry) || typeof entry.criterionId !== "string") {
+      problems.push(`Answer ${index + 1} from the test has no criterion id.`);
+      return;
+    }
+    const { criterionId, answer, rationale } = entry;
+    if (seen.has(criterionId)) {
+      if (!repeated.has(criterionId)) {
+        problems.push(`The test returned two answers for "${criterionId}".`);
+      }
+      repeated.add(criterionId);
+      return;
+    }
+    seen.add(criterionId);
+    if (!isAnswer(answer)) {
+      problems.push(`The test's answer for "${criterionId}" can't be read.`);
+      return;
+    }
+    const text = rationale ?? "";
+    if (typeof text !== "string") {
+      problems.push(`The test's rationale for "${criterionId}" isn't text.`);
+      return;
+    }
+    entries.push([criterionId, { answer, rationale: text }]);
+  });
+
+  return problems.length > 0
+    ? { problems }
+    : // fromEntries keeps an id such as "__proto__" as an own key.
+      { value: Object.fromEntries(entries) };
+}
+
+/** A finished test, tied to the rubric and the sample it ran on. */
+interface TestRecord {
+  rubric: Rubric;
+  sample: RubricTestSample;
+  outcome: { value: RubricScorerValue } | { problems: readonly string[] };
+}
+
+type TestState =
+  | { status: "idle" }
+  | { status: "running" }
+  | { status: "failed"; reason: string }
+  | { status: "finished"; record: TestRecord };
+
+function reasonOf(error: unknown): string {
+  return isRecord(error) &&
+    typeof error.message === "string" &&
+    error.message.trim() !== ""
+    ? error.message
+    : "no reason given";
+}
+
+/** Decisions come from one function, so equal rubrics have equal JSON. Drafts hold keys and don't. */
+function sameRubric(a: Rubric | null, b: Rubric): boolean {
+  return a !== null && JSON.stringify(a) === JSON.stringify(b);
+}
+
+function RubricTest({
+  id,
+  value,
+  onTest,
+  samples,
+  disabled,
+  announce,
+}: {
+  id: string;
+  value: RubricBuilderValue;
+  onTest: (
+    rubric: Rubric,
+    sample: RubricTestSample,
+  ) => Promise<RubricTestResult>;
+  samples: readonly RubricTestSample[];
+  disabled: boolean;
+  /** Replaces the builder's live message. */
+  announce: (text: string) => void;
+}) {
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [test, setTest] = useState<TestState>({ status: "idle" });
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const mounted = useRef(false);
+  // A ref, so a second activation before React renders again starts nothing.
+  const pending = useRef(false);
+  const latestRequest = useRef(0);
+  const focusWasOnButton = useRef(false);
+
+  const decision = useMemo(() => getRubricBuilderDecision(value), [value]);
+  const picked = samples.find((s) => s.id === pickedId) ?? samples[0];
+  const isRunning = test.status === "running";
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Running disables the button, which drops focus to the body.
+  useEffect(() => {
+    if (isRunning || !focusWasOnButton.current) return;
+    focusWasOnButton.current = false;
+    const button = buttonRef.current;
+    if (!button) return;
+    const { body, activeElement: active } = button.ownerDocument;
+    if (active === null || active === body) button.focus();
+  }, [isRunning]);
+
+  async function run() {
+    // Built again for each use: onTest is free to change what it is given.
+    const rubric = getRubricBuilderDecision(value);
+    const given = getRubricBuilderDecision(value);
+    if (pending.current || disabled || !picked || !rubric || !given) return;
+
+    const { id: sampleId, label, content } = picked;
+    const sample: RubricTestSample = { id: sampleId, label, content };
+    pending.current = true;
+    latestRequest.current += 1;
+    const requestId = latestRequest.current;
+    const button = buttonRef.current;
+    focusWasOnButton.current =
+      button !== null && button.ownerDocument.activeElement === button;
+    setTest({ status: "running" });
+    announce("");
+
+    // The pending ref already stops a second request while one is in flight,
+    // so no test can reach the id check. It guards against a later change that
+    // lets requests overlap.
+    const isCurrent = () =>
+      mounted.current && requestId === latestRequest.current;
+
+    let response: unknown;
+    try {
+      response = await onTest(given, { ...sample });
+    } catch (error) {
+      if (!isCurrent()) return;
+      pending.current = false;
+      setTest({ status: "failed", reason: reasonOf(error) });
+      announce("");
+      return;
+    }
+    if (!isCurrent()) return;
+    pending.current = false;
+
+    const read = readTestResponse(response);
+    const score = "value" in read ? scoreRubric(rubric, read.value) : null;
+    const outcome =
+      score === null || score.status === "scored"
+        ? read
+        : { problems: score.issues.map((issue) => issue.message) };
+    setTest({ status: "finished", record: { rubric, sample, outcome } });
+    if (score?.status !== "scored") {
+      // The alert says it.
+      announce("");
+      return;
+    }
+    const result =
+      score.aggregate === null
+        ? "No score"
+        : `Score ${score.aggregate.toFixed(2)}`;
+    announce(
+      `Test finished. ${result}${score.provisional ? ", provisional" : ""}.`,
+    );
+  }
+
+  const record = test.status === "finished" ? test.record : null;
+  const notes: string[] = [];
+  if (record !== null) {
+    if (!sameRubric(decision, record.rubric)) {
+      notes.push("This result is for an earlier version of the rubric.");
+    }
+    const now = samples.find((s) => s.id === record.sample.id);
+    if (now !== undefined && now.content !== record.sample.content) {
+      notes.push("This result is for an earlier version of this sample.");
+    }
+    if (picked !== undefined && picked.id !== record.sample.id) {
+      notes.push(
+        `This result is for ${record.sample.label}, not the sample now selected.`,
+      );
+    }
+  }
+
+  return (
+    <div
+      role="group"
+      aria-labelledby={`${id}-heading`}
+      data-slot="rubric-builder-test"
+      className="space-y-4 border-t pt-4 text-sm [overflow-wrap:anywhere]"
+    >
+      <h3 id={`${id}-heading`} className="font-semibold">
+        Test the rubric
+      </h3>
+
+      <div className="flex flex-wrap items-end gap-3">
+        {samples.length === 0 ? (
+          <p className="flex min-h-11 items-center">Add a sample to test with.</p>
+        ) : (
+          <div className="min-w-0 max-w-full space-y-1">
+            <label htmlFor={`${id}-sample`} className="block font-medium">
+              Sample
+            </label>
+            <select
+              id={`${id}-sample`}
+              value={picked?.id}
+              disabled={disabled}
+              onChange={(event) => setPickedId(event.target.value)}
+              className={controlClass}
+            >
+              {samples.map((sample) => (
+                <option key={sample.id} value={sample.id}>
+                  {sample.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <button
+          ref={buttonRef}
+          type="button"
+          disabled={
+            disabled || isRunning || decision === null || samples.length === 0
+          }
+          aria-describedby={decision === null ? `${id}-hint` : undefined}
+          onClick={run}
+          className={addButtonClass}
+        >
+          {isRunning ? "Testing…" : "Run test"}
+        </button>
+      </div>
+      {decision === null && (
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          Fix the problems above to run a test.
+        </p>
+      )}
+
+      {test.status === "failed" && (
+        <p role="alert" className="text-destructive">
+          The test failed: {test.reason}
+        </p>
+      )}
+
+      {record !== null && (
+        <div className="space-y-3">
+          {notes.length > 0 && (
+            <div className="space-y-1 font-medium">
+              {notes.map((note) => (
+                <p key={note}>{note}</p>
+              ))}
+            </div>
+          )}
+          <p>Tested on: {record.sample.label}</p>
+          <details>
+            <summary
+              className={cn(
+                "min-h-11 cursor-pointer rounded-md py-3 font-medium",
+                focusRing,
+              )}
+            >
+              Tested content
+            </summary>
+            <div
+              dir="auto"
+              className="max-w-[75ch] whitespace-pre-wrap rounded-lg border p-3"
+            >
+              {record.sample.content}
+            </div>
+          </details>
+          {"value" in record.outcome ? (
+            <RubricScorerResult
+              rubric={record.rubric}
+              value={record.outcome.value}
+            />
+          ) : (
+            <div
+              role="alert"
+              className="space-y-1 rounded-lg border border-destructive p-3 text-destructive"
+            >
+              <p className="font-medium">
+                The test answers don&apos;t fit the rubric.
+              </p>
+              <ul className="list-disc space-y-1 pl-5">
+                {record.outcome.problems.map((problem, index) => (
+                  <li key={index}>{problem}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Changes from the published rubric ───────────────────────────────
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -1882,6 +2213,17 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
           Add criterion
         </button>
       </div>
+
+      {props.onTest !== undefined && (
+        <RubricTest
+          id={`${id}-test`}
+          value={value}
+          onTest={props.onTest}
+          samples={props.testSamples}
+          disabled={isDisabled}
+          announce={announce}
+        />
+      )}
 
       {publishedRubric !== undefined && (
         <PublishedChanges id={`${id}-changes`} comparison={comparison} />
