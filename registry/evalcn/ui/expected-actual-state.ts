@@ -421,6 +421,18 @@ function asValidated(value: unknown): JsonValue {
 }
 
 /**
+ * True when two numbers differ by at most the tolerance. A tolerance of 0 is
+ * exact. Above 0, a few units of float noise are forgiven, so 0.80 vs 0.75 with
+ * a tolerance of 0.05 matches.
+ */
+function withinTolerance(a: number, b: number, tolerance: number): boolean {
+  const gap = Math.abs(a - b);
+  if (tolerance === 0) return gap === 0;
+  const limit = tolerance + Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), tolerance);
+  return gap <= (Number.isFinite(limit) ? limit : tolerance);
+}
+
+/**
  * Compares two JSON values field by field. Order of checks: the tolerance and
  * the three limits, then validation of expected and then actual under one
  * shared node budget, then the comparison. Any problem with an option is
@@ -469,7 +481,7 @@ export function compareExpectedActual(
     counts[row.status] += 1;
   };
   const sameLeaf = (a: JsonValue, b: JsonValue): boolean =>
-    typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= allowed : a === b;
+    typeof a === "number" && typeof b === "number" ? withinTolerance(a, b, allowed) : a === b;
 
   const compare = (e: unknown, a: unknown, pointer: string, segments: readonly JsonPathSegment[]) => {
     const path = formatJsonPath(segments);

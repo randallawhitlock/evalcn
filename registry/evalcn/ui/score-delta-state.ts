@@ -159,6 +159,18 @@ function getRelative(kind: ScoreDeltaKind, delta: number, baseline: number): Sco
   return { status: "unavailable", reason: "out-of-range" };
 }
 
+/**
+ * True when the gap between two numbers is within the tolerance. A tolerance of
+ * 0 is exact. Above 0, a few units of float noise are forgiven, so 0.80 vs 0.75
+ * with a tolerance of 0.05 reads as unchanged.
+ */
+function withinTolerance(a: number, b: number, tolerance: number): boolean {
+  const gap = Math.abs(a - b);
+  if (tolerance === 0) return gap === 0;
+  const limit = tolerance + Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), tolerance);
+  return gap <= (Number.isFinite(limit) ? limit : tolerance);
+}
+
 export function getScoreDelta(input: ScoreDeltaInput): ScoreDeltaResult {
   const errors = validateScoreDelta(input);
   if (errors.length > 0) return { status: "invalid", errors };
@@ -172,7 +184,7 @@ export function getScoreDelta(input: ScoreDeltaInput): ScoreDeltaResult {
   const delta = value - baseline;
 
   let verdict: ScoreDeltaVerdict;
-  if (Math.abs(delta) <= tolerance) verdict = "unchanged";
+  if (withinTolerance(value, baseline, tolerance)) verdict = "unchanged";
   else if (direction === "neutral") verdict = delta > 0 ? "higher" : "lower";
   else if (direction === "higher-is-better") verdict = delta > 0 ? "better" : "worse";
   else verdict = delta > 0 ? "worse" : "better";
