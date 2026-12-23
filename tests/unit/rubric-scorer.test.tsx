@@ -697,7 +697,7 @@ describe("RubricScorer with untyped rubric shapes", () => {
 });
 
 describe("RubricScorer invalid answers", () => {
-  it("marks an unscored radio group invalid and links the message to it", () => {
+  it("marks an unscored radio group invalid and links the message to it", async () => {
     const { container } = render(<Harness mode="embedded" showValidation />);
     const accuracy = screen.getByRole("radiogroup", { name: /^Accuracy/ });
     expect(accuracy).toHaveAttribute("aria-invalid", "true");
@@ -711,6 +711,7 @@ describe("RubricScorer invalid answers", () => {
       "aria-invalid",
     );
     expect(container.querySelectorAll("fieldset[aria-invalid], [type=radio][aria-invalid]")).toHaveLength(0);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it("links an answer issue to the radio group or the number input", () => {
