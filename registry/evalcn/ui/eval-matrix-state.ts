@@ -43,7 +43,7 @@ export interface EvalMatrixColumn {
   label: string;
   direction: MetricDirection;
   format: (value: number) => string;
-  threshold?: { value: number; label: string };
+  threshold?: { value: number; label: string } | null;
 }
 
 /** A missing value is null, never 0. */
@@ -68,6 +68,7 @@ export type EvalMatrixConfigError =
   | { type: "duplicate-cell"; rowId: string; columnId: string }
   | { type: "non-finite-value"; rowId: string; columnId: string }
   | { type: "invalid-threshold"; columnId: string }
+  | { type: "invalid-direction"; columnId: string }
   | { type: "unknown-sort-column"; columnId: string };
 
 function isValidId(id: unknown): id is string {
@@ -103,9 +104,13 @@ export function validateEvalMatrix(input: {
     } else {
       columnIds.add(column.id);
     }
+    if (column.direction !== "higher-is-better" && column.direction !== "lower-is-better") {
+      errors.push({ type: "invalid-direction", columnId: String(column.id) });
+    }
     const threshold = column.threshold;
     if (
       threshold !== undefined &&
+      threshold !== null &&
       (!Number.isFinite(threshold.value) ||
         typeof threshold.label !== "string" ||
         threshold.label.trim() === "")
@@ -165,6 +170,8 @@ export function describeEvalMatrixError(error: EvalMatrixConfigError): string {
       return `The cell at row "${error.rowId}" and column "${error.columnId}" isn't a finite number.`;
     case "invalid-threshold":
       return `The threshold for column "${error.columnId}" isn't a finite number, or its label is empty.`;
+    case "invalid-direction":
+      return `The column "${error.columnId}" has to be higher-is-better or lower-is-better.`;
     case "unknown-sort-column":
       return `The matrix is sorted by a column that isn't in it: "${error.columnId}".`;
   }

@@ -74,6 +74,9 @@ export type LeaderboardConfigError =
   | { type: "invalid-rank"; entryId: string; expected: readonly number[] }
   | { type: "invalid-previous-rank"; entryId: string }
   | { type: "invalid-sample-count"; entryId: string }
+  | { type: "invalid-entry-metrics"; entryId: string }
+  | { type: "invalid-metric-value"; entryId: string; metricId: string }
+  | { type: "invalid-direction"; metricId: string }
   | { type: "unknown-metric"; entryId: string; metricId: string }
   | { type: "non-finite-value"; entryId: string; metricId: string }
   | { type: "invalid-interval"; entryId: string; metricId: string }
@@ -132,6 +135,9 @@ export function validateLeaderboard(input: {
     } else {
       metricIds.add(metric.id);
     }
+    if (metric.direction !== "higher-is-better" && metric.direction !== "lower-is-better") {
+      errors.push({ type: "invalid-direction", metricId: String(metric.id) });
+    }
   });
 
   let rankChecked = true;
@@ -149,17 +155,28 @@ export function validateLeaderboard(input: {
     if (typeof previousRank === "number" && !isPositiveInteger(previousRank)) {
       errors.push({ type: "invalid-previous-rank", entryId: entry.id });
     }
-    if (typeof sampleCount === "number" && !(Number.isInteger(sampleCount) && sampleCount >= 0)) {
+    if (sampleCount !== null && !(typeof sampleCount === "number" && Number.isInteger(sampleCount) && sampleCount >= 0)) {
       errors.push({ type: "invalid-sample-count", entryId: entry.id });
+    }
+
+    const entryMetrics: unknown = entry.metrics;
+    if (typeof entryMetrics !== "object" || entryMetrics === null || Array.isArray(entryMetrics)) {
+      errors.push({ type: "invalid-entry-metrics", entryId: entry.id });
+      return;
     }
 
     for (const [metricId, metricValue] of Object.entries(entry.metrics)) {
       if (metricValue === undefined) continue;
+      if (typeof metricValue !== "object" || metricValue === null) {
+        errors.push({ type: "invalid-metric-value", entryId: entry.id, metricId });
+        continue;
+      }
       if (!metricIds.has(metricId)) {
         errors.push({ type: "unknown-metric", entryId: entry.id, metricId });
         continue;
       }
-      const { value, interval } = metricValue;
+      const { value } = metricValue;
+      const interval = metricValue.interval ?? null;
       if (value !== null && !Number.isFinite(value)) {
         errors.push({ type: "non-finite-value", entryId: entry.id, metricId });
         continue;
@@ -203,6 +220,12 @@ export function describeLeaderboardError(error: LeaderboardConfigError): string 
       return `The previous rank of "${error.entryId}" isn't a positive whole number.`;
     case "invalid-sample-count":
       return `The sample count of "${error.entryId}" isn't a whole number of zero or more.`;
+    case "invalid-entry-metrics":
+      return `The metrics of "${error.entryId}" have to be an object that maps metric ids to values.`;
+    case "invalid-metric-value":
+      return `The value of "${error.metricId}" for "${error.entryId}" has to be an object with a value and an interval.`;
+    case "invalid-direction":
+      return `The metric "${error.metricId}" has to be higher-is-better or lower-is-better.`;
     case "unknown-metric":
       return `"${error.entryId}" has a value for a metric that isn't listed: "${error.metricId}".`;
     case "non-finite-value":
