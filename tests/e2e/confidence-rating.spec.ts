@@ -60,7 +60,7 @@ test.describe("Confidence Rating", () => {
     await page.setViewportSize({ width: 320, height: 900 });
     await gotoExample(page, { layout: "alone", width: "320" });
 
-    const group = page.getByRole("group", { name: /^Confidence in this review/ });
+    const group = page.getByRole("radiogroup", { name: /^Confidence in this review/ });
     const levels = [
       "Not confident",
       "Slightly confident",
@@ -232,7 +232,7 @@ test.describe("Confidence Rating docs page", () => {
     await page.goto("/docs/confidence-rating");
     await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
     await expect(
-      page.getByRole("group", { name: /Confidence in this review/ })
+      page.getByRole("radiogroup", { name: /Confidence in this review/ })
     ).toBeVisible();
   });
 

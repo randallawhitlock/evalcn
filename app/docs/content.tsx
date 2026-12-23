@@ -2060,6 +2060,7 @@ export const componentDocs = {
       </>,
       "Aggregate, provisional state, missing results and unmapped criteria are all stated in words. A missing aggregate reads as \"No result\", never as a number.",
       "Submission errors and rubric problems appear in an alert. While a submit is pending, the error is hidden, so it never shares the screen with \"Submitting...\".",
+      "A message about an answer, such as \"Required, not scored\", is linked to the criterion's radio group or number input, which is also marked invalid.",
       "Text in a number input that isn't a number, such as \"1e\", shows \"Enter a number.\" under it, linked to the input, and the input is marked invalid. In form mode the browser blocks the submit. In embedded mode the answer counts as unscored, so an optional one can be saved without it. Clear answer removes the text.",
       "Each optional criterion has its own Clear answer button, and the criterion's label is part of its accessible name, such as \"Clear answer for Tone\".",
       "The layout follows the width of the component's container, not the viewport.",
@@ -3873,7 +3874,7 @@ export const componentDocs = {
     accessibility: [
       "The levels are native radio buttons in a fieldset, named by its legend. The arrow keys, Space and Tab work as they do in any radio group, and nothing is intercepted.",
       "The chosen level has a thicker border, a check mark and a background, so it doesn't rely on color. Each level's description is part of its label.",
-      "\"Pick a level.\" sits under the group, and the fieldset carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
+      "\"Pick a level.\" sits under the group, and the radio group carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
       "The reason field is labelled \"Why?\", and \"Why? (required)\" once a level that needs a reason is chosen. When it becomes required, a polite live region says \"A reason is needed for this level.\" The region is visually hidden and stays on the page. The message is announced again each time, and it is removed when the reason is no longer required.",
       "An invalid scale or reason rule isn't repaired. The component shows every reason in an alert and no radio buttons.",
       "In form mode a failed save shows \"Couldn't save. Your rating is still here.\" in an alert, and the value is kept. It's hidden while a save is pending.",

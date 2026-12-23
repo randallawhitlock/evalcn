@@ -412,6 +412,9 @@ function Context({
 interface NumberAnswerProps {
   criterion: NumericCriterion;
   answer: CriterionAnswer;
+  /** Ids of the messages about this answer, or undefined when it has none. */
+  problemIds: string | undefined;
+  /** The id this gives its own message. */
   messageId: string;
   onAnswer: (answer: CriterionAnswer) => void;
 }
@@ -424,6 +427,7 @@ interface NumberAnswerProps {
 function NumberAnswer({
   criterion,
   answer,
+  problemIds,
   messageId,
   onAnswer,
 }: NumberAnswerProps) {
@@ -434,6 +438,10 @@ function NumberAnswer({
   useEffect(() => {
     setUnreadable(inputRef.current?.validity.badInput ?? false);
   }, [answer]);
+
+  const describedBy = [unreadable ? messageId : null, problemIds]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div>
@@ -457,8 +465,8 @@ function NumberAnswer({
               ? answer.value
               : ""
           }
-          aria-invalid={unreadable || undefined}
-          aria-describedby={unreadable ? messageId : undefined}
+          aria-invalid={describedBy !== "" || undefined}
+          aria-describedby={describedBy || undefined}
           // onChange doesn't fire while the reported value stays empty, as it
           // does when "e" is the first key. onInput does.
           onInput={(event) =>
@@ -473,7 +481,7 @@ function NumberAnswer({
             );
           }}
           className={cn(
-            "min-h-11 w-40 rounded-md border bg-background px-3 py-2 text-sm",
+            "min-h-11 w-40 rounded-md border border-input bg-background px-3 py-2 text-sm",
             focusRing,
           )}
         />
@@ -521,6 +529,18 @@ function CriterionFields({
   const { answer } = current;
   const descriptionId = `${groupId}-description`;
   const rationaleId = `${groupId}-rationale`;
+  const labelId = `${groupId}-label`;
+  const requiredId = `${groupId}-required`;
+  const issueId = (index: number) => `${groupId}-issue-${index}`;
+
+  // The messages describe the control that carries aria-invalid: the radio
+  // group or the number input. ARIA 1.2 doesn't allow aria-invalid on a plain
+  // group (the fieldset) or on a single radio.
+  const problemIds =
+    [
+      ...(missingRequired ? [requiredId] : []),
+      ...issues.map((_, index) => issueId(index)),
+    ].join(" ") || undefined;
 
   function setAnswer(next: CriterionAnswer) {
     onChange({ answer: next, rationale: current.rationale });
@@ -535,6 +555,38 @@ function CriterionFields({
   const isScored = (candidate: number | boolean | string) =>
     answer.status === "scored" && answer.value === candidate;
 
+  const notApplicable = criterion.allowNotApplicable && (
+    <label
+      data-slot="rubric-scorer-option"
+      data-selected={answer.status === "not-applicable" ? "" : undefined}
+      className={cn(
+        "flex min-h-11 cursor-pointer items-center gap-3 rounded-md py-2 text-sm",
+        "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
+        "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+        answer.status === "not-applicable"
+          ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
+          : "border border-input px-3 hover:bg-accent/50",
+      )}
+    >
+      <input
+        type="radio"
+        name={`${groupId}-answer`}
+        checked={answer.status === "not-applicable"}
+        aria-labelledby={`${groupId}-na-label`}
+        onChange={() => replaceTyped({ status: "not-applicable" })}
+        className="size-4 shrink-0 accent-primary"
+      />
+      <span>
+        <span id={`${groupId}-na-label`}>Not applicable</span>
+        {answer.status === "not-applicable" && (
+          <span aria-hidden="true" className="ml-2 text-xs font-medium">
+            Selected
+          </span>
+        )}
+      </span>
+    </label>
+  );
+
   return (
     <fieldset
       data-slot="rubric-scorer-criterion"
@@ -544,7 +596,7 @@ function CriterionFields({
       className="min-w-0 space-y-3 rounded-lg border p-4"
     >
       <legend className="px-1 text-sm font-medium">
-        {criterion.label}{" "}
+        <span id={labelId}>{criterion.label}</span>{" "}
         <span className="font-normal text-muted-foreground">
           ({required ? "required" : "optional"})
         </span>
@@ -568,70 +620,79 @@ function CriterionFields({
       )}
 
       {choices.length > 0 && (
-        <div className="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2">
-          {choices.map((choice, index) => {
-            const selected = isScored(choice.answerValue);
-            const choiceDescriptionId = `${groupId}-choice-${index}-description`;
-            const choiceLabelId = `${groupId}-choice-${index}-label`;
+        <div
+          role="radiogroup"
+          aria-labelledby={labelId}
+          aria-invalid={problemIds !== undefined || undefined}
+          aria-describedby={problemIds}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2">
+            {choices.map((choice, index) => {
+              const selected = isScored(choice.answerValue);
+              const choiceDescriptionId = `${groupId}-choice-${index}-description`;
+              const choiceLabelId = `${groupId}-choice-${index}-label`;
 
-            return (
-              <label
-                key={index}
-                data-slot="rubric-scorer-option"
-                data-selected={selected ? "" : undefined}
-                className={cn(
-                  "flex min-h-11 cursor-pointer items-start gap-3 rounded-md py-2 text-sm",
-                  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
-                  "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
-                  selected
-                    ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
-                    : "border px-3 hover:bg-accent/50",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`${groupId}-answer`}
-                  checked={selected}
-                  aria-labelledby={choiceLabelId}
-                  aria-describedby={
-                    choice.description ? choiceDescriptionId : undefined
-                  }
-                  onChange={() =>
-                    setAnswer({ status: "scored", value: choice.answerValue })
-                  }
-                  className="mt-0.5 size-4 shrink-0 accent-primary"
-                />
-                <span className="min-w-0">
-                  <span className="block [overflow-wrap:anywhere]">
-                    <span id={choiceLabelId}>{choice.label}</span>
-                    {selected && (
-                      // Visible only: the radio's checked state already says it.
+              return (
+                <label
+                  key={index}
+                  data-slot="rubric-scorer-option"
+                  data-selected={selected ? "" : undefined}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-start gap-3 rounded-md py-2 text-sm",
+                    "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
+                    "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+                    selected
+                      ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
+                      : "border border-input px-3 hover:bg-accent/50",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={`${groupId}-answer`}
+                    checked={selected}
+                    aria-labelledby={choiceLabelId}
+                    aria-describedby={
+                      choice.description ? choiceDescriptionId : undefined
+                    }
+                    onChange={() =>
+                      setAnswer({ status: "scored", value: choice.answerValue })
+                    }
+                    className="mt-0.5 size-4 shrink-0 accent-primary"
+                  />
+                  <span className="min-w-0">
+                    <span className="block [overflow-wrap:anywhere]">
+                      <span id={choiceLabelId}>{choice.label}</span>
+                      {selected && (
+                        // Visible only: the radio's checked state already says it.
+                        <span
+                          aria-hidden="true"
+                          className="ml-2 text-xs font-medium"
+                        >
+                          Selected
+                        </span>
+                      )}
+                    </span>
+                    {choice.description && (
                       <span
-                        aria-hidden="true"
-                        className="ml-2 text-xs font-medium"
+                        id={choiceDescriptionId}
+                        className={cn(
+                          "block text-xs [overflow-wrap:anywhere]",
+                          // Muted text on the selected background fails contrast in dark mode.
+                          selected
+                            ? "text-accent-foreground"
+                            : "text-muted-foreground",
+                        )}
                       >
-                        Selected
+                        {choice.description}
                       </span>
                     )}
                   </span>
-                  {choice.description && (
-                    <span
-                      id={choiceDescriptionId}
-                      className={cn(
-                        "block text-xs [overflow-wrap:anywhere]",
-                        // Muted text on the selected background fails contrast in dark mode.
-                        selected
-                          ? "text-accent-foreground"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      {choice.description}
-                    </span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
+                </label>
+              );
+            })}
+          </div>
+          {notApplicable}
         </div>
       )}
 
@@ -654,43 +715,14 @@ function CriterionFields({
             key={`${generation}-${resets}`}
             criterion={criterion}
             answer={answer}
+            problemIds={problemIds}
             messageId={`${groupId}-unreadable`}
             onAnswer={setAnswer}
           />
         </div>
       )}
 
-      {criterion.allowNotApplicable && (
-        <label
-          data-slot="rubric-scorer-option"
-          data-selected={answer.status === "not-applicable" ? "" : undefined}
-          className={cn(
-            "flex min-h-11 cursor-pointer items-center gap-3 rounded-md py-2 text-sm",
-            "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
-            "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
-            answer.status === "not-applicable"
-              ? "border-2 border-primary bg-accent px-[11px] text-accent-foreground"
-              : "border px-3 hover:bg-accent/50",
-          )}
-        >
-          <input
-            type="radio"
-            name={`${groupId}-answer`}
-            checked={answer.status === "not-applicable"}
-            aria-labelledby={`${groupId}-na-label`}
-            onChange={() => replaceTyped({ status: "not-applicable" })}
-            className="size-4 shrink-0 accent-primary"
-          />
-          <span>
-            <span id={`${groupId}-na-label`}>Not applicable</span>
-            {answer.status === "not-applicable" && (
-              <span aria-hidden="true" className="ml-2 text-xs font-medium">
-                Selected
-              </span>
-            )}
-          </span>
-        </label>
-      )}
+      {choices.length === 0 && notApplicable}
 
       {!required && (
         <button
@@ -698,7 +730,7 @@ function CriterionFields({
           data-slot="rubric-scorer-clear"
           onClick={() => replaceTyped({ status: "unscored" })}
           className={cn(
-            "min-h-11 rounded-md border px-3 py-2 text-sm hover:bg-accent/50",
+            "min-h-11 rounded-md border border-input px-3 py-2 text-sm hover:bg-accent/50",
             focusRing,
           )}
         >
@@ -709,6 +741,7 @@ function CriterionFields({
 
       {missingRequired && (
         <p
+          id={requiredId}
           data-slot="rubric-scorer-required-note"
           className="text-sm text-destructive"
         >
@@ -719,6 +752,7 @@ function CriterionFields({
       {issues.map((issue, index) => (
         <p
           key={index}
+          id={issueId(index)}
           role="alert"
           data-slot="rubric-scorer-issue"
           className="text-sm text-destructive"
@@ -742,7 +776,7 @@ function CriterionFields({
           }
           rows={2}
           className={cn(
-            "w-full resize-y rounded-md border bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+            "min-h-11 w-full resize-y rounded-md border border-input bg-background p-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
             focusRing,
           )}
         />

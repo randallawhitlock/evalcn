@@ -38,7 +38,7 @@ describe("ConfidenceRating", () => {
   it("renders a radio group named by the legend and moves with arrow keys", async () => {
     const user = userEvent.setup();
     render(<Harness onSubmit={vi.fn()} />);
-    const group = screen.getByRole("group", { name: /How confident are you in this judgment\?/ });
+    const group = screen.getByRole("radiogroup", { name: /How confident are you in this judgment\?/ });
     expect(group).toHaveTextContent("(required)");
     expect(screen.getAllByRole("radio")).toHaveLength(5);
 
@@ -135,7 +135,7 @@ describe("ConfidenceRating", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText("Pick a level.")).toBeInTheDocument();
     expect(screen.queryByText("Add a reason.")).toBeNull();
-    const first = screen.getByRole("group", { name: /How confident/ });
+    const first = screen.getByRole("radiogroup", { name: /How confident/ });
     expect(first).toHaveAttribute("aria-invalid", "true");
     const describedBy = first.getAttribute("aria-describedby") ?? "";
     expect(describedBy).toContain(screen.getByText("Pick a level.").id);
@@ -198,7 +198,7 @@ describe("ConfidenceRating", () => {
     );
     expect(screen.getByText("Confidence in the answer")).toBeInTheDocument();
     expect(screen.queryByRole("heading")).toBeNull();
-    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.getByRole("alert")).not.toHaveTextContent("Confidence in the answer");
   });
 
@@ -233,7 +233,7 @@ describe("ConfidenceRating", () => {
     const save = screen.getByRole("button", { name: "Save" });
     await user.click(save);
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
-    ctrlEnter(screen.getByRole("group"));
+    ctrlEnter(screen.getByRole("radiogroup"));
     fireEvent.submit(document.querySelector("form") as HTMLFormElement);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     await act(async () => release());

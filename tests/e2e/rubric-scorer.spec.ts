@@ -312,6 +312,43 @@ test.describe("Rubric Scorer", () => {
     await expect(page.getByTestId("submitted")).toContainText('"value": 1000');
   });
 
+  test("draws every control's border in the input color, at least 44px tall", async ({
+    page,
+  }) => {
+    await gotoExample(page, { fixture: "optional-number" });
+    const container = page.getByTestId("example-container");
+    // Make the two border tokens differ, whatever the theme sets them to.
+    await container.evaluate((element) => {
+      element.style.setProperty("--input", "rgb(1, 2, 3)");
+      element.style.setProperty("--border", "rgb(9, 9, 9)");
+    });
+
+    const check = async (control: Locator) => {
+      const { color, height } = await control.evaluate((element) => ({
+        color: getComputedStyle(element).borderTopColor,
+        height: element.getBoundingClientRect().height,
+      }));
+      expect.soft(color, String(control)).toBe("rgb(1, 2, 3)");
+      expect.soft(height, String(control)).toBeGreaterThanOrEqual(44);
+    };
+
+    await check(page.getByRole("spinbutton"));
+    await check(page.locator("label").filter({ hasText: "Not applicable" }));
+    await check(page.getByRole("button", { name: /^Clear answer/ }));
+    const rationale = page.getByRole("textbox", { name: /^Rationale/ });
+    await check(rationale);
+    // Dragging the handle can't make it smaller than a target may be.
+    await rationale.evaluate((element) => (element.style.height = "10px"));
+    await check(rationale);
+
+    await gotoExample(page);
+    await container.evaluate((element) => {
+      element.style.setProperty("--input", "rgb(1, 2, 3)");
+      element.style.setProperty("--border", "rgb(9, 9, 9)");
+    });
+    await check(page.locator("label").filter({ hasText: "3: Mixed" }));
+  });
+
   test("submits with Enter on the focused button and announces success", async ({
     page,
   }) => {

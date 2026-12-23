@@ -302,6 +302,8 @@ export function ConfidenceRating(
   const fields = (
     <div className="flex flex-col gap-4 p-4">
       <fieldset
+        // A plain fieldset is a group, where ARIA 1.2 doesn't allow aria-invalid.
+        role="radiogroup"
         disabled={isDisabled}
         aria-invalid={levelMissing ? true : undefined}
         aria-describedby={levelDescribedBy}
