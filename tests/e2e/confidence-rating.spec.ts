@@ -53,6 +53,18 @@ async function savedJson(page: Page): Promise<unknown> {
   return JSON.parse(await page.getByTestId("saved").innerText());
 }
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Confidence Rating", () => {
   test("rates confidence with a required reason from the keyboard alone at 320px", async ({
     page,
@@ -160,6 +172,27 @@ test.describe("Confidence Rating", () => {
     expect(tops).toHaveLength(5);
     expect(new Set(tops.map(({ row }) => row)).size).toBe(1);
     expect(new Set(tops.map(({ text }) => text)).size).toBe(1);
+  });
+
+  test("saves once for a held Enter key", async ({ page }) => {
+    for (const params of [{}, { slow: "1" }] as Record<string, string>[]) {
+      for (const from of ["button", "radio"] as const) {
+        await gotoExample(page, params);
+        await pickLevel(page, "Certain");
+        await page
+          .getByRole(from, { name: from === "button" ? "Save" : "Certain" })
+          .focus();
+        await holdEnter(page);
+        await expect
+          .soft(page.getByTestId("saved"), `${from} ${JSON.stringify(params)}`)
+          .toHaveAttribute("data-submits", "1");
+      }
+    }
+
+    const reason = page.getByRole("textbox", { name: "Why?" });
+    await reason.focus();
+    await holdEnter(page);
+    await expect(reason).toHaveValue("\n".repeat(25));
   });
 
   test("returns focus to Save after a slow save", async ({ page }) => {

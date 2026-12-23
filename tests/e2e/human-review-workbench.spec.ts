@@ -88,6 +88,18 @@ async function savedJudgments(page: Page) {
   }[];
 }
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Human Review Workbench", () => {
   test("completes three pairs and two rubric items from the keyboard", async ({
     page,
@@ -224,6 +236,29 @@ test.describe("Human Review Workbench", () => {
         aggregate: null,
       },
     });
+  });
+
+  test("saves one item for a held Enter key", async ({ page }) => {
+    for (const params of [{ instant: "1" }, {}] as Record<string, string>[]) {
+      for (const from of ["button", "spinbutton"] as const) {
+        await gotoExample(page, { items: "number", ...params });
+        await page
+          .getByRole(from, { name: from === "button" ? /^Save/ : /Score from/ })
+          .focus();
+        await holdEnter(page);
+        await expect
+          .soft(page.getByTestId("saved-judgments"), `${from} ${JSON.stringify(params)}`)
+          .toHaveAttribute("data-saves", "1");
+        await expect
+          .soft(page.getByRole("region", { name: "Item 2 of 2" }))
+          .toBeVisible();
+      }
+    }
+
+    const rationale = page.getByRole("textbox", { name: /^Rationale/ });
+    await rationale.focus();
+    await holdEnter(page);
+    await expect(rationale).toHaveValue("\n".repeat(25));
   });
 
   test("does not carry unreadable text into the next item with the same rubric", async ({

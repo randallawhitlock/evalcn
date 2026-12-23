@@ -79,6 +79,18 @@ async function isFocused(locator: Locator) {
   return locator.evaluate((element) => element === document.activeElement);
 }
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Pairwise Compare", () => {
   test("completes an evaluation with the keyboard alone", async ({ page }) => {
     await gotoExample(page);
@@ -160,6 +172,27 @@ test.describe("Pairwise Compare", () => {
 
     expectOneColumn(await panelBoxes(page));
     await expectNoHorizontalOverflow(page);
+  });
+
+  test("submits once for a held Enter key", async ({ page }) => {
+    for (const params of [{}, { after: "keep" }] as Record<string, string>[]) {
+      for (const from of ["button", "radio"] as const) {
+        await gotoExample(page, params);
+        await page.getByRole("radio", { name: "Prefer A" }).check();
+        await page
+          .getByRole(from, { name: from === "button" ? "Submit evaluation" : "Prefer A" })
+          .focus();
+        await holdEnter(page);
+        await expect
+          .soft(page.getByTestId("submitted"), `${from} ${JSON.stringify(params)}`)
+          .toHaveAttribute("data-submits", "1");
+      }
+    }
+
+    const rationale = page.getByRole("textbox", { name: /^Rationale/ });
+    await rationale.focus();
+    await holdEnter(page);
+    await expect(rationale).toHaveValue("\n".repeat(25));
   });
 
   test("keeps focus in the form after a slow submit", async ({ page }) => {

@@ -93,6 +93,18 @@ async function expectNoHorizontalOverflow(page: Page) {
   }
 }
 
+/** Holds plain Enter down: one press, then the key repeats a keyboard sends. */
+async function holdEnter(page: Page) {
+  for (let event = 0; event < 25; event++) {
+    // Playwright marks a second keydown without a keyup as a repeat.
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  // Let a submit that the last repeat started show up.
+  await page.waitForTimeout(150);
+}
+
 test.describe("Rubric Scorer", () => {
   test("completes a review with the keyboard alone", async ({ page }) => {
     await gotoExample(page);
@@ -398,6 +410,32 @@ test.describe("Rubric Scorer", () => {
     await expect(
       page.getByRole("heading", { name: "Decimal score (synthetic)" })
     ).toBeFocused();
+  });
+
+  test("submits once for a held Enter key", async ({ page }) => {
+    for (const params of [{}, { after: "keep" }] as Record<string, string>[]) {
+      for (const from of ["button", "spinbutton"] as const) {
+        await gotoExample(page, { fixture: "decimal", ...params });
+        await page.getByRole("spinbutton").fill("1.05");
+        await page
+          .getByRole(from, { name: from === "button" ? "Submit scores" : /Score from/ })
+          .focus();
+        await holdEnter(page);
+        await expect
+          .soft(page.getByTestId("submitted"), `${from} ${JSON.stringify(params)}`)
+          .toHaveAttribute("data-submits", "1");
+      }
+    }
+
+    // A second press submits again, and a held Enter still types new lines.
+    await page.getByRole("button", { name: "Submit scores" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("submitted")).toHaveAttribute("data-submits", "2");
+    await expect(page.getByRole("button", { name: "Submit scores" })).toBeEnabled();
+    const rationale = page.getByRole("textbox", { name: /^Rationale/ });
+    await rationale.focus();
+    await holdEnter(page);
+    await expect(rationale).toHaveValue("\n".repeat(25));
   });
 
   test("announces success after Ctrl+Enter too", async ({ page }) => {

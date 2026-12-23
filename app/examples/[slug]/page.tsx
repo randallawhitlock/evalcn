@@ -88,6 +88,7 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       every item completed; default fresh
  *   items=optional                      two rubric items with no required
  *                                       criterion, from workbenchOptionalItems
+ *   instant=1                           save at once, not after a moment
  *   items=number                        two items sharing a rubric with an
  *                                       optional typed number, from
  *                                       workbenchNumberItems
@@ -503,6 +504,7 @@ function WorkbenchPage({ query }: { query: SearchParams }) {
         initialStatuses={initialStatuses}
         width={parseWidth(single(query, "width"))}
         failIds={failIds}
+        instant={parseFlag(single(query, "instant"))}
       />
     </main>
   );

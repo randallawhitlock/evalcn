@@ -255,6 +255,19 @@ export function ConfidenceRating(
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    // Focus stays on, or comes back to, the submit button, so a held Enter
+    // would save again and again. One press counts once. In the text area a held
+    // Enter still adds lines.
+    if (
+      event.repeat &&
+      event.key === "Enter" &&
+      !event.nativeEvent.isComposing &&
+      !(event.target instanceof HTMLTextAreaElement)
+    ) {
+      event.preventDefault();
+      return;
+    }
+
     if (
       event.nativeEvent.isComposing ||
       // Safari reports the keydown that ends IME composition as 229.

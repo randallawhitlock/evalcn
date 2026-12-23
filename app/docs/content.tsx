@@ -1728,7 +1728,7 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Form mode: submits, when focus is inside the component and every required answer is in. Embedded mode has no shortcut.",
+            "Form mode: submits, when focus is inside the component and every required answer is in. A held key, plain Enter included, submits once. Embedded mode has no shortcut.",
         },
       ],
       note: "Input method (IME) composition is never intercepted: while a composition is in progress, every key goes to the input method.",
@@ -2012,7 +2012,7 @@ export const componentDocs = {
             ["Cmd", "Enter"],
           ],
           action:
-            "Submits in form mode, when focus is inside the component and the rubric is complete.",
+            "Submits in form mode, when focus is inside the component and the rubric is complete. A held key, plain Enter included, submits once.",
         },
       ],
       note: "Input method (IME) composition is never intercepted.",
@@ -3818,7 +3818,7 @@ export const componentDocs = {
         {
           keys: [["Ctrl", "Enter"], ["⌘", "Enter"]],
           action:
-            "Saves from anywhere in the form, in form mode. Nothing happens while the rating is disabled or a save is pending. It ignores key repeat and IME composition.",
+            "Saves from anywhere in the form, in form mode. Nothing happens while the rating is disabled or a save is pending. It ignores IME composition, and a held key, plain Enter included, saves once.",
         },
       ],
       note: "There are no single-character shortcuts. Clear moves focus back to the first level.",

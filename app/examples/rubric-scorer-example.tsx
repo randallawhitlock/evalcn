@@ -35,9 +35,11 @@ export function RubricScorerExample({
   const [submitted, setSubmitted] = useState<RubricScorerDecision | null>(null);
 
   const [round, setRound] = useState(0);
+  /** How many times onSubmit was called. */
+  const [submits, setSubmits] = useState(0);
 
   async function submit(decision: RubricScorerDecision) {
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await new Promise((resolve) => setTimeout(resolve, 60));
     setSubmitted(decision);
     if (after === "next") {
       setValue({});
@@ -78,7 +80,11 @@ export function RubricScorerExample({
             response={response}
             value={value}
             onValueChange={setValue}
-            onSubmit={after === undefined ? setSubmitted : submit}
+            onSubmit={(decision) => {
+            setSubmits((current) => current + 1);
+            if (after !== undefined) return submit(decision);
+            setSubmitted(decision);
+          }}
           />
         )}
       </div>
@@ -87,6 +93,7 @@ export function RubricScorerExample({
 
       <pre
         data-testid="submitted"
+        data-submits={submits}
         className="mt-2 whitespace-pre-wrap break-all rounded-md border bg-muted p-3 font-mono text-xs"
       >
         {JSON.stringify(submitted, null, 2)}

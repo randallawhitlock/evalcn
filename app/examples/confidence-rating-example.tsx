@@ -106,6 +106,8 @@ export function ConfidenceRatingExample({
 function Alone({ scale, slow }: { scale: ConfidenceScaleName; slow: boolean }) {
   const [value, setValue] = useState<ConfidenceRatingValue>(EMPTY_CONFIDENCE_VALUE);
   const [saved, setSaved] = useState<ConfidenceRatingDecision | null>(null);
+  /** How many times onSubmit was called. */
+  const [submits, setSubmits] = useState(0);
   const described = scale === "described";
   const long = scale === "long" || scale === "invalid";
 
@@ -120,7 +122,8 @@ function Alone({ scale, slow }: { scale: ConfidenceScaleName; slow: boolean }) {
         // The default scale keeps its own id. A scale with other levels gets another.
         scaleId={described ? "evalcn-confidence-5-described" : "evalcn-confidence-5"}
         onSubmit={async (decision) => {
-          if (slow) await new Promise((resolve) => setTimeout(resolve, 80));
+          setSubmits((current) => current + 1);
+          if (slow) await new Promise((resolve) => setTimeout(resolve, 60));
           setSaved(decision);
         }}
       />
@@ -128,6 +131,7 @@ function Alone({ scale, slow }: { scale: ConfidenceScaleName; slow: boolean }) {
       <h2 className="mt-6 text-sm font-medium">Saved decision</h2>
       <pre
         data-testid="saved"
+        data-submits={submits}
         className="mt-2 whitespace-pre-wrap break-all rounded-md border bg-muted p-3 font-mono text-xs"
       >
         {saved === null ? "null" : JSON.stringify(saved, null, 2)}
