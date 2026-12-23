@@ -224,6 +224,65 @@ function itemsOf(
   return [];
 }
 
+function isBlankItem(
+  item:
+    | Extract<CriterionDraft, { kind: "numeric" }>["anchors"][number]
+    | Extract<CriterionDraft, { kind: "categorical" }>["options"][number],
+): boolean {
+  return (
+    isBlank(item.value) &&
+    isBlank(item.label) &&
+    isBlank(item.description) &&
+    (!("score" in item) || isBlank(item.score))
+  );
+}
+
+/** Whether removing the criterion, or changing its type, would lose nothing. */
+function isBlankCriterion(criterion: CriterionDraft): boolean {
+  if (
+    !isBlank(criterion.id) ||
+    !isBlank(criterion.label) ||
+    !isBlank(criterion.description)
+  ) {
+    return false;
+  }
+  const fresh = newCriterionDraft(criterion.kind);
+  if (criterion.kind === "numeric" && fresh.kind === "numeric") {
+    return (
+      criterion.min === fresh.min &&
+      criterion.max === fresh.max &&
+      criterion.step === fresh.step &&
+      criterion.direction === fresh.direction &&
+      criterion.anchors.length === 0
+    );
+  }
+  if (criterion.kind === "boolean" && fresh.kind === "boolean") {
+    return (
+      criterion.scored === fresh.scored &&
+      criterion.trueLabel === fresh.trueLabel &&
+      criterion.falseLabel === fresh.falseLabel &&
+      criterion.trueDescription === fresh.trueDescription &&
+      criterion.falseDescription === fresh.falseDescription &&
+      criterion.trueScore === fresh.trueScore &&
+      criterion.falseScore === fresh.falseScore
+    );
+  }
+  if (criterion.kind === "categorical" && fresh.kind === "categorical") {
+    return (
+      criterion.scored === fresh.scored &&
+      criterion.options.length === fresh.options.length &&
+      criterion.options.every(isBlankItem)
+    );
+  }
+  return false;
+}
+
+/** An anchor or option in a sentence: its label, or its position. */
+function itemName(criterion: CriterionDraft, index: number): string {
+  const noun = criterion.kind === "numeric" ? "anchor" : "option";
+  return labelOr(itemsOf(criterion)[index].label, `${noun} ${index + 1}`);
+}
+
 /** The criterion with its anchors or options rearranged or filtered. */
 function withItems(
   criterion: CriterionDraft,
@@ -539,6 +598,112 @@ function MoveAndRemove({
   );
 }
 
+// ── Confirmations ───────────────────────────────────────────────────
+/** A destructive edit waiting for an answer. The item's key is null for the criterion itself. */
+interface PendingEdit {
+  criterionKey: string;
+  itemKey: string | null;
+  action: "remove" | { changeKind: CriterionKind };
+}
+
+const KIND_FIELDS: Readonly<Record<CriterionKind, string>> = {
+  numeric: "range and anchors",
+  boolean: "Yes / No labels and scores",
+  categorical: "options",
+};
+
+/** What to ask, or null when the edit no longer applies to this criterion. */
+function describePendingEdit(
+  pending: PendingEdit,
+  criterion: CriterionDraft,
+  index: number,
+): { question: string; detail: string; confirm: string } | null {
+  const name = labelOr(criterion.label, `criterion ${index + 1}`);
+  const saved = (origin: string, noun: string) =>
+    origin === "existing" ? `Saved scores reference this ${noun}.` : "";
+
+  if (pending.action !== "remove") {
+    const { changeKind } = pending.action;
+    if (changeKind === criterion.kind) return null;
+    const kindName = KINDS.find(({ kind }) => kind === changeKind)?.name;
+    return {
+      question: `Change ${name} to ${kindName}?`,
+      detail:
+        `Its ${KIND_FIELDS[criterion.kind]} will be removed. ${saved(criterion.origin, "criterion")}`.trim(),
+      confirm: "Change type",
+    };
+  }
+  if (pending.itemKey === null) {
+    return {
+      question: `Remove ${name}?`,
+      detail: saved(criterion.origin, "criterion"),
+      confirm: "Remove",
+    };
+  }
+  const itemAt = itemsOf(criterion).findIndex((i) => i.key === pending.itemKey);
+  if (itemAt === -1) return null;
+  return {
+    question: `Remove ${itemName(criterion, itemAt)}?`,
+    detail:
+      criterion.kind === "categorical"
+        ? saved(criterion.options[itemAt].origin, "option")
+        : "",
+    confirm: "Remove",
+  };
+}
+
+/** Not modal: the rest of the builder stays usable while it waits. */
+function Confirmation({
+  id,
+  question,
+  detail,
+  confirm,
+  onKeep,
+  onConfirm,
+}: {
+  id: string;
+  question: string;
+  detail: string;
+  confirm: string;
+  onKeep: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby={`${id}-question`}
+      aria-describedby={detail === "" ? undefined : `${id}-detail`}
+      data-slot="rubric-builder-confirm"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onKeep();
+        }
+      }}
+      className="space-y-3 rounded-md border-2 border-primary p-4 text-sm [overflow-wrap:anywhere]"
+    >
+      <p id={`${id}-question`} className="font-semibold">
+        {question}
+      </p>
+      {detail !== "" && <p id={`${id}-detail`}>{detail}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button
+          id={`${id}-keep`}
+          type="button"
+          onClick={onKeep}
+          className={addButtonClass}
+        >
+          Keep
+        </button>
+        <button type="button" onClick={onConfirm} className={addButtonClass}>
+          {confirm}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ── One criterion ───────────────────────────────────────────────────
 interface CriterionEditorProps {
   id: string;
@@ -552,7 +717,11 @@ interface CriterionEditorProps {
   /** This criterion's issues, or none while they aren't shown yet. */
   issues: readonly RubricBuilderIssue[];
   disabled: boolean;
+  /** The open confirmation, when it is about this criterion, and where it goes. */
+  confirmation: { at: "type" | "criterion" | { itemKey: string }; element: ReactNode } | null;
   onChange: (next: CriterionDraft) => void;
+  /** The Label field lost focus. */
+  onLabelBlur: () => void;
   onKindChange: (kind: CriterionKind) => void;
   onMove: (step: -1 | 1) => void;
   onRemove: () => void;
@@ -571,7 +740,9 @@ function CriterionEditor({
   share,
   issues,
   disabled,
+  confirmation,
   onChange,
+  onLabelBlur,
   onKindChange,
   onMove,
   onRemove,
@@ -612,11 +783,7 @@ function CriterionEditor({
         suffix={suffix}
         value={criterion.label}
         onChange={(label) => onChange({ ...criterion, label })}
-        onBlur={() => {
-          if (disabled) return;
-          const filled = withIdFromLabel(criterion);
-          if (filled !== criterion) onChange(filled);
-        }}
+        onBlur={onLabelBlur}
         issues={issuesAt("label")}
         className={wideCell}
       />
@@ -702,6 +869,9 @@ function CriterionEditor({
           onRemove={() => onRemoveItem(item.key)}
         />
       </div>
+      {typeof confirmation?.at === "object" &&
+        confirmation.at.itemKey === item.key &&
+        confirmation.element}
       {fields}
     </li>
   );
@@ -1053,10 +1223,12 @@ function CriterionEditor({
             ))}
           </div>
         )}
+        {confirmation?.at === "type" && confirmation.element}
         {common}
         {details !== null && (
           <div className="space-y-4 border-t pt-4">{details}</div>
         )}
+        {confirmation?.at === "criterion" && confirmation.element}
         <div className="border-t pt-2">
           <MoveAndRemove
             id={id}
@@ -1170,6 +1342,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
 
   const id = useId();
   const headingId = `${id}-heading`;
+  const confirmId = `${id}-confirm`;
   const saveNoteId = `${id}-save-note`;
 
   /** Submit attempts since the last successful save. Issues show from the first. */
@@ -1177,6 +1350,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   const [status, setStatus] = useState<"idle" | "pending" | "error">("idle");
   const [announcement, setAnnouncement] = useState({ text: "", key: 0 });
   const [kindToAdd, setKindToAdd] = useState<CriterionKind>("numeric");
+
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
 
   const regionRef = useRef<HTMLDivElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
@@ -1242,16 +1417,30 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   }, [status, isDisabled]);
 
   // ── Edits ─────────────────────────────────────────────────────────
+  /** Replaces the last message. An empty one clears it, so none goes stale. */
+  function announce(text: string) {
+    // A new key makes a repeated message a new node, so it is read out again.
+    setAnnouncement((current) =>
+      text === "" && current.text === ""
+        ? current
+        : { text, key: current.key + 1 },
+    );
+  }
+
   function commit(next: RubricBuilderValue, message = "") {
     setStatus((latest) => (latest === "error" ? "idle" : latest));
-    // A new key makes a repeated message a new node, so it is read out again.
-    // An edit with nothing to say clears the last message, so none goes stale.
-    setAnnouncement((current) =>
-      message === "" && current.text === ""
-        ? current
-        : { text: message, key: current.key + 1 },
-    );
+    announce(message);
     onValueChange(next);
+  }
+
+  function fillIdFromLabel(criterion: CriterionDraft) {
+    if (isDisabled) return;
+    const filled = withIdFromLabel(criterion);
+    if (filled === criterion) return;
+    // Not through commit: a move or a removal can be what took focus from the
+    // field, and its announcement has to stay.
+    setStatus((latest) => (latest === "error" ? "idle" : latest));
+    onValueChange({ ...value, criteria: replaceByKey(criteria, filled) });
   }
 
   function setCriteria(next: readonly CriterionDraft[], message?: string) {
@@ -1308,8 +1497,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     );
   }
 
-  function removeCriterion(index: number) {
-    const removed = criteria[index];
+  function removeCriterion(removed: CriterionDraft) {
+    const index = criteria.indexOf(removed);
     // The next criterion takes its place. Without one, the previous, then Add.
     const at = Math.min(index, criteria.length - 2);
     pendingFocus.current = (doc, current) =>
@@ -1318,7 +1507,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
         : firstEnabled(doc, [`${criterionDomId(id, at)}-type`, `${id}-add`]);
     setCriteria(
       criteria.filter((c) => c.key !== removed.key),
-      `Removed ${labelOr(removed.label, "Untitled")}.`,
+      `Removed ${labelOr(removed.label, `criterion ${index + 1}`)}.`,
     );
   }
 
@@ -1369,11 +1558,85 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
         `${base}-add-item`,
       ]);
     };
-    const noun = criterion.kind === "numeric" ? "anchor" : "option";
     setCriterion(
       withItems(criterion, (list) => list.filter((i) => i.key !== itemKey)),
-      `Removed ${labelOr(items[from].label, `${noun} ${from + 1}`)}.`,
+      `Removed ${itemName(criterion, from)}.`,
     );
+  }
+
+  // ── Destructive edits ─────────────────────────────────────────────
+  function applyEdit(edit: PendingEdit) {
+    setPendingEdit(null);
+    const criterion = criteria.find((c) => c.key === edit.criterionKey);
+    if (criterion === undefined) return;
+    if (edit.action !== "remove") {
+      focusOpener(edit);
+      setCriterion(withKind(criterion, edit.action.changeKind));
+    } else if (edit.itemKey === null) {
+      removeCriterion(criterion);
+    } else {
+      removeItem(criterion, edit.itemKey);
+    }
+  }
+
+  /** Asks first, unless the thing is blank. Asking replaces an earlier question. */
+  function requestEdit(edit: PendingEdit, isBlankThing: boolean) {
+    if (isBlankThing) {
+      applyEdit(edit);
+      return;
+    }
+    setPendingEdit(edit);
+    pendingFocus.current = (doc) => doc.getElementById(`${confirmId}-keep`);
+  }
+
+  function requestRemoveItem(criterion: CriterionDraft, itemKey: string) {
+    const blank =
+      criterion.kind === "numeric"
+        ? criterion.anchors.some((a) => a.key === itemKey && isBlankItem(a))
+        : criterion.kind === "categorical" &&
+          criterion.options.some((o) => o.key === itemKey && isBlankItem(o));
+    requestEdit(
+      { criterionKey: criterion.key, itemKey, action: "remove" },
+      blank,
+    );
+  }
+
+  /** Focus the control that asked. Found by position, as it may have moved since. */
+  function focusOpener(edit: PendingEdit) {
+    pendingFocus.current = (doc, current) => {
+      const at = current.findIndex((c) => c.key === edit.criterionKey);
+      if (at === -1) return null;
+      const base = criterionDomId(id, at);
+      if (edit.action !== "remove") return doc.getElementById(`${base}-type`);
+      if (edit.itemKey === null) return doc.getElementById(`${base}-remove`);
+      const itemAt = itemsOf(current[at]).findIndex(
+        (item) => item.key === edit.itemKey,
+      );
+      return doc.getElementById(`${itemDomId(base, itemAt)}-remove`);
+    };
+  }
+
+  function confirmationFor(criterion: CriterionDraft, index: number) {
+    if (pendingEdit?.criterionKey !== criterion.key) return null;
+    const words = describePendingEdit(pendingEdit, criterion, index);
+    if (words === null) return null;
+    const { action, itemKey } = pendingEdit;
+    const at: "type" | "criterion" | { itemKey: string } =
+      action !== "remove" ? "type" : itemKey === null ? "criterion" : { itemKey };
+    return {
+      at,
+      element: (
+        <Confirmation
+          id={confirmId}
+          {...words}
+          onKeep={() => {
+            setPendingEdit(null);
+            focusOpener(pendingEdit);
+          }}
+          onConfirm={() => applyEdit(pendingEdit)}
+        />
+      ),
+    };
   }
 
   function focusFirstIssue(index: number) {
@@ -1413,7 +1676,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     if (
       !isDisabled &&
       target instanceof Element &&
-      target.closest("button, label, [type=checkbox], [type=radio]") &&
+      target.closest("button:enabled, label, [type=checkbox], [type=radio]") &&
       withPendingId(currentTarget.ownerDocument.activeElement) !== value
     ) {
       event.preventDefault();
@@ -1574,15 +1837,30 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
           share={shares.get(criterion.key)}
           issues={issues.filter((i) => i.criterionKey === criterion.key)}
           disabled={isDisabled}
+          confirmation={confirmationFor(criterion, index)}
           onChange={setCriterion}
+          onLabelBlur={() => fillIdFromLabel(criterion)}
           onKindChange={(kind) => {
-            if (kind !== criterion.kind) setCriterion(withKind(criterion, kind));
+            if (kind === criterion.kind) return;
+            requestEdit(
+              {
+                criterionKey: criterion.key,
+                itemKey: null,
+                action: { changeKind: kind },
+              },
+              isBlankCriterion(criterion),
+            );
           }}
           onMove={(step) => moveCriterion(index, step)}
-          onRemove={() => removeCriterion(index)}
+          onRemove={() =>
+            requestEdit(
+              { criterionKey: criterion.key, itemKey: null, action: "remove" },
+              isBlankCriterion(criterion),
+            )
+          }
           onAddItem={() => addItem(criterion)}
           onMoveItem={(itemKey, step) => moveItem(criterion, itemKey, step)}
-          onRemoveItem={(itemKey) => removeItem(criterion, itemKey)}
+          onRemoveItem={(itemKey) => requestRemoveItem(criterion, itemKey)}
         />
       ))}
 

@@ -262,6 +262,7 @@ describe("RubricBuilder editing", () => {
       "Number scale", "Yes / No", "Choice",
     ]);
     await user.selectOptions(select, "Choice");
+    await user.click(button("Change type"));
     const after = last(onChange).criteria[0];
     expect(after).toMatchObject({
       kind: "categorical", key: before.key, origin: "existing", id: "accuracy", label: "Accuracy",
@@ -380,9 +381,11 @@ describe("RubricBuilder adding, moving and removing", () => {
     expect(region(container)).toHaveTextContent("Moved High to position 1 of 2.");
 
     await user.click(button("Remove anchor 1 of criterion 1"));
+    await user.click(button("Remove"));
     expect(labels()).toEqual(["Low"]);
     expect(box("Value, anchor 1 of criterion 1")).toHaveFocus();
     await user.click(button("Remove anchor 1 of criterion 1"));
+    await user.click(button("Remove"));
     expect(labels()).toEqual([]);
     expect(button("Add anchor to criterion 1")).toHaveFocus();
   });
@@ -407,12 +410,15 @@ describe("RubricBuilder adding, moving and removing", () => {
       <Harness onSubmit={vi.fn()} initial={valueOf(numeric(), numeric({ id: "b", label: "B" }), numeric({ id: "c", label: "C" }))} />,
     );
     await user.click(button("Remove criterion 1, Accuracy"));
+    await user.click(button("Remove"));
     expect(screen.getByRole("group", { name: "Criterion 1: B" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Type, criterion 1" })).toHaveFocus();
     expect(region(container)).toHaveTextContent("Removed Accuracy.");
     await user.click(button("Remove criterion 2, C"));
+    await user.click(button("Remove"));
     expect(screen.getByRole("combobox", { name: "Type, criterion 1" })).toHaveFocus();
     await user.click(button("Remove criterion 1, B"));
+    await user.click(button("Remove"));
     expect(button("Add criterion")).toHaveFocus();
   });
 
@@ -912,6 +918,186 @@ describe("RubricBuilder changes from the published rubric", () => {
       <Harness mode="embedded" publishedRubric={published} initial={valueOf(numeric({ max: "10", step: "0.5" }))} />,
     );
     expect(listed()).toHaveLength(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("RubricBuilder confirmations", () => {
+  const dialog = () => screen.getByRole("alertdialog");
+  const noDialog = () => expect(screen.queryByRole("alertdialog")).toBeNull();
+  const typeSelect = (n = 1) => screen.getByRole("combobox", { name: `Type, criterion ${n}` });
+  const existing = () => rubricToBuilderValue(supportReplyRubric);
+
+  it("removes a blank criterion, anchor or option at once", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric(), newCriterionDraft("categorical"), newCriterionDraft("boolean"))} />);
+    await user.click(button("Remove option 1 of criterion 2"));
+    noDialog();
+    expect(screen.queryByRole("textbox", { name: "Value, option 2 of criterion 2" })).toBeNull();
+    await user.click(button("Remove criterion 3, Untitled"));
+    noDialog();
+    await user.click(button("Add anchor to criterion 1"));
+    await user.click(button("Remove anchor 1 of criterion 1"));
+    noDialog();
+    expect(screen.getAllByRole("combobox", { name: /^Type, / })).toHaveLength(2);
+  });
+
+  it("asks before removing a criterion once any of its own fields has changed", async () => {
+    const user = userEvent.setup();
+    const blank = { id: "", label: "" };
+    for (const draft of [
+      numeric({ ...blank, id: "x" }),
+      numeric({ ...blank, description: "x" }),
+      numeric({ ...blank, max: "10" }),
+      numeric({ ...blank, direction: "lower-is-better" }),
+      numeric({ ...blank, anchors: [newAnchorDraft()] }),
+      yesNo({ ...blank, scored: true }),
+      yesNo({ ...blank, falseDescription: "x" }),
+      choice({ ...blank, options: [] }),
+      choice({ ...blank, options: choice().options.map((o, i) => (i === 1 ? { ...o, score: "1" } : o)) }),
+    ]) {
+      render(<Harness onSubmit={vi.fn()} initial={valueOf(draft)} />);
+      await user.click(button("Remove criterion 1, Untitled"));
+      expect(dialog()).toHaveAccessibleName("Remove criterion 1?");
+      cleanup();
+    }
+  });
+
+  it("confirms removing an existing criterion inside its fieldset, naming the saved scores", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container } = render(<Harness onSubmit={vi.fn()} initial={existing()} onChange={onChange} />);
+    await user.click(button("Remove criterion 2, Excess words"));
+    expect(onChange).not.toHaveBeenCalled();
+    const group = screen.getByRole("group", { name: "Criterion 2: Excess words" });
+    expect(group).toContainElement(dialog());
+    expect(dialog()).toHaveAccessibleName("Remove Excess words?");
+    expect(dialog()).toHaveAccessibleDescription("Saved scores reference this criterion.");
+    expect(dialog()).not.toHaveAttribute("aria-modal");
+    expect(button("Keep")).toHaveFocus();
+
+    await user.click(button("Remove"));
+    noDialog();
+    expect(last(onChange).criteria.map((c: CriterionDraft) => c.id)).not.toContain("length");
+    expect(typeSelect(2)).toHaveFocus();
+    expect(region(container)).toHaveTextContent("Removed Excess words.");
+  });
+
+  it("doesn't mention saved scores for a new criterion", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} />);
+    await user.click(button("Remove criterion 1, Accuracy"));
+    expect(dialog()).toHaveAccessibleName("Remove Accuracy?");
+    expect(dialog()).not.toHaveTextContent("Saved scores");
+    await user.click(button("Remove"));
+    expect(button("Add criterion")).toHaveFocus();
+  });
+
+  it.each(["Keep", "Escape"])("keeps the criterion on %s and gives focus back", async (way) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onSubmit={vi.fn()} initial={existing()} onChange={onChange} />);
+    const cancel = () => (way === "Keep" ? user.click(button("Keep")) : user.keyboard("{Escape}"));
+    for (const name of ["Remove criterion 1, Factual accuracy", "Remove anchor 2 of criterion 1", "Remove option 3 of criterion 4"]) {
+      await user.click(button(name));
+      expect(button("Keep")).toHaveFocus();
+      await cancel();
+      noDialog();
+      expect(button(name)).toHaveFocus();
+    }
+    await user.selectOptions(typeSelect(), "Choice");
+    await cancel();
+    expect(typeSelect()).toHaveFocus();
+    expect(typeSelect()).toHaveValue("numeric");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("confirms removing anchors and options that hold text", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness onSubmit={vi.fn()} initial={existing()} />);
+    await user.click(button("Remove anchor 1 of criterion 1"));
+    expect(dialog()).toHaveAccessibleName("Remove Wrong?");
+    expect(dialog()).not.toHaveTextContent("Saved scores");
+    await user.click(button("Remove"));
+    expect(box("Value, anchor 1 of criterion 1")).toHaveFocus();
+    expect(region(container)).toHaveTextContent("Removed Wrong.");
+
+    await user.click(button("Remove option 2 of criterion 4"));
+    expect(dialog()).toHaveAccessibleName("Remove Neutral?");
+    expect(dialog()).toHaveAccessibleDescription("Saved scores reference this option.");
+    await user.click(button("Remove"));
+    expect(box("Label, option 2 of criterion 4")).toHaveValue("Warm");
+  });
+
+  it("shows the new type only after confirming, and says what goes", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onSubmit={vi.fn()} initial={existing()} onChange={onChange} />);
+    await user.selectOptions(typeSelect(), "Yes / No");
+    expect(typeSelect()).toHaveValue("numeric");
+    expect(dialog()).toHaveAccessibleName("Change Factual accuracy to Yes / No?");
+    expect(dialog()).toHaveAccessibleDescription(
+      "Its range and anchors will be removed. Saved scores reference this criterion.",
+    );
+    await user.click(button("Change type"));
+    noDialog();
+    expect(typeSelect()).toHaveValue("boolean");
+    expect(typeSelect()).toHaveFocus();
+    expect(last(onChange).criteria[0]).not.toHaveProperty("anchors");
+    expect(last(onChange).criteria[0]).toMatchObject({ kind: "boolean", id: "accuracy", weight: "3" });
+
+    await user.selectOptions(typeSelect(3), "Choice");
+    expect(dialog()).toHaveTextContent("Its Yes / No labels and scores will be removed.");
+    await user.selectOptions(typeSelect(4), "Number scale");
+    expect(dialog()).toHaveTextContent("Its options will be removed.");
+  });
+
+  it("changes the type of a blank criterion at once", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"))} />);
+    await user.selectOptions(typeSelect(), "Choice");
+    noDialog();
+    expect(typeSelect()).toHaveValue("categorical");
+  });
+
+  it("shows one confirmation at a time, the last one opened", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={existing()} />);
+    await user.click(button("Remove criterion 1, Factual accuracy"));
+    await user.click(button("Remove criterion 2, Excess words"));
+    expect(dialog()).toHaveAccessibleName("Remove Excess words?");
+    expect(button("Keep")).toHaveFocus();
+  });
+
+  it("follows its criterion through a move, and goes when the criterion does", async () => {
+    const user = userEvent.setup();
+    const props = { onValueChange: vi.fn(), onSubmit: vi.fn() };
+    const a = numeric();
+    const b = numeric({ id: "b", label: "B" });
+    const { rerender } = render(<RubricBuilder {...props} value={valueOf(a, b)} />);
+    await user.click(button("Remove criterion 1, Accuracy"));
+    rerender(<RubricBuilder {...props} value={valueOf(b, a)} />);
+    expect(screen.getByRole("group", { name: "Criterion 2: Accuracy" })).toContainElement(dialog());
+    rerender(<RubricBuilder {...props} value={valueOf(b)} />);
+    noDialog();
+  });
+
+  it("keeps the announcement when moving focus fills another criterion's id", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"), newCriterionDraft("boolean"), numeric())} />,
+    );
+    await user.type(box("Label, criterion 1"), "Tone");
+    await user.click(button("Move down criterion 2, Untitled"));
+    expect(box("Id, criterion 1")).toHaveValue("tone");
+    expect(region(container)).toHaveTextContent("Moved Untitled to position 3 of 3.");
+  });
+
+  it("has no axe violations with a confirmation open", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness onSubmit={vi.fn()} initial={existing()} />);
+    await user.selectOptions(typeSelect(), "Choice");
+    expect(dialog()).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 });
