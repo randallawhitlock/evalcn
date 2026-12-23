@@ -273,6 +273,13 @@ test.describe("Rubric Builder", () => {
     page,
   }) => {
     await gotoExample(page, { start: "existing" });
+    await page.evaluate(() => {
+      const w = window as unknown as { log: string[] }; w.log = [];
+      const n = (t: EventTarget | null) => t instanceof Element ? `${t.tagName}#${t.id}[${(t.textContent ?? "").slice(0, 24)}]` : String(t);
+      for (const type of ["focusin", "focusout", "keydown", "keyup", "click", "blur"]) document.addEventListener(type, (e) => w.log.push(`${performance.now().toFixed(1)} ${type} ${n(e.target)} rel=${n((e as FocusEvent).relatedTarget ?? null)} active=${n(document.activeElement)}`), true);
+      const f = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function (o) { w.log.push(`${performance.now().toFixed(1)} CALL focus ${n(this)} connected=${this.isConnected} disabled=${(this as HTMLButtonElement).disabled}`); f.call(this, o); w.log.push(`${performance.now().toFixed(1)} AFTER focus active=${n(document.activeElement)} hasFocus=${document.hasFocus()}`); };
+    });
     const confirmRemoval = async () => {
       await expect(button(page, "Keep")).toBeFocused();
       await page.keyboard.press("Tab");
@@ -301,6 +308,9 @@ test.describe("Rubric Builder", () => {
     await page.keyboard.press("Enter");
     await confirmRemoval();
     await expect(page.getByRole("group", { name: /^Criterion \d+:/ })).toHaveCount(0);
+    await page.waitForTimeout(500);
+    const state = await page.evaluate(() => ({ active: document.activeElement?.outerHTML.slice(0, 200), groups: [...document.querySelectorAll("fieldset")].length, log: (window as unknown as { log: string[] }).log.slice(-34) }));
+    if (!state.active?.includes("-add")) console.log("[diag] " + JSON.stringify(state, null, 1));
     await expect(button(page, "Add criterion")).toBeFocused();
   });
 
