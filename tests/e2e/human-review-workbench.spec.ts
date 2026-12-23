@@ -270,10 +270,7 @@ test.describe("Human Review Workbench", () => {
     const message = page.getByText("Enter a number.", { exact: true });
 
     await input.pressSequentially("1e");
-    // The first save attempt only warns, since the text would be lost.
-    await page.keyboard.press("Control+Enter");
     await expect(message).toBeVisible();
-    await expect(page.getByTestId("saved-judgments")).toHaveAttribute("data-saves", "0");
     await page.keyboard.press("Control+Enter");
 
     const second = page.getByRole("region", { name: "Item 2 of 2" });
@@ -292,21 +289,6 @@ test.describe("Human Review Workbench", () => {
     await expect(input).toHaveValue("");
     await page.getByRole("button", { name: /^Next item/ }).click();
     await expect(input).toHaveValue("-0.5");
-  });
-
-  test("warns before a click on Save drops unreadable text", async ({ page }) => {
-    await gotoExample(page, { items: "number" });
-    const input = page.getByRole("spinbutton", { name: /Score from/ });
-    const save = page.getByRole("button", { name: /^Save/ });
-    const saves = page.getByTestId("saved-judgments");
-
-    await input.pressSequentially("1e");
-    await save.click();
-    await expect(page.getByText("Enter a number.", { exact: true })).toBeVisible();
-    await expect(saves).toHaveAttribute("data-saves", "0");
-    // The answer is optional, so a second click saves without it.
-    await save.click();
-    await expect(saves).toHaveAttribute("data-saves", "1");
   });
 
   // All axe rules, including color-contrast, scoped to the harness so that

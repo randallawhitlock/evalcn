@@ -2071,7 +2071,7 @@ export const componentDocs = {
       "Aggregate, provisional state, missing results and unmapped criteria are all stated in words. A missing aggregate reads as \"No result\", never as a number.",
       "Submission errors and rubric problems appear in an alert. While a submit is pending, the error is hidden, so it never shares the screen with \"Submitting...\".",
       "A message about an answer, such as \"Required, not scored\", is linked to the criterion's radio group or number input, which is also marked invalid.",
-      "Text in a number input that isn't a number, such as \"1e\", shows \"Enter a number.\" under it once the reviewer leaves the input or presses Enter, or while showValidation is on. The message is linked to the input, which is marked invalid, and the first Enter or click on submit only warns. In form mode the browser blocks the submit. In embedded mode the answer counts as unscored, so an optional one can be saved without it. Clear answer removes the text.",
+      "Text in a number input that isn't a number, such as \"1e\", shows \"Enter a number.\" under it, linked to the input, and the input is marked invalid. In form mode the browser blocks the submit. In embedded mode the answer counts as unscored, so an optional one can be saved without it. Clear answer removes the text.",
       "After a submit, focus returns to the submit button if disabling the controls took it away, or to the heading when submit is off because the answers were cleared.",
       "Each optional criterion has its own Clear answer button, and the criterion's label is part of its accessible name, such as \"Clear answer for Tone\".",
       "The layout follows the width of the component's container, not the viewport.",

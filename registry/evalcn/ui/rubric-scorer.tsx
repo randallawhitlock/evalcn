@@ -420,16 +420,13 @@ interface NumberAnswerProps {
   messageId: string;
   /** Changes with the rubric or response, so unreadable text never outlives it. */
   generation: number;
-  showValidation: boolean;
   onAnswer: (answer: CriterionAnswer) => void;
 }
 
 /**
  * A typed score. The browser reports text it can't read as a number, such as
  * "1e", as an empty value, so the answer alone can't say it is there. This
- * reads it from the input, and warns once the reviewer leaves the input,
- * presses Enter or is shown validation. Until then "-" is just the start of a
- * number. Remount it to drop the text.
+ * reads it from the input and warns while it shows. Remount it to drop it.
  */
 function NumberAnswer({
   criterion,
@@ -437,64 +434,10 @@ function NumberAnswer({
   problemIds,
   messageId,
   generation,
-  showValidation,
   onAnswer,
 }: NumberAnswerProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [unreadable, setUnreadable] = useState(false);
-  /** Whether the reviewer has finished with the text, for now. */
-  const [settled, setSettled] = useState(false);
-  const warned = unreadable && (settled || showValidation);
-
-  // Leaving the input warns, but not in the middle of a press: the message
-  // would move whatever is being pressed, and the click would be lost.
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!unreadable || warned || !input) return;
-    const page = input.ownerDocument;
-    let pressing = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const warnIfLeft = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (page.activeElement !== input) setSettled(true);
-      });
-    };
-    const press = () => {
-      pressing = true;
-    };
-    const release = () => {
-      pressing = false;
-      warnIfLeft();
-    };
-    const leave = () => {
-      if (!pressing) warnIfLeft();
-    };
-    // As with Enter: a click that submits the form would lose the text unseen,
-    // so the first one only warns.
-    const click = (event: MouseEvent) => {
-      const button =
-        event.target instanceof Element ? event.target.closest("button") : null;
-      if (button?.type !== "submit" || button.form !== input.form) return;
-      event.preventDefault();
-      setSettled(true);
-    };
-
-    input.addEventListener("blur", leave);
-    page.addEventListener("pointerdown", press, true);
-    page.addEventListener("pointerup", release, true);
-    page.addEventListener("pointercancel", release, true);
-    page.addEventListener("click", click, true);
-    return () => {
-      clearTimeout(timer);
-      input.removeEventListener("blur", leave);
-      page.removeEventListener("pointerdown", press, true);
-      page.removeEventListener("pointerup", release, true);
-      page.removeEventListener("pointercancel", release, true);
-      page.removeEventListener("click", click, true);
-    };
-  }, [unreadable, warned]);
 
   // Emptied in place, not remounted, so the reviewer keeps their focus. The
   // value already reads as "", so a number goes first to make it change.
@@ -511,7 +454,7 @@ function NumberAnswer({
     setUnreadable(inputRef.current?.validity.badInput ?? false);
   }, [answer]);
 
-  const describedBy = [warned ? messageId : null, problemIds]
+  const describedBy = [unreadable ? messageId : null, problemIds]
     .filter(Boolean)
     .join(" ");
 
@@ -541,19 +484,9 @@ function NumberAnswer({
           aria-describedby={describedBy || undefined}
           // onChange doesn't fire while the reported value stays empty, as it
           // does when "e" is the first key. onInput does.
-          onInput={(event) => {
-            setUnreadable(event.currentTarget.validity.badInput);
-            setSettled(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-            if (!event.currentTarget.validity.badInput) return;
-            // Enter can submit whatever form this is in, which would lose the
-            // text unseen. The first press only warns.
-            if (!warned) event.preventDefault();
-            setUnreadable(true);
-            setSettled(true);
-          }}
+          onInput={(event) =>
+            setUnreadable(event.currentTarget.validity.badInput)
+          }
           onChange={(event) => {
             const typed = event.target.value;
             onAnswer(
@@ -568,7 +501,7 @@ function NumberAnswer({
           )}
         />
       </label>
-      {warned && (
+      {unreadable && (
         <p
           id={messageId}
           data-slot="rubric-scorer-unreadable"
@@ -589,7 +522,6 @@ interface CriterionFieldsProps {
   disabled: boolean;
   groupId: string;
   generation: number;
-  showValidation: boolean;
   onChange: (next: CriterionValue) => void;
 }
 
@@ -601,7 +533,6 @@ function CriterionFields({
   disabled,
   groupId,
   generation,
-  showValidation,
   onChange,
 }: CriterionFieldsProps) {
   // Counts the times the number input was emptied. As part of its key, it
@@ -801,7 +732,6 @@ function CriterionFields({
             problemIds={problemIds}
             messageId={`${groupId}-unreadable`}
             generation={generation}
-            showValidation={showValidation}
             onAnswer={setAnswer}
           />
         </div>
@@ -1150,7 +1080,6 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
             // aria-labelledby reference, so DOM ids use the index.
             groupId={`${id}-criterion-${index}`}
             generation={generation}
-            showValidation={showValidation}
             onChange={(next) => {
               clearError();
               onValueChange({ ...value, [criterion.id]: next });
