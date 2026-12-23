@@ -2308,7 +2308,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
         <CriterionEditor
           key={criterion.key}
           id={criterionDomId(id, index)}
-          radioName={`${id}-${criterion.key}-direction`}
+          radioName={`${criterionDomId(id, index)}-direction`}
           criterion={criterion}
           index={index}
           total={criteria.length}

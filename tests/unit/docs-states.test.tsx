@@ -25,6 +25,19 @@ import {
   validateSpans,
 } from "../../registry/evalcn/ui/span-annotator-state";
 import { spanSources, staleSpanValue, spanTags } from "../../fixtures/spans";
+import { RubricBuilderDemo } from "../../components/demos/rubric-builder-demo";
+import {
+  RubricBuilderConfirmState,
+  RubricBuilderEmptyState,
+  RubricBuilderExistingState,
+  RubricBuilderInvalidState,
+  RubricBuilderNarrowState,
+  RubricBuilderPublishedChangesState,
+  RubricBuilderRejectedSaveState,
+  RubricBuilderRejectedTestState,
+  RubricBuilderStaleTestState,
+  RubricBuilderTestResultState,
+} from "../../components/demos/states/rubric-builder-states";
 import { ScoreDeltaDemo } from "../../components/demos/score-delta-demo";
 import {
   ScoreDeltaInvalidState,
@@ -149,6 +162,16 @@ const stateComponents: Record<string, ComponentType> = {
   ConfidenceInvalidScaleState,
   ConfidenceThreeLevelState,
   ConfidenceNarrowState,
+  RubricBuilderEmptyState,
+  RubricBuilderExistingState,
+  RubricBuilderInvalidState,
+  RubricBuilderConfirmState,
+  RubricBuilderPublishedChangesState,
+  RubricBuilderTestResultState,
+  RubricBuilderStaleTestState,
+  RubricBuilderRejectedTestState,
+  RubricBuilderRejectedSaveState,
+  RubricBuilderNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -348,6 +371,7 @@ describe("docs state demos", () => {
     ["ScoreDeltaNarrowState"],
     ["ExpectedActualNarrowState"],
     ["ConfidenceNarrowState"],
+    ["RubricBuilderNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -590,6 +614,95 @@ describe("component docs content", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(3);
     expect(screen.getByRole("radio", { name: /Medium/ })).toBeChecked();
     three.unmount();
+  });
+
+  it("says the Rubric Builder demo's rubric is invented, shows the saved rubric in use, and reports a save", async () => {
+    const user = userEvent.setup();
+    render(<RubricBuilderDemo />);
+    expect(screen.getByText(/not benchmark results/)).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Rubric Builder demo" })).toBeInTheDocument();
+    // Before any save, the scorer shows the rubric the builder started from.
+    const inUse = screen.getByRole("group", { name: "Support reply quality (synthetic), in use" });
+    expect(within(inUse).getByText("Accuracy")).toBeInTheDocument();
+    expect(screen.getByText(/^Nothing saved yet/)).toBeInTheDocument();
+
+    await user.clear(screen.getByRole("textbox", { name: "Highest, criterion 1" }));
+    await user.type(screen.getByRole("textbox", { name: "Highest, criterion 1" }), "10");
+    await user.click(screen.getByRole("button", { name: "Save rubric" }));
+    await waitFor(() =>
+      expect(screen.getByText(/^Saved once\./)).toHaveTextContent("Your onSubmit handler received this rubric.")
+    );
+    // The page has one "Changes from the published rubric" region, in its own state.
+    expect(screen.queryByRole("region", { name: "Changes from the published rubric" })).toBeNull();
+  });
+
+  it("keeps each Rubric Builder state's promise", async () => {
+    const empty = render(<RubricBuilderEmptyState />);
+    expect(screen.getByRole("form", { name: "Rubric builder, empty" })).toBeInTheDocument();
+    expect(screen.queryByText(/problems? to fix before saving/)).toBeNull();
+    empty.unmount();
+
+    const existing = render(<RubricBuilderExistingState />);
+    expect(screen.getAllByText("Saved scores use this id, so it can't change.")).toHaveLength(3);
+    expect(screen.getByRole("textbox", { name: "Id, criterion 1" })).toHaveAttribute("readonly");
+    expect(screen.getAllByText("Saved scores use this value, so it can't change.")).toHaveLength(3);
+    existing.unmount();
+
+    const invalid = render(<RubricBuilderInvalidState />);
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.getByRole("group", { name: /^\d+ problems? to fix before saving$/ })).toBeInTheDocument();
+    for (const name of ["Weight, criterion 1", "Highest, criterion 1", "Label, criterion 2", "Score for yes, criterion 2", "Score, option 2 of criterion 3"]) {
+      expect(screen.getByRole("textbox", { name }), name).toHaveAttribute("aria-invalid", "true");
+    }
+    invalid.unmount();
+
+    // The confirmation is already open, and the page was left as it was found.
+    const confirm = render(<RubricBuilderConfirmState />);
+    const question = await screen.findByRole("alertdialog", { name: "Remove Accuracy?" });
+    expect(question).toHaveTextContent("Saved scores reference this criterion.");
+    expect(document.activeElement).toBe(document.body);
+    confirm.unmount();
+
+    const changes = render(<RubricBuilderPublishedChangesState />);
+    const section = screen.getByRole("region", { name: "Changes from the published rubric" });
+    expect(within(section).getByRole("status")).toHaveTextContent(
+      "1 change affects scores saved against the published rubric:"
+    );
+    expect(section).toHaveTextContent("Accuracy's range changed from 1-5 to 1-10.");
+    expect(section).toHaveTextContent("1 other change doesn't affect saved scores.");
+    changes.unmount();
+
+    const result = render(<RubricBuilderTestResultState />);
+    expect(await screen.findByText("Tested on: Refund reply")).toBeInTheDocument();
+    expect(screen.getByText("Tested content")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Support reply rubric, tested" })).toBeInTheDocument();
+    expect(screen.queryByText(/This result is for/)).toBeNull();
+    result.unmount();
+
+    const stale = render(<RubricBuilderStaleTestState />);
+    expect(await screen.findByText("This result is for an earlier version of the rubric.")).toBeInTheDocument();
+    expect(await screen.findByText("This result is for an earlier version of this sample.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("This result is for Refund reply, not the sample now selected.")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Tested on: Refund reply")).toBeInTheDocument();
+    stale.unmount();
+
+    const rejectedTest = render(<RubricBuilderRejectedTestState />);
+    expect(await screen.findByText("The test failed: The synthetic judge is offline.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Label, criterion 1" })).toHaveValue("Accuracy");
+    rejectedTest.unmount();
+
+    render(<RubricBuilderRejectedSaveState />);
+    expect(await screen.findByText("Couldn't save the rubric. Your changes are still here.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Label, criterion 1" })).toHaveValue("Accuracy");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("lists ten states for Rubric Builder, with unique ids", () => {
+    const states = componentDocs["rubric-builder"].states ?? [];
+    expect(states).toHaveLength(10);
+    expect(new Set(states.map((state) => state.id)).size).toBe(10);
   });
 
   it("lists seven states for Confidence Rating, with unique ids", () => {

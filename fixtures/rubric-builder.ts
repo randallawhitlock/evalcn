@@ -85,6 +85,35 @@ const levels: Readonly<Record<string, number>> = {
   "terse-reply": 0.25,
 };
 
+/** The answers the fake judge gives a sample, the same every time. A pure function of its two arguments. */
+export function rubricTestAnswers(rubric: Rubric, sample: RubricTestSample): RubricTestResult {
+  const level = Object.prototype.hasOwnProperty.call(levels, sample.id) ? levels[sample.id] : 0.5;
+  return {
+    criteria: rubric.criteria.map((criterion) => {
+      const rationale = `Synthetic answer for ${sample.label}.`;
+      if (criterion.kind === "numeric") {
+        const value = Math.min(
+          criterion.max,
+          Math.max(criterion.min, Math.round(criterion.min + (criterion.max - criterion.min) * level)),
+        );
+        return { criterionId: criterion.id, answer: { status: "scored", value }, rationale };
+      }
+      if (criterion.kind === "boolean") {
+        return { criterionId: criterion.id, answer: { status: "scored", value: level >= 0.5 }, rationale };
+      }
+      const index = Math.min(
+        criterion.options.length - 1,
+        Math.round((1 - level) * (criterion.options.length - 1)),
+      );
+      return {
+        criterionId: criterion.id,
+        answer: { status: "scored", value: criterion.options[index].value },
+        rationale,
+      };
+    }),
+  };
+}
+
 /**
  * A stand-in for your own judge. After 300 ms it answers every criterion of
  * the rubric it is given, the same way every time, and it rejects for the
@@ -100,34 +129,7 @@ export function fakeRubricTest(
         reject(new Error("The synthetic judge is offline."));
         return;
       }
-      const level = Object.prototype.hasOwnProperty.call(levels, sample.id)
-        ? levels[sample.id]
-        : 0.5;
-      resolve({
-        criteria: rubric.criteria.map((criterion) => {
-          const rationale = `Synthetic answer for ${sample.label}.`;
-          if (criterion.kind === "numeric") {
-            const value = Math.min(
-              criterion.max,
-              Math.max(criterion.min, Math.round(criterion.min + (criterion.max - criterion.min) * level)),
-            );
-            return { criterionId: criterion.id, answer: { status: "scored", value }, rationale };
-          }
-          if (criterion.kind === "boolean") {
-            return {
-              criterionId: criterion.id,
-              answer: { status: "scored", value: level >= 0.5 },
-              rationale,
-            };
-          }
-          const index = Math.min(criterion.options.length - 1, Math.round((1 - level) * (criterion.options.length - 1)));
-          return {
-            criterionId: criterion.id,
-            answer: { status: "scored", value: criterion.options[index].value },
-            rationale,
-          };
-        }),
-      });
+      resolve(rubricTestAnswers(rubric, sample));
     }, 300);
   });
 }

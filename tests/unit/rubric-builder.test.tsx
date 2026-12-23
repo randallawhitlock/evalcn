@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { existingRubricFixture } from "../../fixtures/rubric-builder";
 import { axe } from "jest-axe";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1212,6 +1213,19 @@ describe("RubricBuilder confirmations", () => {
     await user.selectOptions(typeSelect(), "Choice");
     expect(dialog()).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("RubricBuilder markup", () => {
+  it("doesn't put a draft's random key in any attribute, so server and client markup agree", () => {
+    // Two drafts of the same rubric differ only in their keys. Server rendering makes one and the client another.
+    const first = render(<Harness onSubmit={vi.fn()} initial={rubricToBuilderValue(existingRubricFixture)} />);
+    // useId counts up across renders, so only the keys can differ once those are masked.
+    const mask = (html: string) => html.replace(/«r[0-9a-z]*»/g, "ID");
+    const markup = mask(first.container.innerHTML);
+    first.unmount();
+    const second = render(<Harness onSubmit={vi.fn()} initial={rubricToBuilderValue(existingRubricFixture)} />);
+    expect(mask(second.container.innerHTML)).toBe(markup);
   });
 });
 

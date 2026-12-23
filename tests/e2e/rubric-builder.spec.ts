@@ -114,6 +114,20 @@ test.describe("Rubric Builder", () => {
     await noSidewaysScroll(page);
   });
 
+  test("hydrates without a console error or warning", async ({ page }) => {
+    // A draft's keys are random, so server and client markup differ if one reaches an attribute.
+    const problems: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error" || message.type() === "warning") problems.push(message.text());
+    });
+    page.on("pageerror", (error) => problems.push(error.message));
+    await gotoExample(page, { start: "existing", published: "1", test: "1" });
+    await page.goto("/docs/rubric-builder");
+    await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+    await expect(page.getByRole("alertdialog", { name: "Remove Accuracy?" })).toBeAttached();
+    expect(problems).toEqual([]);
+  });
+
   test("confirms a type change on an existing criterion, names the saved-score impact, and lists it as breaking", async ({
     page,
   }) => {
@@ -388,4 +402,41 @@ test.describe("Rubric Builder", () => {
     await gotoExample(page, { start: "empty", mode: "embedded", theme: "dark" });
     expect((await scan(page)).violations).toEqual([]);
   });
+});
+
+test.describe("Rubric Builder docs page", () => {
+  test("shows every state, says the rubric is invented, and takes neither focus nor scroll on load", async ({
+    page,
+  }) => {
+    await page.goto("/docs/rubric-builder");
+    await expect(page.getByText(/not benchmark results/).first()).toBeVisible();
+
+    // The scripted states have run: a confirmation, three test outcomes and a save error.
+    await expect(page.getByRole("alertdialog", { name: "Remove Accuracy?" })).toBeAttached();
+    await expect(page.getByText("This result is for an earlier version of this sample.")).toBeAttached();
+    await expect(page.getByText("This result is for Refund reply, not the sample now selected.")).toBeAttached();
+    await expect(page.getByText("The test failed: The synthetic judge is offline.")).toBeAttached();
+    await expect(page.getByText("Couldn't save the rubric. Your changes are still here.", { exact: true })).toBeAttached();
+    // One section of changes from the published rubric on the whole page, in its own state.
+    await expect(page.getByRole("region", { name: "Changes from the published rubric" })).toHaveCount(1);
+
+    const where = await page.evaluate(() => ({
+      scrollY: window.scrollY,
+      focused: document.activeElement === document.body,
+    }));
+    expect(where).toEqual({ scrollY: 0, focused: true });
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
+      test.skip(browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1", FIREFOX_AXE_CRASH);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/docs/rubric-builder");
+      await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+      await expect(page.getByText("Couldn't save the rubric. Your changes are still here.", { exact: true })).toBeAttached();
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations).toEqual([]);
+    });
+  }
 });

@@ -21,6 +21,7 @@ const blurbs: Readonly<Record<string, string>> = {
   "score-delta": "One metric against its baseline, with the verdict in words.",
   "expected-actual": "Two JSON values, field by field, in words.",
   "confidence-rating": "How sure the reviewer is, with a reason when it matters.",
+  "rubric-builder": "Write the rubric, and see what a revision does to saved scores.",
 };
 
 export function ComponentIndex() {
