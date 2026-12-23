@@ -54,7 +54,8 @@ test.describe("Eval Run Summary", () => {
   });
 
   test("keeps every count label whole at 384px", async ({ page }) => {
-    await page.setViewportSize({ width: 384, height: 800 });
+    // Wider than the container, so page padding can't shrink it below the 384px breakpoint.
+    await page.setViewportSize({ width: 600, height: 800 });
     await gotoExample(page, { baseline: "1", width: "384" });
     for (const name of ["Cases", "Passed", "Failed", "Errored", "Skipped"]) {
       const term = page.getByRole("term").filter({ hasText: new RegExp(`^${name}$`) });

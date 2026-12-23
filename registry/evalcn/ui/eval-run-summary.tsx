@@ -270,29 +270,27 @@ export function EvalRunSummary(props: EvalRunSummaryProps): React.JSX.Element {
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @2xl:grid-cols-3">
-        <div className="min-w-0 space-y-1">
-          {dataset.status === "different" ? (
-            <NotComparedTile
-              label="Pass rate"
-              valueText={passRate === null ? "No result" : formatShare(passRate)}
-              reasons={["Not compared: the runs used different datasets."]}
-              className="h-auto"
-            />
-          ) : (
-            <ScoreDelta
-              layout="tile"
-              label="Pass rate"
-              kind="share"
-              direction="higher-is-better"
-              value={passRate}
-              baseline={model.baseline?.passRate ?? null}
-              tolerance={passRateTolerance}
-              className={cn(WRAP, "h-auto")}
-            />
-          )}
-          <p className="px-4 text-sm text-muted-foreground">{formula}</p>
-        </div>
+      <div className="grid grid-cols-1 gap-x-3 gap-y-1 @sm:grid-cols-2 @2xl:grid-cols-3">
+        {dataset.status === "different" ? (
+          <NotComparedTile
+            label="Pass rate"
+            valueText={passRate === null ? "No result" : formatShare(passRate)}
+            reasons={["Not compared: the runs used different datasets."]}
+            className="h-auto"
+          />
+        ) : (
+          <ScoreDelta
+            layout="tile"
+            label="Pass rate"
+            kind="share"
+            direction="higher-is-better"
+            value={passRate}
+            baseline={model.baseline?.passRate ?? null}
+            tolerance={passRateTolerance}
+            className={cn(WRAP, "h-auto")}
+          />
+        )}
+        <p className="px-4 text-sm text-muted-foreground @sm:self-center @sm:px-0 @2xl:col-span-2">{formula}</p>
       </div>
 
       {model.paired.length > 0 ? (
