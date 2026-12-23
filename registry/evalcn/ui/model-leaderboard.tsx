@@ -205,7 +205,7 @@ export function ModelLeaderboard({
           ) : null}
         </div>
       ) : null}
-      <div className="overflow-x-auto" role="region" aria-labelledby={captionId} tabIndex={0}>
+      <div className={cn("overflow-x-auto", focusRing)} role="region" aria-labelledby={captionId} tabIndex={0}>
         <table className="w-full border-collapse text-sm">
           <caption
             id={captionId}

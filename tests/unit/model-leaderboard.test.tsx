@@ -263,6 +263,11 @@ describe("ModelLeaderboard", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  it("gives the focusable scroll region a visible focus ring", () => {
+    render(<ModelLeaderboard {...base} />);
+    expect(screen.getByRole("region")).toHaveClass("focus-visible:ring-2", "focus-visible:ring-ring");
+  });
+
   it("alerts on malformed entries instead of throwing", () => {
     const bad = entries.map((e) => (e.id === "b" ? { ...e, metrics: null, sampleCount: "5" } : e)) as unknown as LeaderboardEntry[];
     render(<ModelLeaderboard {...base} entries={bad} />);

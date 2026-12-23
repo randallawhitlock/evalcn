@@ -1146,7 +1146,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
             onSelect={handleTextareaSelect}
             onKeyDown={handleTextareaKeyDown}
             className={cn(
-              "block min-h-40 w-full resize-y rounded-lg border bg-background p-3 text-sm leading-7 whitespace-pre-wrap break-words",
+              "block min-h-40 w-full resize-y rounded-lg border border-input bg-background p-3 text-sm leading-7 whitespace-pre-wrap break-words",
               focusRing,
             )}
           />
