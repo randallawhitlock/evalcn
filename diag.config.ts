@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 const v = process.env.VARIANT;
 export default defineConfig({
-  testDir: "./tests/e2e", testMatch: /diag-.*\.spec\.ts/, fullyParallel: true, retries: 0,
+  testDir: "./tests/e2e", testMatch: /diag-(min|axe)\.spec\.ts/, fullyParallel: true, retries: 0,
   workers: v === "workers1" ? 1 : 2, reporter: "line",
   use: {
     baseURL: "http://localhost:3000",

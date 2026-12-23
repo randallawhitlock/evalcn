@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        prefs: [base, workers1, nodevice, traceoff, nojit]
+        prefs: [base]
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -40,7 +40,11 @@ jobs:
           ls -la /tmp/cores | head; sudo dmesg | grep -i "segfault\|traps" | tail -12
           sudo apt-get install -y gdb >/dev/null
           FF=$(ls -d ~/.cache/ms-playwright/firefox-*/firefox)
-          for c in $(sudo ls -d /tmp/cores/core.* 2>/dev/null | head -4); do
+          grep "\[diag\] anchored" /tmp/out.log | sort | uniq -c
+          file $FF/libxul.so; cat $FF/application.ini | head -20; ls $FF | head -40
+          sudo chmod a+r /tmp/cores/*; i=0
+          for c in /tmp/cores/*; do i=$((i+1)); mv "$c" /tmp/cores/dump$i; done
+          for c in $(ls -rt /tmp/cores/dump* | head -8); do
             echo "=== $c"
-            sudo gdb -batch -ex "set pagination off" -ex "p \$_siginfo._sifields._sigfault" -ex "info registers" -ex "x/12i \$pc-24" -ex "bt 50" -ex "info sharedlibrary xul" $FF/firefox $c 2>&1 | grep -v "New LWP\|^warning" | head -130
+            gdb -batch -ex "set pagination off" -ex "p \$_siginfo._sifields._sigfault" -ex "info registers" -ex "x/14i \$pc-28" -ex "bt 45" -ex "info sharedlibrary xul" $FF/firefox $c 2>&1 | grep -v "New LWP\|^warning" | head -130
           done
