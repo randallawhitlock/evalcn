@@ -797,7 +797,10 @@ describe("untyped drafts", () => {
       label: "",
       criteria: [{ ...numericDraft(), kind: "sparkly" }] as unknown as readonly CriterionDraft[],
     });
-    expect(invalid(unknown).length).toBeGreaterThan(0);
+    // On the Type field, not as a choice with too few options.
+    expect(invalid(unknown).map(({ code, field }) => ({ code, field }))).toEqual([
+      { code: "invalid-kind", field: "kind" },
+    ]);
     const nulled = getRubricBuilderCompletion({
       id: "r",
       label: "",

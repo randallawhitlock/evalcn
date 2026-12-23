@@ -251,7 +251,7 @@ function listOf(x: unknown): readonly unknown[] {
 /**
  * Reads a value from an untyped caller as a well-formed draft, without throwing. A non-array container reads
  * as empty. A null entry, or an anchor or option that isn't an object, becomes a blank one, which the scorer
- * then reports. An unknown kind becomes a choice with no options, which is reported too.
+ * then reports. An unknown kind stays as it is, with no options, and the scorer reports it.
  * The casts are the point: the input is not trusted to match its type.
  */
 function sanitizeValue(value: RubricBuilderValue): RubricBuilderValue {
@@ -267,7 +267,7 @@ function sanitizeValue(value: RubricBuilderValue): RubricBuilderValue {
     }
     if (criterion.kind === "boolean") return criterion;
     if (criterion.kind !== "categorical") {
-      return { ...(entry as unknown as CriterionDraftBase), kind: "categorical", scored: false, options: [] };
+      return { ...(entry as unknown as Extract<CriterionDraft, { kind: "categorical" }>), scored: false, options: [] };
     }
     const options = listOf(entry.options).map((o) =>
       isRecord(o) ? (o as unknown as OptionDraft) : newOptionDraft(),
@@ -508,7 +508,8 @@ function buildRubric(value: RubricBuilderValue): Built {
     );
     return {
       ...common,
-      kind: "categorical",
+      // Not the literal: an untyped caller's unknown kind reaches the scorer, which rejects it.
+      kind: draft.kind,
       options: draft.options.map((o, index) => {
         const optionValue = textOf(o.value);
         if (
