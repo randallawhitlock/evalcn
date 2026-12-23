@@ -34,6 +34,7 @@ import { ScoreDeltaExample } from "../score-delta-example";
 import { ExpectedActualExample } from "../expected-actual-example";
 import { expectedActualFixtures } from "../../../fixtures/expected-actual";
 import { ConfidenceRatingExample } from "../confidence-rating-example";
+import { RubricBuilderExample } from "../rubric-builder-example";
 import { ModelLeaderboardExample } from "../model-leaderboard-example";
 import { ReviewQueueExample } from "../review-queue-example";
 import { RubricScorerExample } from "../rubric-scorer-example";
@@ -154,6 +155,18 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  *                                       label; default default
  *   slow=1                              alone only: saving takes a moment
  * Saved decisions show as JSON in data-testid="saved".
+ *
+ * rubric-builder accepts width, theme and:
+ *   start=empty|existing                an empty draft, or the existing rubric
+ *                                       of fixtures/rubric-builder.ts; default empty
+ *   mode=form|embedded                  embedded has no form or Save, and shows
+ *                                       its problems; default form
+ *   test=1                              adds the test group with a fake judge
+ *   published=1                         passes the existing rubric as the
+ *                                       published one
+ * The last saved rubric shows as JSON in data-testid="saved-rubric", the
+ * revision it was saved with in data-testid="saved-revision", and the number
+ * of saves in data-testid="save-count".
  */
 
 const slugs = [
@@ -168,6 +181,7 @@ const slugs = [
   "span-annotator",
   "score-delta",
   "confidence-rating",
+  "rubric-builder",
 ] as const;
 
 // Only the slugs above exist; any other path is a 404.
@@ -189,6 +203,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "span-annotator": "Span Annotator example",
   "score-delta": "Score Delta example",
   "confidence-rating": "Confidence Rating example",
+  "rubric-builder": "Rubric Builder example",
 };
 
 export async function generateMetadata({
@@ -281,6 +296,7 @@ export default async function ExamplePage({
   if (slug === "span-annotator") return <SpanAnnotatorPage query={query} />;
   if (slug === "score-delta") return <ScoreDeltaPage query={query} />;
   if (slug === "confidence-rating") return <ConfidenceRatingPage query={query} />;
+  if (slug === "rubric-builder") return <RubricBuilderPage query={query} />;
 
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -572,6 +588,36 @@ function ScoreDeltaPage({ query }: { query: SearchParams }) {
       <ScoreDeltaExample
         width={parseWidth(single(query, "width"))}
         layout={layoutParam}
+      />
+    </main>
+  );
+}
+
+function RubricBuilderPage({ query }: { query: SearchParams }) {
+  const themeParam = single(query, "theme") ?? "light";
+  if (themeParam !== "light" && themeParam !== "dark") notFound();
+  const dark = themeParam === "dark";
+
+  const startParam = single(query, "start") ?? "empty";
+  if (startParam !== "empty" && startParam !== "existing") notFound();
+
+  const modeParam = single(query, "mode") ?? "form";
+  if (modeParam !== "form" && modeParam !== "embedded") notFound();
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Rubric Builder example</h1>
+
+      <RubricBuilderExample
+        width={parseWidth(single(query, "width"))}
+        start={startParam}
+        mode={modeParam}
+        test={parseFlag(single(query, "test"))}
+        published={parseFlag(single(query, "published"))}
       />
     </main>
   );

@@ -34,6 +34,7 @@ const SINCE: Record<string, string> = {
   "score-delta": "0.6.0",
   "expected-actual": "0.6.0",
   "confidence-rating": "0.7.0",
+  "rubric-builder": "0.7.0",
 };
 
 describe("registry.json items", () => {
@@ -49,6 +50,7 @@ describe("registry.json items", () => {
       "score-delta",
       "expected-actual",
       "confidence-rating",
+      "rubric-builder",
     ]);
   });
 
@@ -119,6 +121,8 @@ describe("registry.json items", () => {
       "pairwise-compare",
       "rubric-scorer",
       "review-queue",
+      // Rubric Builder carries the same two Rubric Scorer files, and needs nothing more.
+      "rubric-builder",
     ]);
     for (const item of carried) {
       for (const dependency of item.dependencies ?? []) {
@@ -129,6 +133,23 @@ describe("registry.json items", () => {
           dependency,
         );
       }
+    }
+  });
+
+  it("installs Rubric Builder with Rubric Scorer's two files, unchanged and at their own paths", () => {
+    const block = registry.items.find((item) => item.name === "rubric-builder");
+    const scorer = registry.items.find((item) => item.name === "rubric-scorer");
+    expect(block?.type).toBe("registry:block");
+    expect(block?.dependencies).toEqual([]);
+    expect(block?.registryDependencies).toEqual(["utils"]);
+    expect(block?.files.map((file) => basename(file.path))).toEqual([
+      "rubric-builder.tsx",
+      "rubric-builder-state.ts",
+      "rubric-scorer.tsx",
+      "rubric-scorer-scoring.ts",
+    ]);
+    for (const file of scorer?.files ?? []) {
+      expect(block?.files, file.path).toContainEqual(file);
     }
   });
 });
