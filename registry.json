@@ -257,6 +257,49 @@
       ],
       "categories": ["evaluation", "ai"],
       "meta": { "since": "0.7.0" }
+    },
+    {
+      "name": "eval-run-summary",
+      "type": "registry:block",
+      "title": "Eval Run Summary",
+      "author": "evalcn",
+      "description": "One evaluation run against an optional baseline: case counts, a pass rate computed with the formula you pick, and your own metrics, each shown as a Score Delta when the runs are comparable and with the reason in words when they aren't.",
+      "dependencies": [],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "registry/evalcn/ui/eval-run-summary.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/eval-run-summary.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/eval-run-summary-state.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/eval-run-summary-state.ts"
+        },
+        {
+          "path": "registry/evalcn/ui/score-delta.tsx",
+          "type": "registry:component",
+          "target": "@components/evalcn/score-delta.tsx"
+        },
+        {
+          "path": "registry/evalcn/ui/score-delta-state.ts",
+          "type": "registry:component",
+          "target": "@components/evalcn/score-delta-state.ts"
+        }
+      ],
+      "cssVars": {
+        "light": {
+          "evalcn-delta-better": "oklch(0.45 0.12 150)",
+          "evalcn-delta-worse": "oklch(0.5 0.17 27)"
+        },
+        "dark": {
+          "evalcn-delta-better": "oklch(0.78 0.13 150)",
+          "evalcn-delta-worse": "oklch(0.72 0.15 27)"
+        }
+      },
+      "categories": ["evaluation", "ai"],
+      "meta": { "since": "0.8.0" }
     }
   ]
 }

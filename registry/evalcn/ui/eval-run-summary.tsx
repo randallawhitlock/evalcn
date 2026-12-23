@@ -152,7 +152,7 @@ const SEGMENTS: ReadonlyArray<{ field: keyof EvalRunCounts; label: string; class
     className: "",
     style: { backgroundImage: "radial-gradient(var(--foreground) 1px, transparent 1.5px)", backgroundSize: "5px 5px" },
   },
-  { field: "skipped", label: "Skipped", className: "bg-muted" },
+  { field: "skipped", label: "Skipped", className: "bg-muted-foreground/40" },
 ];
 
 function CountsBar({ counts, cases }: { counts: EvalRunCounts; cases: number }): React.JSX.Element {

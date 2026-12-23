@@ -15,6 +15,7 @@ interface RegistryItem {
   dependencies?: string[];
   registryDependencies?: string[];
   meta?: { since?: string };
+  cssVars?: Record<string, Record<string, string>>;
   files: RegistryFile[];
 }
 
@@ -34,6 +35,7 @@ const SINCE: Record<string, string> = {
   "score-delta": "0.6.0",
   "expected-actual": "0.6.0",
   "confidence-rating": "0.7.0",
+  "eval-run-summary": "0.8.0",
 };
 
 describe("registry.json items", () => {
@@ -49,6 +51,7 @@ describe("registry.json items", () => {
       "score-delta",
       "expected-actual",
       "confidence-rating",
+      "eval-run-summary",
     ]);
   });
 
@@ -130,5 +133,21 @@ describe("registry.json items", () => {
         );
       }
     }
+  });
+
+  it("installs Eval Run Summary with Score Delta's files and the same colors", () => {
+    const block = registry.items.find((item) => item.name === "eval-run-summary");
+    const scoreDelta = registry.items.find((item) => item.name === "score-delta");
+    expect(block?.type).toBe("registry:block");
+    expect(block?.dependencies).toEqual([]);
+    expect(block?.registryDependencies).toEqual(["utils"]);
+    expect(block?.files.map((file) => basename(file.path))).toEqual([
+      "eval-run-summary.tsx",
+      "eval-run-summary-state.ts",
+      "score-delta.tsx",
+      "score-delta-state.ts",
+    ]);
+    expect(block?.cssVars).toBeDefined();
+    expect(block?.cssVars).toEqual(scoreDelta?.cssVars);
   });
 });
