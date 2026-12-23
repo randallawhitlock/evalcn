@@ -57,6 +57,10 @@ describe("RubricScorer type exports", () => {
     const never = () => {
       const code: RubricIssueCode = "empty-label";
       const field: RubricIssueField = "true-score";
+      const directionCode: RubricIssueCode = "invalid-direction";
+      const directionField: RubricIssueField = "direction";
+      const kindCode: RubricIssueCode = "invalid-kind";
+      const kindField: RubricIssueField = "kind";
       const issue: RubricIssue = { code, criterionId: "a", message: "", criterionIndex: 0, field };
       const answerCode: AnswerIssueCode = "out-of-range";
       const answerIssue: AnswerIssue = { code: answerCode, criterionId: "a", message: "" };
@@ -70,7 +74,7 @@ describe("RubricScorer type exports", () => {
       const score: RubricScore = { status: "scored", criteria: [criterion], aggregate: null, provisional: true };
       // @ts-expect-error not a field a rubric issue can point at
       const badField: RubricIssueField = "rationale";
-      void [issue, answerIssue, score, badField];
+      void [issue, answerIssue, score, badField, directionCode, directionField, kindCode, kindField];
     };
     void never;
   });

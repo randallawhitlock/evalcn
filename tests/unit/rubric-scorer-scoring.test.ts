@@ -916,3 +916,82 @@ describe("untyped ids", () => {
     }
   });
 });
+
+describe("untyped rubric shapes", () => {
+  const issuesOf = (criterion: unknown) => {
+    const result = validateRubric({ id: "r", criteria: [criterion] } as unknown as Rubric);
+    return result.valid ? [] : result.issues;
+  };
+
+  it.each([undefined, null, "higher", "Lower-is-better"])(
+    "rejects the numeric direction %s instead of scoring it higher-is-better",
+    (direction) => {
+      const criterion = { id: "a", kind: "numeric", label: "A", min: 0, max: 1, direction };
+      expect(issuesOf(criterion)).toEqual([
+        expect.objectContaining({
+          code: "invalid-direction",
+          criterionId: "a",
+          criterionIndex: 0,
+          field: "direction",
+          message: expect.stringContaining(String(direction)),
+        }),
+      ]);
+      const rubric = { id: "r", criteria: [criterion] } as unknown as Rubric;
+      expect(
+        scoreRubric(rubric, { a: { answer: { status: "scored", value: 1 }, rationale: "" } }).status,
+      ).toBe("invalid-rubric");
+    },
+  );
+
+  it.each([undefined, null, "text", "toString"])("rejects the kind %s", (kind) => {
+    expect(issuesOf({ id: "a", kind, label: "A", options: [] })).toEqual([
+      expect.objectContaining({
+        code: "invalid-kind",
+        criterionId: "a",
+        criterionIndex: 0,
+        field: "kind",
+      }),
+    ]);
+  });
+
+  it.each([undefined, null, "ab", { length: 2 }])(
+    "rejects categorical options that are not a list: %s",
+    (options) => {
+      expect(issuesOf({ id: "a", kind: "categorical", label: "A", options })).toEqual([
+        expect.objectContaining({ code: "too-few-options", criterionIndex: 0 }),
+      ]);
+    },
+  );
+
+  it("treats null boolean scores as no mapping", () => {
+    const rubric = {
+      id: "r",
+      criteria: [{ id: "a", kind: "boolean", label: "A", scores: null }],
+    } as unknown as Rubric;
+    expect(validateRubric(rubric)).toEqual({ valid: true });
+    expect(
+      scoreRubric(rubric, { a: { answer: { status: "scored", value: true }, rationale: "" } }),
+    ).toMatchObject({ status: "scored", aggregate: null });
+  });
+
+  it.each([" ", "\t\n", null, 3])("rejects the blank option value %j", (value) => {
+    expect(
+      issuesOf({
+        id: "a",
+        kind: "categorical",
+        label: "A",
+        options: [
+          { value: "x", label: "X" },
+          { value, label: "Y" },
+        ],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        code: "empty-option-value",
+        criterionIndex: 0,
+        field: "option-value",
+        index: 1,
+      }),
+    ]);
+  });
+});

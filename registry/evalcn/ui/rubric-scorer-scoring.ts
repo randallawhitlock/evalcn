@@ -133,7 +133,9 @@ export type RubricIssueCode =
   | "duplicate-option-value"
   | "partial-mapping"
   | "mapping-out-of-range"
-  | "empty-label";
+  | "empty-label"
+  | "invalid-direction"
+  | "invalid-kind";
 
 /** The part of a criterion an issue is about. */
 export type RubricIssueField =
@@ -151,7 +153,9 @@ export type RubricIssueField =
   | "true-label"
   | "false-label"
   | "true-score"
-  | "false-score";
+  | "false-score"
+  | "direction"
+  | "kind";
 
 export interface RubricIssue {
   code: RubricIssueCode;
@@ -271,7 +275,7 @@ function validateNumericCriterion(
   criterion: NumericCriterion,
   report: Report,
 ): void {
-  const { id, min, max, step, anchors } = criterion;
+  const { id, min, max, step, anchors, direction } = criterion;
   const boundsFinite = Number.isFinite(min) && Number.isFinite(max);
   if (!boundsFinite) {
     report(
@@ -291,6 +295,13 @@ function validateNumericCriterion(
       "range-too-wide",
       `Criterion "${id}": the range from min (${min}) to max (${max}) is too wide to score; max - min must be a finite number.`,
       { field: "max" },
+    );
+  }
+  if (direction !== "higher-is-better" && direction !== "lower-is-better") {
+    report(
+      "invalid-direction",
+      `Criterion "${id}": direction (${String(direction)}) must be "higher-is-better" or "lower-is-better".`,
+      { field: "direction" },
     );
   }
   if (step !== undefined && !(Number.isFinite(step) && step > 0)) {
@@ -348,7 +359,8 @@ function validateBooleanCriterion(
       });
     }
   }
-  if (scores === undefined) return;
+  // Untyped callers can pass null, which means no mapping, as undefined does.
+  if (scores === undefined || scores === null) return;
   const mapped = [scores.true, scores.false];
   if (mapped.some((s) => s === undefined || s === null)) {
     report(
@@ -375,6 +387,13 @@ function validateCategoricalCriterion(
   report: Report,
 ): void {
   const { id, options } = criterion;
+  if (!Array.isArray(options)) {
+    report(
+      "too-few-options",
+      `Criterion "${id}": options must be a list of at least 2 options.`,
+    );
+    return;
+  }
   if (options.length < 2) {
     report(
       "too-few-options",
@@ -383,7 +402,7 @@ function validateCategoricalCriterion(
   }
   const seen = new Set<string>();
   options.forEach((option, index) => {
-    if (option.value === "") {
+    if (isBlank(option.value)) {
       report(
         "empty-option-value",
         `Criterion "${id}": option "${option.label}" has an empty value.`,
@@ -498,8 +517,16 @@ export function validateRubric(rubric: Rubric): RubricValidation {
       validateNumericCriterion(criterion, report);
     } else if (criterion.kind === "boolean") {
       validateBooleanCriterion(criterion, report);
-    } else {
+    } else if (criterion.kind === "categorical") {
       validateCategoricalCriterion(criterion, report);
+    } else {
+      // Only untyped data gets here.
+      const { id, kind } = criterion as { id: unknown; kind: unknown };
+      report(
+        "invalid-kind",
+        `Criterion "${String(id)}": kind (${String(kind)}) must be "numeric", "boolean" or "categorical".`,
+        { field: "kind" },
+      );
     }
   });
   return issues.length === 0 ? { valid: true } : { valid: false, issues };

@@ -667,3 +667,31 @@ describe("RubricScorer ids named like Object.prototype members", () => {
     });
   }
 });
+
+describe("RubricScorer with untyped rubric shapes", () => {
+  const nullScores = {
+    id: "r",
+    criteria: [{ id: "a", kind: "boolean", label: "Cites", scores: null }],
+  } as unknown as Rubric;
+
+  it("marks a boolean with null scores as not part of the aggregate", () => {
+    render(<Harness rubric={nullScores} />);
+    expect(screen.getByText(/Not part of the aggregate/)).toBeInTheDocument();
+    cleanup();
+    render(<RubricScorerResult rubric={nullScores} value={{}} />);
+    expect(screen.getByText("Not part of the aggregate")).toBeInTheDocument();
+  });
+
+  it("shows an alert, not a crash, for an unknown kind and options that are not a list", () => {
+    const bad = {
+      id: "r",
+      criteria: [
+        { id: "a", kind: "slider", label: "A" },
+        { id: "b", kind: "categorical", label: "B", options: null },
+      ],
+    } as unknown as Rubric;
+    render(<Harness rubric={bad} />);
+    expect(within(screen.getByRole("alert")).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+});

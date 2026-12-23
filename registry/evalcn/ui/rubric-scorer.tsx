@@ -258,7 +258,8 @@ function isUnmapped(criterion: RubricCriterion): boolean {
     case "numeric":
       return false;
     case "boolean":
-      return criterion.scores === undefined;
+      // Untyped data can carry null, which the scoring reads as no mapping.
+      return criterion.scores === undefined || criterion.scores === null;
     case "categorical":
       return criterion.options.some((option) => option.score === undefined);
   }

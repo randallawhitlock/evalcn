@@ -472,12 +472,15 @@ type RubricIssueCode =
   | "duplicate-option-value"
   | "partial-mapping"
   | "mapping-out-of-range"
-  | "empty-label";
+  | "empty-label"
+  | "invalid-direction"
+  | "invalid-kind";
 
 type RubricIssueField =
   | "id" | "label" | "weight" | "min" | "max" | "step"
   | "anchor-value" | "anchor-label" | "option-value" | "option-label"
-  | "option-score" | "true-label" | "false-label" | "true-score" | "false-score";
+  | "option-score" | "true-label" | "false-label" | "true-score" | "false-score"
+  | "direction" | "kind";
 
 interface RubricIssue {
   code: RubricIssueCode;
