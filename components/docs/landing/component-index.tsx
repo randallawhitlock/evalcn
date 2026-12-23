@@ -20,6 +20,7 @@ const blurbs: Readonly<Record<string, string>> = {
   "model-leaderboard": "Your ranks, with intervals and sample counts.",
   "score-delta": "One metric against its baseline, with the verdict in words.",
   "expected-actual": "Two JSON values, field by field, in words.",
+  "eval-run-summary": "A run's counts and metrics against a baseline.",
   "confidence-rating": "How sure the reviewer is, with a reason when it matters.",
   "rubric-builder": "Write the rubric, and see what a revision does to saved scores.",
 };

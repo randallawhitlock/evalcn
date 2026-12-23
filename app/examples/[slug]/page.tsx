@@ -30,6 +30,7 @@ import {
 } from "../pairwise-compare-list-example";
 import { HumanReviewWorkbenchExample } from "../human-review-workbench-example";
 import { EvalMatrixExample } from "../eval-matrix-example";
+import { EvalRunSummaryExample } from "../eval-run-summary-example";
 import { ScoreDeltaExample } from "../score-delta-example";
 import { ExpectedActualExample } from "../expected-actual-example";
 import { expectedActualFixtures } from "../../../fixtures/expected-actual";
@@ -167,6 +168,14 @@ import { SpanAnnotatorExample } from "../span-annotator-example";
  * The last saved rubric shows as JSON in data-testid="saved-rubric", the
  * revision it was saved with in data-testid="saved-revision", and the number
  * of saves in data-testid="save-count".
+ *
+ * eval-run-summary accepts width, theme and:
+ *   baseline=0|1                        whether the run has a baseline; default 1
+ *   errored=fail|exclude                the erroredCases policy; default fail
+ *   dataset=same|different|unconfirmed  same keeps both dataset ids, different
+ *                                       changes the baseline's, unconfirmed
+ *                                       removes it; default same
+ * Fixtures are in fixtures/eval-runs.ts.
  */
 
 const slugs = [
@@ -182,6 +191,7 @@ const slugs = [
   "score-delta",
   "confidence-rating",
   "rubric-builder",
+  "eval-run-summary",
 ] as const;
 
 // Only the slugs above exist; any other path is a 404.
@@ -204,6 +214,7 @@ const titles: Record<(typeof slugs)[number], string> = {
   "score-delta": "Score Delta example",
   "confidence-rating": "Confidence Rating example",
   "rubric-builder": "Rubric Builder example",
+  "eval-run-summary": "Eval Run Summary example",
 };
 
 export async function generateMetadata({
@@ -297,6 +308,7 @@ export default async function ExamplePage({
   if (slug === "score-delta") return <ScoreDeltaPage query={query} />;
   if (slug === "confidence-rating") return <ConfidenceRatingPage query={query} />;
   if (slug === "rubric-builder") return <RubricBuilderPage query={query} />;
+  if (slug === "eval-run-summary") return <EvalRunSummaryPage query={query} />;
 
   const themeParam = single(query, "theme") ?? "light";
   if (themeParam !== "light" && themeParam !== "dark") notFound();
@@ -618,6 +630,38 @@ function RubricBuilderPage({ query }: { query: SearchParams }) {
         mode={modeParam}
         test={parseFlag(single(query, "test"))}
         published={parseFlag(single(query, "published"))}
+      />
+    </main>
+  );
+}
+
+function EvalRunSummaryPage({ query }: { query: SearchParams }) {
+  const themeParam = single(query, "theme") ?? "light";
+  if (themeParam !== "light" && themeParam !== "dark") notFound();
+  const dark = themeParam === "dark";
+
+  const baselineParam = single(query, "baseline") ?? "1";
+  if (baselineParam !== "0" && baselineParam !== "1") notFound();
+
+  const erroredParam = single(query, "errored") ?? "fail";
+  if (erroredParam !== "fail" && erroredParam !== "exclude") notFound();
+
+  const datasetParam = single(query, "dataset") ?? "same";
+  if (datasetParam !== "same" && datasetParam !== "different" && datasetParam !== "unconfirmed") notFound();
+
+  return (
+    <main
+      data-testid="example"
+      className={`${dark ? "dark " : ""}min-h-screen bg-background p-4 text-foreground`}
+      style={{ colorScheme: dark ? "dark" : "light" }}
+    >
+      <h1 className="sr-only">Eval Run Summary example</h1>
+
+      <EvalRunSummaryExample
+        width={parseWidth(single(query, "width"))}
+        baseline={baselineParam === "1"}
+        errored={erroredParam === "fail" ? "count-as-failed" : "exclude"}
+        dataset={datasetParam}
       />
     </main>
   );
