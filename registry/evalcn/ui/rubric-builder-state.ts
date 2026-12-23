@@ -239,6 +239,48 @@ function numberText(n: number | undefined): string {
   return n === undefined ? "" : String(n);
 }
 
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return typeof x === "object" && x !== null;
+}
+
+/** An untyped caller may pass a non-array where a list belongs. It reads as empty. */
+function listOf(x: unknown): readonly unknown[] {
+  return Array.isArray(x) ? x : [];
+}
+
+/**
+ * Reads a value from an untyped caller as a well-formed draft, without throwing. A non-array container reads
+ * as empty. A null entry, or an anchor or option that isn't an object, becomes a blank one, which the scorer
+ * then reports. An unknown kind becomes a choice with no options, which is reported too.
+ * The casts are the point: the input is not trusted to match its type.
+ */
+function sanitizeValue(value: RubricBuilderValue): RubricBuilderValue {
+  const source: Record<string, unknown> = isRecord(value) ? value : {};
+  const criteria = listOf(source.criteria).map((entry): CriterionDraft => {
+    if (!isRecord(entry)) return newCriterionDraft("numeric");
+    const criterion = entry as unknown as CriterionDraft;
+    if (criterion.kind === "numeric") {
+      const anchors = listOf(entry.anchors).map((a) =>
+        isRecord(a) ? (a as unknown as AnchorDraft) : newAnchorDraft(),
+      );
+      return { ...criterion, anchors };
+    }
+    if (criterion.kind === "boolean") return criterion;
+    if (criterion.kind !== "categorical") {
+      return { ...(entry as unknown as CriterionDraftBase), kind: "categorical", scored: false, options: [] };
+    }
+    const options = listOf(entry.options).map((o) =>
+      isRecord(o) ? (o as unknown as OptionDraft) : newOptionDraft(),
+    );
+    return { ...criterion, options };
+  });
+  return {
+    id: textOf(source.id),
+    label: textOf(source.label),
+    criteria,
+  };
+}
+
 export function rubricToBuilderValue(rubric: Rubric): RubricBuilderValue {
   const idCounts = countBy(rubric.criteria.map((c) => c.id));
   const criteria = rubric.criteria.map((c): CriterionDraft => {
@@ -270,6 +312,8 @@ export function rubricToBuilderValue(rubric: Rubric): RubricBuilderValue {
       };
     }
     if (c.kind === "boolean") {
+      // A null mapping, from an untyped caller, counts as absent.
+      const scores = c.scores ?? undefined;
       return {
         ...base,
         kind: "boolean",
@@ -277,16 +321,16 @@ export function rubricToBuilderValue(rubric: Rubric): RubricBuilderValue {
         falseLabel: textOf(c.labels?.false),
         trueDescription: textOf(c.descriptions?.true),
         falseDescription: textOf(c.descriptions?.false),
-        scored: c.scores !== undefined,
-        trueScore: c.scores === undefined ? "1" : String(c.scores.true),
-        falseScore: c.scores === undefined ? "0" : String(c.scores.false),
+        scored: scores !== undefined,
+        trueScore: scores === undefined ? "1" : String(scores.true),
+        falseScore: scores === undefined ? "0" : String(scores.false),
       };
     }
     const valueCounts = countBy(c.options.map((o) => o.value));
     return {
       ...base,
       kind: "categorical",
-      scored: c.options.length > 0 && c.options.every((o) => o.score !== undefined),
+      scored: c.options.some((o) => o.score !== undefined),
       options: c.options.map((o) => ({
         key: createDraftKey(),
         origin: "existing",
@@ -307,14 +351,19 @@ export function rubricToBuilderValue(rubric: Rubric): RubricBuilderValue {
 
 /** The criterion's idLocked flag. */
 export function isIdLocked(value: RubricBuilderValue, criterionKey: string): boolean {
-  return value.criteria.some((c) => c.key === criterionKey && c.idLocked === true);
+  return listOf(value?.criteria).some(
+    (c) => isRecord(c) && c.key === criterionKey && c.idLocked === true,
+  );
 }
 
 /** The option's valueLocked flag. */
 export function isOptionValueLocked(criterion: CriterionDraft, optionKey: string): boolean {
   return (
+    isRecord(criterion) &&
     criterion.kind === "categorical" &&
-    criterion.options.some((o) => o.key === optionKey && o.valueLocked === true)
+    listOf(criterion.options).some(
+      (o) => isRecord(o) && o.key === optionKey && o.valueLocked === true,
+    )
   );
 }
 
@@ -361,9 +410,11 @@ function buildRubric(value: RubricBuilderValue): Built {
     return Number.NaN;
   };
 
-  const drafts = value.criteria;
-  const idCounts = countBy(
-    drafts.map((c) => textOf(c.id)).filter((id) => !isBlankText(id)),
+  const drafts = sanitizeValue(value).criteria;
+  const idCarriers = drafts.map((c) => textOf(c.id)).filter((id) => !isBlankText(id));
+  const idCounts = countBy(idCarriers);
+  const unlockedIdCounts = countBy(
+    drafts.filter((c) => c.idLocked !== true).map((c) => textOf(c.id)),
   );
 
   const criteria = drafts.map((draft, at): RubricCriterion => {
@@ -378,7 +429,12 @@ function buildRubric(value: RubricBuilderValue): Built {
       required: draft.required,
       allowNotApplicable: draft.allowNotApplicable,
     };
-    if (!isBlankText(id) && (idCounts.get(id) ?? 0) > 1 && draft.idLocked !== true) {
+    // A locked carrier is skipped only while another carrier is unlocked and gets the issue instead.
+    if (
+      !isBlankText(id) &&
+      (idCounts.get(id) ?? 0) > 1 &&
+      (draft.idLocked !== true || (unlockedIdCounts.get(id) ?? 0) === 0)
+    ) {
       duplicates.push({
         code: "duplicate-criterion-id",
         criterionKey: draft.key,
@@ -446,12 +502,18 @@ function buildRubric(value: RubricBuilderValue): Built {
     const valueCounts = countBy(
       draft.options.map((o) => textOf(o.value)).filter((v) => v !== ""),
     );
+    const unlockedValueCounts = countBy(
+      draft.options.filter((o) => o.valueLocked !== true).map((o) => textOf(o.value)),
+    );
     return {
       ...common,
       kind: "categorical",
       options: draft.options.map((o, index) => {
         const optionValue = textOf(o.value);
-        if ((valueCounts.get(optionValue) ?? 0) > 1 && o.valueLocked !== true) {
+        if (
+          (valueCounts.get(optionValue) ?? 0) > 1 &&
+          (o.valueLocked !== true || (unlockedValueCounts.get(optionValue) ?? 0) === 0)
+        ) {
           duplicates.push({
             code: "duplicate-option-value",
             criterionKey: draft.key,
@@ -565,8 +627,9 @@ export function getRubricBuilderDecision(value: RubricBuilderValue): Rubric | nu
  *  categorical ones, whatever their weight, or null when the criterion isn't counted, its weight doesn't parse,
  *  or the total is 0. */
 export function getWeightShares(value: RubricBuilderValue): ReadonlyMap<string, number | null> {
+  const criteria = sanitizeValue(value).criteria;
   const weights = new Map<string, number>();
-  for (const c of value.criteria) {
+  for (const c of criteria) {
     const counted = c.kind === "numeric" || c.scored === true;
     if (!counted) continue;
     const w = parseDraftNumber(c.weight);
@@ -577,7 +640,7 @@ export function getWeightShares(value: RubricBuilderValue): ReadonlyMap<string, 
   let sum = 0;
   if (largest > 0) for (const w of weights.values()) sum += w / largest;
   const shares = new Map<string, number | null>();
-  for (const c of value.criteria) {
+  for (const c of criteria) {
     const w = weights.get(c.key);
     shares.set(c.key, w === undefined || largest === 0 ? null : w / largest / sum);
   }

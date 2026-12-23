@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createDraftKey,
@@ -18,7 +18,7 @@ import {
   type RubricBuilderCompletion,
   type RubricBuilderValue,
 } from "@/registry/evalcn/ui/rubric-builder-state";
-import type { Rubric } from "@/registry/evalcn/ui/rubric-scorer-scoring";
+import { validateRubric, type Rubric } from "@/registry/evalcn/ui/rubric-scorer-scoring";
 import {
   decimalRubric,
   invalidRubric,
@@ -96,6 +96,29 @@ function withDefaults(rubric: Rubric) {
       allowNotApplicable: c.allowNotApplicable ?? false,
     })),
   };
+}
+
+function lockedPair() {
+  const base = categoricalDraft();
+  return [
+    { ...base.options[0], value: "x", valueLocked: true },
+    { ...base.options[1], value: "x", valueLocked: true },
+  ];
+}
+/** Shapes an untyped caller could pass. Each must be rejected or handled, never throw. */
+function untypedDrafts(): RubricBuilderValue[] {
+  const cast = (v: unknown) => v as RubricBuilderValue;
+  const crit = numericDraft();
+  return [
+    cast({ id: "r", label: "", criteria: undefined }),
+    cast({ id: "r", label: "", criteria: "nope" }),
+    cast({ id: "r", label: "", criteria: [null] }),
+    cast({ id: "r", label: "", criteria: [undefined, 5, crit] }),
+    cast({ id: "r", label: "", criteria: [{ ...crit, kind: "sparkly" }] }),
+    cast({ id: "r", label: "", criteria: [{ ...crit, anchors: [null, 7] }] }),
+    cast({ id: "r", label: "", criteria: [{ ...categoricalDraft(), options: undefined }] }),
+    cast({ id: "r", label: "", criteria: [{ ...categoricalDraft(), options: [null, "x"] }] }),
+  ];
 }
 
 describe("newCriterionDraft", () => {
@@ -564,11 +587,14 @@ describe("getRubricBuilderCompletion", () => {
       withCriterion(booleanDraft({ scored: true, trueScore: "2" })),
       withCriterion(categoricalDraft({ scored: true })),
       withCriterion(categoricalDraft()),
+      withCriteria([numericDraft({ id: "a", idLocked: true }), numericDraft({ id: "a", idLocked: true })]),
+      withCriterion({ ...categoricalDraft(), options: lockedPair() }),
+      ...untypedDrafts(),
     ];
     for (const draft of drafts) {
-      expect(getRubricBuilderDecision(draft) !== null).toBe(
-        getRubricBuilderCompletion(draft).status === "complete",
-      );
+      const decision = getRubricBuilderDecision(draft);
+      expect(decision !== null).toBe(getRubricBuilderCompletion(draft).status === "complete");
+      if (decision !== null) expect(validateRubric(decision)).toEqual({ valid: true });
     }
   });
 });
@@ -705,15 +731,145 @@ describe("locking", () => {
     ).toEqual([copy.key]);
   });
 
-  it("never unlocks from the current draft: typing over a locked id isn't a thing it recomputes", () => {
+  it("never unlocks from the current draft: changing a locked criterion's id leaves it locked", () => {
     const loaded = rubricToBuilderValue(decimalRubric);
     const key = loaded.criteria[0].key;
     const edited: RubricBuilderValue = {
       ...loaded,
-      criteria: [{ ...loaded.criteria[0], label: "Renamed" }],
+      criteria: [{ ...loaded.criteria[0], id: "something-else" }],
     };
+    expect(edited.criteria[0].id).toBe("something-else");
     expect(isIdLocked(edited, key)).toBe(true);
     expect(isIdLocked(edited, "no-such-key")).toBe(false);
+  });
+
+  it("marks every carrier of a duplicate id when all of them are locked", () => {
+    const a = numericDraft({ id: "a", label: "A", idLocked: true });
+    const b = numericDraft({ id: "a", label: "B", idLocked: true });
+    expect(
+      invalid(getRubricBuilderCompletion(withCriteria([a, b]))).map((i) => [i.code, i.criterionKey]),
+    ).toEqual([
+      ["duplicate-criterion-id", a.key],
+      ["duplicate-criterion-id", b.key],
+    ]);
+    expect(getRubricBuilderDecision(withCriteria([a, b]))).toBeNull();
+  });
+
+  it("marks every carrier of a duplicate option value when all of them are locked", () => {
+    const options = lockedPair();
+    const value = withCriterion({ ...categoricalDraft(), options });
+    expect(invalid(getRubricBuilderCompletion(value)).map((i) => [i.code, i.itemKey])).toEqual([
+      ["duplicate-option-value", options[0].key],
+      ["duplicate-option-value", options[1].key],
+    ]);
+    expect(getRubricBuilderDecision(value)).toBeNull();
+  });
+});
+
+describe("untyped drafts", () => {
+  it("never throws, and never completes for a shape the scorer rejects", () => {
+    for (const draft of untypedDrafts()) {
+      expect(getRubricBuilderCompletion(draft).status).toBe("invalid");
+      expect(getRubricBuilderDecision(draft)).toBeNull();
+      expect(() => getWeightShares(draft)).not.toThrow();
+    }
+  });
+  it("gives an unknown kind and a null entry an explicit issue", () => {
+    const unknown = getRubricBuilderCompletion({
+      id: "r",
+      label: "",
+      criteria: [{ ...numericDraft(), kind: "sparkly" }] as unknown as readonly CriterionDraft[],
+    });
+    expect(invalid(unknown).length).toBeGreaterThan(0);
+    const nulled = getRubricBuilderCompletion({
+      id: "r",
+      label: "",
+      criteria: [null] as unknown as readonly CriterionDraft[],
+    });
+    expect(invalid(nulled).map((i) => i.code)).toEqual(["empty-criterion-id", "empty-label"]);
+  });
+  it("reads a non-array anchors or options as empty", () => {
+    const crit = numericDraft({ anchors: undefined as unknown as readonly [] });
+    expect(getRubricBuilderCompletion(withCriterion(crit))).toEqual({ status: "complete" });
+    const cat = categoricalDraft({ options: undefined as unknown as readonly [] });
+    expect(invalid(getRubricBuilderCompletion(withCriterion(cat))).map((i) => i.code)).toEqual([
+      "too-few-options",
+    ]);
+  });
+  it("isIdLocked and isOptionValueLocked don't throw on bad containers", () => {
+    expect(isIdLocked({ id: "", label: "", criteria: undefined as unknown as readonly [] }, "k")).toBe(false);
+    expect(
+      isOptionValueLocked({ ...categoricalDraft(), options: undefined as unknown as readonly [] }, "k"),
+    ).toBe(false);
+  });
+});
+
+describe("loading edge cases", () => {
+  it("treats boolean scores: null as absent", () => {
+    const rubric = {
+      id: "r",
+      criteria: [{ id: "b", kind: "boolean", label: "B", scores: null }],
+    } as unknown as Rubric;
+    const criterion = rubricToBuilderValue(rubric).criteria[0] as Boolean;
+    expect(criterion).toMatchObject({ scored: false, trueScore: "1", falseScore: "0" });
+  });
+  it("loads a partly mapped categorical as scored, so the blank score shows as not-a-number", () => {
+    const rubric: Rubric = {
+      id: "r",
+      criteria: [
+        {
+          id: "c",
+          kind: "categorical",
+          label: "C",
+          options: [
+            { value: "a", label: "A", score: 1 },
+            { value: "b", label: "B" },
+          ],
+        },
+      ],
+    };
+    const value = rubricToBuilderValue(rubric);
+    const criterion = value.criteria[0] as Categorical;
+    expect(criterion.scored).toBe(true);
+    expect(invalid(getRubricBuilderCompletion(value)).map((i) => [i.code, i.field, i.itemKey])).toEqual([
+      ["not-a-number", "option-score", criterion.options[1].key],
+    ]);
+  });
+  it("treats an option value '__proto__' as an ordinary value", () => {
+    const rubric: Rubric = {
+      id: "r",
+      criteria: [
+        {
+          id: "c",
+          kind: "categorical",
+          label: "C",
+          options: [
+            { value: "__proto__", label: "Proto" },
+            { value: "other", label: "Other" },
+          ],
+        },
+      ],
+    };
+    const value = rubricToBuilderValue(rubric);
+    const criterion = value.criteria[0] as Categorical;
+    expect(criterion.options.map((o) => isOptionValueLocked(criterion, o.key))).toEqual([true, true]);
+    expect(getRubricBuilderDecision(value)).toEqual(withDefaults(rubric));
+  });
+});
+
+describe("createDraftKey", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("falls back to a counter when crypto.randomUUID is missing", () => {
+    vi.stubGlobal("crypto", undefined);
+    const a = createDraftKey();
+    const b = createDraftKey();
+    expect(a).toMatch(/^draft-\d+$/);
+    expect(b).toMatch(/^draft-\d+$/);
+    expect(a).not.toBe(b);
+  });
+  it("uses randomUUID when there is one", () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "fixed-uuid" });
+    expect(createDraftKey()).toBe("fixed-uuid");
   });
 });
 
@@ -777,5 +933,8 @@ describe("slugFromLabel", () => {
   });
   it("cuts to 64 characters", () => {
     expect(slugFromLabel("a".repeat(100))).toBe("a".repeat(64));
+  });
+  it("trims a hyphen the cut leaves at the end", () => {
+    expect(slugFromLabel(`${"a".repeat(63)} b`)).toBe("a".repeat(63));
   });
 });
