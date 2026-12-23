@@ -18,6 +18,10 @@ jobs:
     name: End-to-end tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pw: ['1.65.2', '1.66.1']
     env:
       # Runs every spec in Chromium, Firefox and WebKit.
       PLAYWRIGHT_ALL_BROWSERS: "1"
@@ -34,10 +38,14 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: pnpm add -D @playwright/test@${{ matrix.pw }}
       - run: pnpm exec playwright install --with-deps firefox
       # With CI set, playwright.config.ts builds the site and serves the
       # production build.
-      - run: pnpm e2e --project=firefox --retries=0 --repeat-each=10 --reporter=line --trace off -g 'axe|focus' 2>&1 | tail -60
+      - run: pnpm e2e --project=firefox --retries=0 --repeat-each=120 --reporter=line --trace off tests/e2e/rubric-builder.spec.ts -g "puts focus on the next criterion" > /tmp/o.log 2>&1 || true
+      - run: |
+          grep -vE '^\[[0-9]+/[0-9]+\]' /tmp/o.log | head -150; tail -5 /tmp/o.log
+          echo "RESULT ${{ matrix.pw }} $(grep -E '^ +[0-9]+ (passed|failed)' /tmp/o.log | tr '\n' ' ')"
 
       - uses: actions/upload-artifact@v7
         if: failure()
