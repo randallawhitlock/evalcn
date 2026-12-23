@@ -70,6 +70,19 @@ import {
   ConfidenceThreeLevelState,
   ConfidenceUnratedState,
 } from "@/components/demos/states/confidence-rating-states";
+import { EvalRunSummaryDemo } from "@/components/demos/eval-run-summary-demo";
+import {
+  EvalRunDifferentCasesState,
+  EvalRunDifferentDatasetsState,
+  EvalRunEmptyState,
+  EvalRunErroredExcludedState,
+  EvalRunMismatchState,
+  EvalRunMissingMetricState,
+  EvalRunNarrowState,
+  EvalRunNoBaselineState,
+  EvalRunNoCountsState,
+  EvalRunUnitMismatchState,
+} from "@/components/demos/states/eval-run-summary-states";
 import { ModelLeaderboardDemo } from "@/components/demos/model-leaderboard-demo";
 import {
   LeaderboardEmptyState,
@@ -1101,6 +1114,94 @@ type ScoreDeltaRelative =
 // The default share format: a percent with precision decimals (default 1).
 // formatShare(0.82) === "82.0%"
 function formatShare(value: number, precision?: number): string;`;
+
+const evalRunSummaryUsage = `"use client";
+
+import { EvalRunSummary, type EvalRun } from "@/components/evalcn/eval-run-summary";
+
+// You decide how errored cases count. It's required, and the block says it in words.
+export function RunReport({ run, baseline }: { run: EvalRun; baseline: EvalRun | null }) {
+  return (
+    <EvalRunSummary
+      label="Support-ticket run"
+      run={run}
+      baseline={baseline}
+      erroredCases="count-as-failed"
+    />
+  );
+}
+
+// Duration and cost are metrics you compute. A number metric names its unit and its format.
+const run: EvalRun = {
+  id: "run-2026-12-12",
+  label: "Run 2026-12-12",
+  datasetId: "support-tickets-v2",
+  counts: { passed: 1012, failed: 150, errored: 48, skipped: 30 },
+  metrics: [
+    { id: "accuracy", label: "Accuracy", kind: "share", value: 0.83, direction: "higher-is-better" },
+    {
+      id: "duration",
+      label: "Duration per case",
+      kind: "number",
+      value: 4.2,
+      unit: "s",
+      direction: "lower-is-better",
+      format: (value) => \`\${value.toFixed(1)} s\`,
+    },
+  ],
+};
+`;
+
+const evalRunSummaryTypes = `interface EvalRunCounts {
+  passed: number; // each count is a whole number of 0 or more
+  failed: number;
+  errored: number;
+  skipped: number;
+}
+
+interface EvalRun {
+  id: string; // unique, and different from the baseline's
+  label: string;
+  datasetId?: string; // non-empty when given
+  counts: EvalRunCounts | null; // null reads "No case counts"
+  metrics: readonly EvalRunMetric[];
+}
+
+type EvalRunMetric = {
+  id: string; // unique within the run
+  label: string;
+  value: number | null;
+  direction: "higher-is-better" | "lower-is-better" | "neutral";
+  tolerance?: number;
+  methodId?: string; // non-empty when given, e.g. "rubric:helpfulness@3"
+} & (
+  | { kind: "share"; precision?: number; format?: (value: number) => string }
+  | {
+      kind: "number";
+      format: (value: number) => string;
+      unit: string; // non-empty, e.g. "ms", "s", "USD". Compared exactly as given.
+    }
+);
+
+type ErroredCasePolicy = "count-as-failed" | "exclude";
+
+// Returned by buildEvalRunSummary(). Every figure the block shows comes from it.
+type EvalRunSummaryModel =
+  | { status: "invalid"; errors: readonly EvalRunConfigError[] }
+  | {
+      status: "ready";
+      run: { cases: number; graded: number; passRate: number | null } | null;
+      baseline: { cases: number; graded: number; passRate: number | null } | null;
+      hasBaseline: boolean;
+      dataset:
+        | { status: "no-baseline" }
+        | { status: "same"; datasetId: string }
+        | { status: "different"; run: string; baseline: string }
+        | { status: "not-confirmed" };
+      paired: readonly PairedMetric[]; // compare, no-baseline or not-compared, with the reasons
+      onlyInBaseline: readonly EvalRunMetric[];
+      differentCases: { run: number; baseline: number } | null;
+    };`;
 
 const confidenceRatingUsage = `"use client";
 
@@ -4628,6 +4729,255 @@ export const componentDocs = {
       "Invisible and bidirectional characters, such as a zero-width space or a right-to-left override, are shown as they are. Two values can look the same and still be marked Different.",
       "Invalid input is rejected, not repaired: a value that isn't JSON, a cycle, a number that isn't finite, a bad tolerance or a bad limit each shows an alert that says why.",
       "No virtualization. The rows you allow are drawn in full.",
+    ],
+  },
+  "eval-run-summary": {
+    title: "Eval Run Summary",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "One evaluation run against an optional baseline: case counts, a pass rate computed with the formula you choose, and your own metrics, each shown as a Score Delta when the two runs can be compared and with the reason in words when they can't. It computes the pass rate and nothing else.",
+    example: <EvalRunSummaryDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/eval-run-summary.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/eval-run-summary.tsx</code> and{" "}
+          <code>components/evalcn/eval-run-summary-state.ts</code>, plus Score
+          Delta&apos;s <code>score-delta.tsx</code> and{" "}
+          <code>score-delta-state.ts</code> unchanged, because every comparison
+          is drawn by Score Delta. It adds no dependencies beyond the shadcn{" "}
+          <code>utils</code> helper, and it adds Score Delta&apos;s two colors
+          for better and worse to your CSS variables.
+        </>
+      ),
+    },
+    usage: {
+      code: evalRunSummaryUsage,
+      notes: [
+        <>
+          It&apos;s a display block. There is no <code>mode</code>, no{" "}
+          <code>onValueChange</code> and no completion or decision helper,
+          because nothing in it collects a judgment.
+        </>,
+        <>
+          The only figure it computes is the pass rate,{" "}
+          <code>passed / graded</code>. <code>erroredCases</code> is required
+          because it changes the answer: <code>count-as-failed</code> puts
+          errored cases in the denominator, and <code>exclude</code> leaves them
+          out. The formula is written under the pass rate. Skipped cases are
+          never in the denominator. When nothing was graded the pass rate reads
+          &quot;No result&quot;, never 0%.
+        </>,
+        <>
+          It never works out duration, cost, a mean or any other metric.
+          Compute them yourself and pass them in <code>metrics</code>. Every{" "}
+          <code>number</code> metric needs its <code>unit</code>, such as{" "}
+          <code>&quot;s&quot;</code> for duration or <code>&quot;USD&quot;</code>{" "}
+          for cost, and a <code>format</code>.
+        </>,
+        <>
+          Each metric has its own <code>tolerance</code>, in the metric&apos;s
+          units. <code>passRateTolerance</code> does the same for the pass rate,
+          as a fraction.
+        </>,
+        <>
+          Metrics are paired by <code>id</code>. A <code>kind</code> or{" "}
+          <code>direction</code> that differs between the two runs is a
+          configuration error, because it contradicts your own definition of
+          the metric. A change of <code>unit</code> or <code>methodId</code>{" "}
+          can be real history, so that metric is shown with the run&apos;s value
+          and the reason, and isn&apos;t compared. A change too large to
+          represent is rejected the same way as in Score Delta.
+        </>,
+        <>
+          <code>datasetId</code> has three outcomes. When both runs give one and
+          they match, the summary says so and compares. When both give one and
+          they differ, nothing is compared: the pass rate and every metric say
+          &quot;Not compared: the runs used different datasets.&quot; When
+          either is missing, the summary says &quot;Dataset match not
+          confirmed.&quot; and compares. To see deltas across datasets anyway,
+          leave <code>datasetId</code> out.
+        </>,
+        <>
+          When both runs have case counts and the totals differ, a note says
+          the figures cover different cases. It shows whatever the dataset line
+          says.
+        </>,
+        <>
+          <code>buildEvalRunSummary</code>, <code>getPassRate</code> and{" "}
+          <code>describeEvalRunError</code> live in{" "}
+          <code>eval-run-summary-state.ts</code>, which has no React and no{" "}
+          <code>&quot;use client&quot;</code>.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "label",
+        type: "string",
+        required: true,
+        description:
+          "The summary's name. It's the heading, and the section's accessible name.",
+      },
+      {
+        name: "run",
+        type: "EvalRun",
+        required: true,
+        description:
+          "The run to summarize: counts (or null), metrics and an optional datasetId. Its id has to differ from the baseline's.",
+      },
+      {
+        name: "baseline",
+        type: "EvalRun | null",
+        required: false,
+        description:
+          'The run to compare with. null or missing reads "No baseline run to compare with." once, and each tile says "No baseline".',
+      },
+      {
+        name: "erroredCases",
+        type: '"count-as-failed" | "exclude"',
+        required: true,
+        description:
+          "How errored cases enter the pass rate. Stated in words under it.",
+      },
+      {
+        name: "passRateTolerance",
+        type: "number",
+        required: false,
+        defaultValue: "0",
+        description:
+          "A pass-rate change this size or smaller reads unchanged. A fraction, so 0.005 means half a point. Finite and 0 or more.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: evalRunSummaryTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"]],
+          action:
+            "Nothing. It has no controls, so it takes no focus and has no shortcuts.",
+        },
+      ],
+      note: "It's text and labelled groups, so a screen reader reads it in order with the rest of the page.",
+    },
+    states: [
+      {
+        id: "no-baseline",
+        title: "No baseline",
+        description:
+          'There is no baseline run. One line says so, and each tile shows the run\'s value with "No baseline".',
+        example: <EvalRunNoBaselineState />,
+      },
+      {
+        id: "different-cases",
+        title: "Different cases, same pass rate",
+        description:
+          "900 of 1,000 against 1,800 of 2,000. The pass rate is unchanged, and a note says the two runs covered different cases.",
+        example: <EvalRunDifferentCasesState />,
+      },
+      {
+        id: "errored-excluded",
+        title: "Errored cases left out",
+        description:
+          "With erroredCases set to exclude, errored cases leave the denominator, and the formula line says so.",
+        example: <EvalRunErroredExcludedState />,
+      },
+      {
+        id: "no-counts",
+        title: "No case counts",
+        description:
+          "counts is null. The block says \"No case counts\" and draws no bar, and the pass rate reads \"No result\".",
+        example: <EvalRunNoCountsState />,
+      },
+      {
+        id: "missing-metric",
+        title: "A metric on one side only",
+        description:
+          "Cost is only in the run, so its tile says \"No baseline\". Toxicity flags is only in the baseline, so it's listed under \"Only in baseline\".",
+        example: <EvalRunMissingMetricState />,
+      },
+      {
+        id: "mismatch",
+        title: "Kind mismatch",
+        description:
+          "Accuracy is a share in the run and a number in the baseline. That's a configuration error, so the block shows an alert naming it and nothing else.",
+        example: <EvalRunMismatchState />,
+      },
+      {
+        id: "unit-mismatch",
+        title: "Different units",
+        description:
+          "Latency is in ms in the run and s in the baseline. It's shown with the reason and no delta. There's no unit conversion.",
+        example: <EvalRunUnitMismatchState />,
+      },
+      {
+        id: "different-datasets",
+        title: "Different datasets",
+        description:
+          "The runs name different datasets, so the pass rate and every metric say so and show no delta or verdict.",
+        example: <EvalRunDifferentDatasetsState />,
+      },
+      {
+        id: "empty",
+        title: "No cases ran",
+        description:
+          "Every count is zero. The block says \"No cases ran\" in place of the bar, and the pass rate reads \"No result\".",
+        example: <EvalRunEmptyState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The layout follows the container's width, not the viewport's. This one sits in a 320px box, with a long label that wraps.",
+        example: <EvalRunNarrowState />,
+      },
+    ],
+    accessibility: [
+      <>
+        The block is a <code>&lt;section&gt;</code> named by its{" "}
+        <code>label</code>. Its tiles, Score Delta&apos;s and the block&apos;s
+        own not-compared tiles, are <code>role=&quot;group&quot;</code> named by
+        an <code>&lt;h3&gt;</code>, so they add no landmarks and the same tile
+        label can repeat on a page. Put the block under a level-1 heading, or
+        edit the headings in <code>eval-run-summary.tsx</code>. Give each summary
+        on a page its own <code>label</code>.
+      </>,
+      "Every verdict is a word. A tile that isn't compared says why in a sentence and shows no verdict. Color is never the only signal.",
+      "The case bar is decoration, hidden from assistive technology. The counts beside it are text, each with a small pattern swatch, and failed, errored and skipped are told apart by pattern and not by color.",
+      "A missing value is text (\"No result\", \"No baseline\", \"No case counts\"), never 0.",
+      "Invalid input is not repaired. An alert says why, in words, and nothing else is drawn.",
+      "The layout follows the width of the component's container, not the viewport.",
+      "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Make sure the two runs are comparable: the same cases and the same grader. The block can only check what you tell it.",
+      "Set datasetId and methodId, so the block can tell when two runs aren't comparable. Without them it says it can't confirm.",
+      "\"Better\" is about direction, not significance. A move can read \"better\" and still be noise. Run any test you need and say what it means yourself.",
+      "Don't present a synthetic run as a benchmark result. Label it, as the demo above does.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "No per-case improved or regressed split, no live progress and no history. It summarizes two runs.",
+      "No unit conversion. Units and method ids compare exactly as given, so \"ms\" and \"MS\" differ.",
+      "No deltas across different datasets. Leave datasetId out if you want them anyway.",
+      "The only computed figure is the pass rate. Everything else is what you pass in.",
+      "Labels and formatted values are plain text. Treat model-generated text as untrusted.",
+      "Invalid input is rejected, not repaired: a blank id, unit, method id or dataset id, a count that isn't a whole number of 0 or more, counts too large to add exactly, a metrics value that isn't a list, a missing format, a kind or direction mismatch, a change too large to show and a missing or unknown erroredCases are each rejected with a reason in words.",
     ],
   },
 } satisfies Record<string, ComponentDoc>;

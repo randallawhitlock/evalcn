@@ -25,6 +25,19 @@ import {
   validateSpans,
 } from "../../registry/evalcn/ui/span-annotator-state";
 import { spanSources, staleSpanValue, spanTags } from "../../fixtures/spans";
+import { EvalRunSummaryDemo } from "../../components/demos/eval-run-summary-demo";
+import {
+  EvalRunDifferentCasesState,
+  EvalRunDifferentDatasetsState,
+  EvalRunEmptyState,
+  EvalRunErroredExcludedState,
+  EvalRunMismatchState,
+  EvalRunMissingMetricState,
+  EvalRunNarrowState,
+  EvalRunNoBaselineState,
+  EvalRunNoCountsState,
+  EvalRunUnitMismatchState,
+} from "../../components/demos/states/eval-run-summary-states";
 import { ScoreDeltaDemo } from "../../components/demos/score-delta-demo";
 import {
   ScoreDeltaInvalidState,
@@ -149,6 +162,16 @@ const stateComponents: Record<string, ComponentType> = {
   ConfidenceInvalidScaleState,
   ConfidenceThreeLevelState,
   ConfidenceNarrowState,
+  EvalRunNoBaselineState,
+  EvalRunDifferentCasesState,
+  EvalRunErroredExcludedState,
+  EvalRunNoCountsState,
+  EvalRunMissingMetricState,
+  EvalRunMismatchState,
+  EvalRunUnitMismatchState,
+  EvalRunDifferentDatasetsState,
+  EvalRunEmptyState,
+  EvalRunNarrowState,
 };
 
 describe("docs state demos", () => {
@@ -171,6 +194,10 @@ describe("docs state demos", () => {
     ["ScoreDeltaInvalidState", /Can't show Accuracy:/],
     ["ExpectedActualMatchesState", /Every field matches\./],
     ["ExpectedActualTooLargeState", /Too large to compare here/],
+    ["EvalRunNoBaselineState", /No baseline run to compare with\./],
+    ["EvalRunNoCountsState", /No case counts/],
+    ["EvalRunEmptyState", /No cases ran/],
+    ["EvalRunMismatchState", /has a different kind in/],
     ["ConfidenceUnratedState", /Pick a level\./],
     ["ConfidenceReasonRequiredState", /Add a reason\./],
     ["ConfidenceInvalidScaleState", /A confidence scale needs at least 2 levels\./],
@@ -348,6 +375,7 @@ describe("docs state demos", () => {
     ["ScoreDeltaNarrowState"],
     ["ExpectedActualNarrowState"],
     ["ConfidenceNarrowState"],
+    ["EvalRunNarrowState"],
   ])("%s sits in a 320px container", (name) => {
     const State = stateComponents[name];
     const { container } = render(<State />);
@@ -460,6 +488,53 @@ describe("component docs content", () => {
     const states = componentDocs["score-delta"].states ?? [];
     expect(states).toHaveLength(8);
     expect(new Set(states.map((state) => state.id)).size).toBe(8);
+  });
+
+  it("says the Eval Run Summary demo's numbers are invented, and switches the formula with its radio pair", async () => {
+    const user = userEvent.setup();
+    render(<EvalRunSummaryDemo />);
+    expect(screen.getByText(/not benchmark results/)).toBeInTheDocument();
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    expect(screen.getByText(/Errored cases count as failed\./)).toBeInTheDocument();
+    const passRate = screen.getByRole("group", { name: "Pass rate" });
+    expect(passRate).toHaveTextContent("83.6%");
+    await user.click(screen.getByRole("radio", { name: /left out/ }));
+    expect(screen.getByText(/Errored cases are left out\./)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Pass rate" })).toHaveTextContent("87.1%");
+  });
+
+  it("keeps each Eval Run Summary state's promise", () => {
+    const different = render(<EvalRunDifferentCasesState />);
+    expect(screen.getByText(/so the figures cover different cases\./)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Pass rate" })).toHaveTextContent("unchanged");
+    different.unmount();
+
+    const excluded = render(<EvalRunErroredExcludedState />);
+    expect(screen.getByText(/Errored cases are left out\./)).toBeInTheDocument();
+    excluded.unmount();
+
+    const missing = render(<EvalRunMissingMetricState />);
+    expect(screen.getByRole("heading", { name: "Only in baseline" })).toBeInTheDocument();
+    missing.unmount();
+
+    const units = render(<EvalRunUnitMismatchState />);
+    expect(
+      screen.getByText("Not compared: this run measures Latency in ms, the baseline in s."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Latency" }).textContent).not.toMatch(/better|worse|higher|lower|unchanged/);
+    units.unmount();
+
+    render(<EvalRunDifferentDatasetsState />);
+    expect(screen.getByText(/^Different datasets: /)).toBeInTheDocument();
+    for (const tile of screen.getAllByRole("group")) {
+      expect(tile.textContent).not.toMatch(/better|worse|higher|lower|unchanged/);
+    }
+  });
+
+  it("lists ten states for Eval Run Summary, with unique ids", () => {
+    const states = componentDocs["eval-run-summary"].states ?? [];
+    expect(states).toHaveLength(10);
+    expect(new Set(states.map((state) => state.id)).size).toBe(10);
   });
 
   it("says the Expected / Actual demo's values are invented, and starts on the invoice", () => {

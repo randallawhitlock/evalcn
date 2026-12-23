@@ -117,3 +117,27 @@ test.describe("Eval Run Summary", () => {
     }
   });
 });
+
+test.describe("Eval Run Summary docs page", () => {
+  test("shows every state and says the numbers are invented", async ({ page }) => {
+    await page.goto("/docs/eval-run-summary");
+    await expect(page.getByText(/not benchmark results/).first()).toBeVisible();
+    await expect(
+      page.getByText("Not compared: this run measures Latency in ms, the baseline in s.", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("No case counts", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("No cases ran", { exact: true }).first()).toBeVisible();
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
+      test.skip(browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1", FIREFOX_AXE_CRASH);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/docs/eval-run-summary");
+      await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations).toEqual([]);
+    });
+  }
+});

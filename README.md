@@ -4,7 +4,7 @@ Accessible React components for LLM evaluation and human review, distributed as 
 
 ## Status
 
-Early development, pre-release. Pairwise Compare (v0.1), Rubric Scorer (v0.2), Review Queue, the Human Review Workbench block, Eval Matrix, Model Leaderboard, Span Annotator and Score Delta are the components with docs pages so far, and all of them are still being hardened. Nothing is deployed yet, so there is no public registry URL.
+Early development, pre-release. Pairwise Compare (v0.1), Rubric Scorer (v0.2), Review Queue, the Human Review Workbench block, Eval Matrix, Model Leaderboard, Span Annotator, Score Delta and Eval Run Summary are the components with docs pages so far, and all of them are still being hardened. Nothing is deployed yet, so there is no public registry URL.
 
 ## What Pairwise Compare does today
 
@@ -51,6 +51,7 @@ With the default aliases this writes `components/evalcn/pairwise-compare.tsx` an
 - `/docs/score-delta`: the Score Delta documentation, with a live example on synthetic numbers. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/score-delta.json`; it writes `components/evalcn/score-delta.tsx` and `components/evalcn/score-delta-state.ts`, adds no dependencies and adds two colors to your CSS variables.
 - `/docs/expected-actual`: the Expected / Actual documentation, with a live example on synthetic JSON cases. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/expected-actual.json`; it writes `components/evalcn/expected-actual.tsx` and `components/evalcn/expected-actual-state.ts` and adds no dependencies.
 - `/docs/confidence-rating`: the Confidence Rating documentation, with a live example on synthetic review items. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/confidence-rating.json`; it writes `components/evalcn/confidence-rating.tsx` and `components/evalcn/confidence-rating-state.ts` and adds no dependencies.
+- `/docs/eval-run-summary`: the Eval Run Summary documentation, with a live example on synthetic runs. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/eval-run-summary.json`; it writes `components/evalcn/eval-run-summary.tsx` and `components/evalcn/eval-run-summary-state.ts` plus Score Delta's two files, adds no dependencies and adds two colors to your CSS variables.
 - `/docs/span-annotator`: the Span Annotator documentation, with a live example on synthetic responses. Install it with `pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/span-annotator.json`; it writes `components/evalcn/span-annotator.tsx` and `components/evalcn/span-annotator-state.ts` and adds no dependencies.
 - `/docs/pairwise-compare`: the component documentation. It has a live example with every synthetic fixture and edge case, plus installation, usage, props, keyboard interaction, accessibility notes and known limitations.
 
