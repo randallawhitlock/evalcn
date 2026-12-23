@@ -1,0 +1,460 @@
+"use client";
+
+/**
+ * Confidence Rating, from evalcn
+ * https://github.com/randallawhitlock/evalcn
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 Randall Whitlock
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * Keep this notice below "use client": the shadcn CLI drops comments above it.
+ */
+
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+
+import { cn } from "@/lib/utils";
+
+import {
+  DEFAULT_CONFIDENCE_SCALE,
+  describeConfidenceIssue,
+  getConfidenceRatingCompletion,
+  getConfidenceRatingDecision,
+  isReasonRequired,
+  validateConfidenceRating,
+  type ConfidenceLevel,
+  type ConfidenceRatingDecision,
+  type ConfidenceRatingInput,
+  type ConfidenceRatingValue,
+  type ConfidenceReasonRule,
+} from "./confidence-rating-state";
+
+export * from "./confidence-rating-state";
+
+interface ConfidenceRatingBaseProps {
+  /** 2 to 7 levels, lowest confidence first. Default DEFAULT_CONFIDENCE_SCALE. */
+  scale?: readonly ConfidenceLevel[];
+  value: ConfidenceRatingValue;
+  onValueChange: (value: ConfidenceRatingValue) => void;
+  /** Default "How confident are you in this judgment?". */
+  label?: string;
+  /** Default true. When false, a chosen level can be cleared. */
+  required?: boolean;
+  /** Default "optional". */
+  reason?: ConfidenceReasonRule;
+  /** Non-empty when given. Copied into every decision. */
+  scaleId?: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+export interface ConfidenceRatingFormProps extends ConfidenceRatingBaseProps {
+  mode?: "form";
+  onSubmit: (decision: ConfidenceRatingDecision) => void | Promise<void>;
+  /**
+   * Called with the rejection when onSubmit throws or rejects. The component
+   * settles its own submit state before calling it, so onError cannot block
+   * recovery. If onError throws, the exception is reported with
+   * `globalThis.reportError`, or `console.error` where that is unavailable.
+   */
+  onError?: (error: unknown) => void;
+  submitting?: boolean;
+  showValidation?: never;
+}
+
+export interface ConfidenceRatingEmbeddedProps extends ConfidenceRatingBaseProps {
+  mode: "embedded";
+  showValidation?: boolean;
+  onSubmit?: never;
+  onError?: never;
+  submitting?: never;
+}
+
+export type ConfidenceRatingProps =
+  ConfidenceRatingFormProps | ConfidenceRatingEmbeddedProps;
+
+const DEFAULT_LABEL = "How confident are you in this judgment?";
+
+const focusRing =
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+
+interface Announcement {
+  text: string;
+  key: number;
+}
+
+function notifyError(
+  onError: ((error: unknown) => void) | undefined,
+  error: unknown,
+) {
+  if (!onError) return;
+
+  try {
+    onError(error);
+  } catch (callbackError) {
+    if (typeof globalThis.reportError === "function") {
+      globalThis.reportError(callbackError);
+    } else {
+      console.error(callbackError);
+    }
+  }
+}
+
+export function ConfidenceRating(
+  props: ConfidenceRatingProps,
+): React.JSX.Element {
+  const {
+    scale = DEFAULT_CONFIDENCE_SCALE,
+    value,
+    onValueChange,
+    label = DEFAULT_LABEL,
+    required = true,
+    reason = "optional",
+    scaleId,
+    disabled = false,
+    className,
+  } = props;
+  const isForm = props.mode !== "embedded";
+  const onSubmit = props.mode === "embedded" ? undefined : props.onSubmit;
+  const onError = props.mode === "embedded" ? undefined : props.onError;
+  const externalSubmitting =
+    props.mode === "embedded" ? false : (props.submitting ?? false);
+
+  const id = useId();
+  const groupName = `${id}-level`;
+  const levelMessageId = `${id}-level-message`;
+  const reasonId = `${id}-reason`;
+  const reasonMessageId = `${id}-reason-message`;
+
+  const [attempted, setAttempted] = useState(false);
+  const [status, setStatus] = useState<"idle" | "pending" | "error">("idle");
+  const [announcement, setAnnouncement] = useState<Announcement>({
+    text: "",
+    key: 0,
+  });
+  const submitLock = useRef(false);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  // Where focus was when the submit started, and whether a failure has been dealt with.
+  const submitFocus = useRef<Element | null>(null);
+  const focusHandled = useRef(true);
+  const firstRadioRef = useRef<HTMLInputElement>(null);
+
+  const input: ConfidenceRatingInput = { scale, value, required, reason, scaleId };
+  const issues = validateConfidenceRating(input);
+  const completion = getConfidenceRatingCompletion(input);
+  const reasonRequired = isReasonRequired(input);
+
+  const isPending = status === "pending";
+  const isDisabled = disabled || externalSubmitting || isPending;
+  const showErrors =
+    props.mode === "embedded" ? (props.showValidation ?? false) : attempted;
+  const missing = completion.status === "incomplete" ? completion.missing : [];
+  const levelMissing = showErrors && missing.includes("level");
+  const reasonMissing = showErrors && missing.includes("reason");
+  const showSaveError = status === "error" && !externalSubmitting;
+
+  // After a rejection, return focus to Save only if the submit took it away.
+  // While the controls are still disabled (an external `submitting` or
+  // `disabled`), Save cannot take focus, so this waits and then acts once.
+  useEffect(() => {
+    if (status !== "error" || isDisabled || focusHandled.current) return;
+    focusHandled.current = true;
+
+    const button = submitRef.current;
+    const previous = submitFocus.current;
+    if (!button || !previous) return;
+
+    const { body, activeElement: active } = button.ownerDocument;
+    if (previous === body) return;
+
+    const lost =
+      active === null ||
+      active === body ||
+      (active === previous &&
+        (!previous.isConnected || previous.matches(":disabled")));
+
+    if (lost) button.focus();
+  }, [status, isDisabled]);
+
+  function announce(text: string) {
+    // A new key makes a repeated message a new node, so it is read out again.
+    setAnnouncement((current) => ({ text, key: current.key + 1 }));
+  }
+
+  function clearError() {
+    setStatus((latest) => (latest === "error" ? "idle" : latest));
+  }
+
+  function handleLevelChange(level: string) {
+    const next: ConfidenceRatingValue = { ...value, level };
+    if (!reasonRequired && isReasonRequired({ ...input, value: next })) {
+      announce("A reason is needed for this level.");
+    }
+    clearError();
+    onValueChange(next);
+  }
+
+  function handleClear() {
+    firstRadioRef.current?.focus();
+    clearError();
+    onValueChange({ ...value, level: null });
+  }
+
+  function handleReasonChange(text: string) {
+    clearError();
+    onValueChange({ ...value, reason: text });
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!onSubmit || isDisabled || submitLock.current) return;
+
+    setAttempted(true);
+    const decision = getConfidenceRatingDecision(input);
+    if (!decision) return;
+
+    submitLock.current = true;
+    submitFocus.current = event.currentTarget.ownerDocument.activeElement;
+    focusHandled.current = false;
+    setStatus("pending");
+    try {
+      await onSubmit(decision);
+      submitLock.current = false;
+      setAttempted(false);
+      setStatus("idle");
+    } catch (error) {
+      // Settle first, so an onError that throws cannot leave the form stuck.
+      submitLock.current = false;
+      setStatus("error");
+      notifyError(onError, error);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (
+      event.nativeEvent.isComposing ||
+      // Safari reports the keydown that ends IME composition as 229.
+      event.keyCode === 229 ||
+      event.repeat ||
+      event.defaultPrevented
+    ) {
+      return;
+    }
+
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key === "Enter" &&
+      !isDisabled
+    ) {
+      event.preventDefault();
+      event.currentTarget.requestSubmit();
+    }
+  }
+
+  const rootClass = cn(
+    "@container rounded-xl border bg-card text-card-foreground",
+    className,
+  );
+
+  if (issues.length > 0) {
+    return (
+      <div data-slot="confidence-rating" className={rootClass}>
+        <p className="px-4 pt-4 text-sm font-medium">{label}</p>
+        <div role="alert" className="flex flex-col gap-1 p-4 text-sm text-destructive">
+          {issues.map((issue, index) => (
+            <p key={index}>{describeConfidenceIssue(issue)}</p>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const levelDescribedBy = levelMissing ? levelMessageId : undefined;
+  const reasonVisible = reason !== "off";
+
+  const fields = (
+    <div className="flex flex-col gap-4 p-4">
+      <fieldset
+        disabled={isDisabled}
+        aria-invalid={levelMissing ? true : undefined}
+        aria-describedby={levelDescribedBy}
+        className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+      >
+        <legend className="mb-2 p-0 text-sm font-medium">
+          {label}
+          {required ? " (required)" : ""}
+        </legend>
+        <div className="flex flex-col gap-2 @xs:flex-row @xs:flex-wrap">
+          {scale.map((level, index) => {
+            const selected = value.level === level.value;
+            return (
+              <label
+                key={level.value}
+                data-slot="confidence-rating-level"
+                data-selected={selected ? "" : undefined}
+                className={cn(
+                  "relative flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-md text-sm @xs:flex-1",
+                  "has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card",
+                  "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+                  selected
+                    ? "border-2 border-primary bg-accent px-3 py-[7px] text-accent-foreground"
+                    : "border border-input bg-background px-[13px] py-2 hover:bg-accent/50",
+                )}
+              >
+                <input
+                  ref={index === 0 ? firstRadioRef : undefined}
+                  type="radio"
+                  name={groupName}
+                  value={level.value}
+                  checked={selected}
+                  onChange={() => handleLevelChange(level.value)}
+                  className="peer sr-only"
+                />
+                <span className="flex items-center gap-2 font-medium">
+                  {selected && (
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 16 16"
+                      className="size-4 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M3 8.5l3.5 3.5L13 4.5" />
+                    </svg>
+                  )}
+                  {level.label}
+                </span>
+                {level.description && (
+                  <span className="text-xs text-muted-foreground">
+                    {level.description}
+                  </span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+        {!required && value.level !== null && (
+          <div>
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={isDisabled}
+              className={cn(
+                "min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
+                focusRing,
+              )}
+            >
+              Clear{" "}
+              <span className="sr-only">rating: {label}</span>
+            </button>
+          </div>
+        )}
+        {levelMissing && (
+          <p id={levelMessageId} className="text-sm text-destructive">
+            Pick a level.
+          </p>
+        )}
+      </fieldset>
+
+      {reasonVisible && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={reasonId} className="text-sm font-medium">
+            {reasonRequired ? "Why? (required)" : "Why?"}
+          </label>
+          <textarea
+            id={reasonId}
+            value={value.reason}
+            disabled={isDisabled}
+            rows={3}
+            onChange={(event) => handleReasonChange(event.target.value)}
+            aria-invalid={reasonMissing ? true : undefined}
+            aria-describedby={reasonMissing ? reasonMessageId : undefined}
+            className={cn(
+              "min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+              focusRing,
+            )}
+          />
+          {reasonMissing && (
+            <p id={reasonMessageId} className="text-sm text-destructive">
+              Add a reason.
+            </p>
+          )}
+        </div>
+      )}
+
+      <div aria-live="polite" className="sr-only">
+        {reasonRequired && announcement.text !== "" && (
+          <p key={announcement.key}>{announcement.text}</p>
+        )}
+      </div>
+    </div>
+  );
+
+  if (!isForm) {
+    return (
+      <div data-slot="confidence-rating" className={rootClass}>
+        {fields}
+      </div>
+    );
+  }
+
+  return (
+    <form
+      noValidate
+      data-slot="confidence-rating"
+      className={rootClass}
+      onSubmit={handleSubmit}
+      onKeyDown={handleKeyDown}
+    >
+      {fields}
+      <div className="flex flex-wrap items-center gap-3 px-4 pb-4">
+        <button
+          ref={submitRef}
+          type="submit"
+          disabled={isDisabled}
+          className={cn(
+            "min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50",
+            focusRing,
+          )}
+        >
+          {isPending ? "Saving…" : "Save"}
+        </button>
+        {showSaveError && (
+          <p role="alert" className="text-sm text-destructive">
+            Couldn&apos;t save. Your rating is still here.
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}

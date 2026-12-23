@@ -60,6 +60,16 @@ import {
   ScoreDeltaUnchangedState,
   ScoreDeltaZeroBaselineState,
 } from "@/components/demos/states/score-delta-states";
+import { ConfidenceRatingDemo } from "@/components/demos/confidence-rating-demo";
+import {
+  ConfidenceClearedRequiredReasonState,
+  ConfidenceInvalidScaleState,
+  ConfidenceNarrowState,
+  ConfidenceOptionalClearedState,
+  ConfidenceReasonRequiredState,
+  ConfidenceThreeLevelState,
+  ConfidenceUnratedState,
+} from "@/components/demos/states/confidence-rating-states";
 import { ModelLeaderboardDemo } from "@/components/demos/model-leaderboard-demo";
 import {
   LeaderboardEmptyState,
@@ -1091,6 +1101,137 @@ type ScoreDeltaRelative =
 // The default share format: a percent with precision decimals (default 1).
 // formatShare(0.82) === "82.0%"
 function formatShare(value: number, precision?: number): string;`;
+
+const confidenceRatingUsage = `"use client";
+
+import { useState } from "react";
+
+import {
+  ConfidenceRating,
+  EMPTY_CONFIDENCE_VALUE,
+  type ConfidenceRatingDecision,
+  type ConfidenceRatingValue,
+} from "@/components/evalcn/confidence-rating";
+
+// Form mode, the default: one rating with its own Save button.
+export function ReviewConfidence({
+  saveRating,
+}: {
+  saveRating: (decision: ConfidenceRatingDecision) => Promise<void>;
+}) {
+  const [value, setValue] = useState<ConfidenceRatingValue>(EMPTY_CONFIDENCE_VALUE);
+
+  return (
+    <ConfidenceRating
+      value={value}
+      onValueChange={setValue}
+      // A reason is needed at "fair" and below. Name the scale, so ratings
+      // made on different scales can be told apart later.
+      reason={{ requiredAtOrBelow: "fair" }}
+      scaleId="evalcn-confidence-5"
+      onSubmit={saveRating}
+      onError={(error) => console.error(error)}
+    />
+  );
+}
+
+// Embedded mode, inside a Review Queue item next to a Rubric Scorer. The
+// queue owns the one form and the one save. Build one config per item and
+// spread it into the component and both helpers, so they can't disagree.
+// An item with no draft yet reads as empty, in getCompletion and in
+// onComplete alike:
+//
+//   const ratingConfig = (item) => ({
+//     required: item.ratingRequired,
+//     reason: { requiredAtOrBelow: "fair" },
+//     scaleId: "evalcn-confidence-5",
+//   });
+//   const ratingFor = (item) => drafts.get(item.id)?.rating ?? EMPTY_CONFIDENCE_VALUE;
+//
+//   getCompletion={(item) => {
+//     const rubric = getRubricScorerCompletion(item.rubric, rubricFor(item));
+//     const rating = getConfidenceRatingCompletion({
+//       ...ratingConfig(item),
+//       value: ratingFor(item),
+//     });
+//     return rubric.status === "complete" && rating.status === "complete"
+//       ? { complete: true }
+//       : { complete: false, message: "Answer the rubric and rate your confidence." };
+//   }}
+//
+//   onComplete={async (item) => {
+//     const decision = getConfidenceRatingDecision({
+//       ...ratingConfig(item),
+//       value: ratingFor(item),
+//     });
+//     await saveRating(item.id, decision);
+//   }}
+//
+//   <ConfidenceRating
+//     mode="embedded"
+//     {...ratingConfig(item)}
+//     value={ratingFor(item)}
+//     onValueChange={(rating) => update(item, { rating })}
+//     showValidation={context.showValidation}
+//     disabled={context.disabled}
+//   />
+`;
+
+const confidenceRatingTypes = `interface ConfidenceLevel {
+  value: string; // unique in the scale, non-empty
+  label: string; // non-empty
+  description?: string;
+}
+
+interface ConfidenceRatingValue {
+  level: string | null; // the chosen level's value, or null
+  reason: string;
+}
+
+type ConfidenceReasonRule =
+  | "off"
+  | "optional"
+  | "required"
+  | { requiredAtOrBelow: string }; // a level's value
+
+interface ConfidenceRatingInput {
+  scale?: readonly ConfidenceLevel[]; // default DEFAULT_CONFIDENCE_SCALE
+  value: ConfidenceRatingValue;
+  required?: boolean; // default true
+  reason?: ConfidenceReasonRule; // default "optional"
+  scaleId?: string; // non-empty when given
+}
+
+type ConfidenceRatingCompletion =
+  | { status: "complete" }
+  | { status: "incomplete"; missing: readonly ("level" | "reason")[] }
+  | { status: "invalid"; issues: readonly ConfidenceConfigIssue[] };
+
+// position is 1-based, lowest confidence first. size is the number of levels.
+type ConfidenceRatingDecision =
+  | { level: string; position: number; size: number; scaleId?: string; reason?: string }
+  | { level: null; scaleId?: string };
+
+type ConfidenceConfigIssue =
+  | { type: "too-few-levels" }
+  | { type: "too-many-levels" }
+  | { type: "empty-level-value"; index: number }
+  | { type: "duplicate-level-value"; value: string }
+  | { type: "empty-level-label"; index: number }
+  | { type: "empty-scale-id" }
+  | { type: "unknown-reason-level"; value: string }
+  | { type: "unknown-level"; value: string };
+
+function getConfidenceRatingCompletion(input: ConfidenceRatingInput): ConfidenceRatingCompletion;
+function getConfidenceRatingDecision(input: ConfidenceRatingInput): ConfidenceRatingDecision | null;
+function validateConfidenceRating(input: ConfidenceRatingInput): readonly ConfidenceConfigIssue[];
+function describeConfidenceIssue(issue: ConfidenceConfigIssue): string;
+function isReasonRequired(input: ConfidenceRatingInput): boolean;
+
+const DEFAULT_CONFIDENCE_SCALE: readonly ConfidenceLevel[]; // not, slight, fair, very, certain
+const THREE_LEVEL_CONFIDENCE_SCALE: readonly ConfidenceLevel[]; // low, medium, high
+const EMPTY_CONFIDENCE_VALUE: ConfidenceRatingValue; // { level: null, reason: "" }
+`;
 
 const spanAnnotatorUsage = `"use client";
 
@@ -3471,6 +3612,290 @@ export const componentDocs = {
       "A share's change is in points only. There's no relative change for a share.",
       "Labels and formatted values are plain text. Treat model-generated text as untrusted.",
       "Invalid input is rejected, not repaired: a blank label, a value that isn't finite, a share outside 0 to 1, a bad tolerance or precision, an unknown kind or direction, and a change too large to show are each rejected with a reason in words: every reason in an alert for a tile, the first reason as text for inline.",
+    ],
+  },
+  "confidence-rating": {
+    title: "Confidence Rating",
+    status:
+      "Preview. The API may still change before the first public release.",
+    summary:
+      "How sure the reviewer is of their own judgment, picked from a short scale of labeled levels, with an optional or required reason. The decision carries the level, its position and the size of the scale. It collects the rating and ranks nothing.",
+    example: <ConfidenceRatingDemo />,
+    install: {
+      command:
+        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/confidence-rating.json",
+      note: (
+        <>
+          The registry runs locally until the first deployment: start it with{" "}
+          <code>pnpm dev</code> in the evalcn repository. With the default
+          aliases the command writes{" "}
+          <code>components/evalcn/confidence-rating.tsx</code> and{" "}
+          <code>components/evalcn/confidence-rating-state.ts</code>. It adds no
+          dependencies beyond the shadcn <code>utils</code> helper.
+        </>
+      ),
+    },
+    usage: {
+      code: confidenceRatingUsage,
+      notes: [
+        <>
+          It rates the reviewer&apos;s own confidence in their judgment. It
+          doesn&apos;t say how confident the model was, and it isn&apos;t a
+          quality score for the response.
+        </>,
+        <>
+          The decision is ordinal. <code>position</code> says where the level
+          sits on the scale, lowest confidence first, and <code>size</code> says
+          how many levels the scale has. Don&apos;t average positions across
+          scales of different sizes. Positions from differently configured
+          scales aren&apos;t comparable, and <code>scaleId</code> is how you tell
+          them apart.
+        </>,
+        <>
+          The <code>reason</code> rule applies only once a level is chosen. An
+          optional rating that&apos;s cleared is complete whatever the rule says,
+          and its decision carries no reason. The reason is kept in the value if
+          the level changes, so a person who raises a rating after typing a
+          reason doesn&apos;t lose it, even when it&apos;s no longer required.
+        </>,
+        <>
+          With <code>reason=&quot;off&quot;</code> there&apos;s no reason field
+          and the decision has no <code>reason</code>. With{" "}
+          <code>{"{ requiredAtOrBelow: \"fair\" }"}</code> a reason is needed
+          at that level and any level below it. The named level has to be one
+          on the scale, or the configuration is rejected.
+        </>,
+        <>
+          Compose it in a Review Queue item with{" "}
+          <code>mode=&quot;embedded&quot;</code>. The queue owns the one form
+          and the one save, and <code>getCompletion</code> combines{" "}
+          <code>getConfidenceRatingCompletion</code> with the other
+          component&apos;s helper, as the example above does. An item with no
+          draft yet should read as empty in both the completion and the save:
+          fall back to <code>EMPTY_CONFIDENCE_VALUE</code> in each.
+        </>,
+        <>
+          <code>validateConfidenceRating</code>,{" "}
+          <code>getConfidenceRatingCompletion</code>,{" "}
+          <code>getConfidenceRatingDecision</code> and{" "}
+          <code>describeConfidenceIssue</code> live in{" "}
+          <code>confidence-rating-state.ts</code>, which has no React and no{" "}
+          <code>&quot;use client&quot;</code>. Import them from there in a
+          Server Component or on the server, so the decision is checked with
+          the same logic the component used.
+        </>,
+      ],
+    },
+    props: [
+      {
+        name: "scale",
+        type: "readonly ConfidenceLevel[]",
+        required: false,
+        defaultValue: "DEFAULT_CONFIDENCE_SCALE",
+        description:
+          "Two to seven levels, lowest confidence first. Each has a unique, non-empty value and a non-empty label, and may have a description. The default has five: Not confident, Slightly confident, Fairly confident, Very confident and Certain.",
+      },
+      {
+        name: "value",
+        type: "ConfidenceRatingValue",
+        required: true,
+        description:
+          "The chosen level's value, or null, and the reason text. Start from EMPTY_CONFIDENCE_VALUE. You own it.",
+      },
+      {
+        name: "onValueChange",
+        type: "(value: ConfidenceRatingValue) => void",
+        required: true,
+        description:
+          "Called with the next value when the level or the reason changes.",
+      },
+      {
+        name: "label",
+        type: "string",
+        required: false,
+        defaultValue: '"How confident are you in this judgment?"',
+        description:
+          'The group\'s name, shown as its legend. " (required)" is added when the rating is required.',
+      },
+      {
+        name: "required",
+        type: "boolean",
+        required: false,
+        defaultValue: "true",
+        description:
+          "When false, a chosen level can be cleared, and leaving the rating empty counts as complete.",
+      },
+      {
+        name: "reason",
+        type: '"off" | "optional" | "required" | { requiredAtOrBelow: string }',
+        required: false,
+        defaultValue: '"optional"',
+        description:
+          'Whether the reason field is shown and when it is needed. "off" hides it. The object form needs a reason at that level and below.',
+      },
+      {
+        name: "scaleId",
+        type: "string",
+        required: false,
+        description:
+          "Names this scale's configuration. Non-empty when given. Copied into every decision, so ratings from different scales can be told apart.",
+      },
+      {
+        name: "mode",
+        type: '"form" | "embedded"',
+        required: false,
+        defaultValue: '"form"',
+        description:
+          "Form mode renders a <form> with a Save button. Embedded mode renders neither, so an outer component can own the one form.",
+      },
+      {
+        name: "onSubmit",
+        type: "(decision: ConfidenceRatingDecision) => void | Promise<void>",
+        required: false,
+        description:
+          "Form mode only, and required there. Called with the decision when the rating is complete. Not accepted in embedded mode.",
+      },
+      {
+        name: "onError",
+        type: "(error: unknown) => void",
+        required: false,
+        description:
+          "Form mode only. Called with the rejection when onSubmit throws or rejects, after the component has settled its own submit state. If it throws, the exception is reported with reportError.",
+      },
+      {
+        name: "submitting",
+        type: "boolean",
+        required: false,
+        description:
+          "Form mode only. Your own pending state. The controls and Save are disabled, and the save error is hidden, while it is true.",
+      },
+      {
+        name: "showValidation",
+        type: "boolean",
+        required: false,
+        description:
+          'Embedded mode only. Shows "Pick a level." and "Add a reason." where they apply. In form mode they show after the first submit attempt.',
+      },
+      {
+        name: "disabled",
+        type: "boolean",
+        required: false,
+        description: "Disables every control, and Ctrl+Enter.",
+      },
+      {
+        name: "className",
+        type: "string",
+        required: false,
+        description: "Added to the outer element.",
+      },
+    ],
+    types: confidenceRatingTypes,
+    keyboard: {
+      rows: [
+        {
+          keys: [["Tab"]],
+          action:
+            "Moves into the levels, landing on the chosen one or on the first when none is chosen. Then on to Clear when it's shown, the reason and Save.",
+        },
+        {
+          keys: [["←"], ["→"], ["↑"], ["↓"]],
+          action:
+            "Moves to the neighboring level and chooses it. This is how native radio buttons work.",
+        },
+        {
+          keys: [["Space"]],
+          action: "Chooses the focused level.",
+        },
+        {
+          keys: [["Ctrl", "Enter"], ["⌘", "Enter"]],
+          action:
+            "Saves from anywhere in the form, in form mode. Nothing happens while the rating is disabled or a save is pending. It ignores key repeat and IME composition.",
+        },
+      ],
+      note: "There are no single-character shortcuts. Clear moves focus back to the first level.",
+    },
+    states: [
+      {
+        id: "unrated",
+        title: "Unrated",
+        description:
+          "Nothing is picked and a save was attempted. The group says \"Pick a level.\" and is marked invalid.",
+        example: <ConfidenceUnratedState />,
+      },
+      {
+        id: "reason-required",
+        title: "Reason required",
+        description:
+          "With a reason needed at \"fair\" and below, \"Slightly confident\" asks for one. The label reads \"Why? (required)\" and \"Add a reason.\" shows until there is text.",
+        example: <ConfidenceReasonRequiredState />,
+      },
+      {
+        id: "optional-cleared",
+        title: "Optional, cleared",
+        description:
+          "An optional rating with no level. There's no Clear button, since nothing is chosen, the rating counts as complete, and a reason typed earlier is still there.",
+        example: <ConfidenceOptionalClearedState />,
+      },
+      {
+        id: "cleared-required-reason",
+        title: "Cleared, reason rule \"required\"",
+        description:
+          "The rating is optional, cleared, and the reason rule is \"required\". The rule only applies once a level is chosen, so the label reads \"Why?\" with no \"(required)\" and the rating is complete.",
+        example: <ConfidenceClearedRequiredReasonState />,
+      },
+      {
+        id: "invalid-scale",
+        title: "Invalid scale",
+        description:
+          "A scale with one level. The component shows an alert that says why, and no radio buttons. It doesn't pad the scale.",
+        example: <ConfidenceInvalidScaleState />,
+      },
+      {
+        id: "three-level",
+        title: "Three levels",
+        description:
+          "A scale of Low, Medium and High, named \"evalcn-confidence-3\". A three-level decision has a size of 3, so it isn't comparable to a five-level one.",
+        example: <ConfidenceThreeLevelState />,
+      },
+      {
+        id: "narrow",
+        title: "Narrow container",
+        description:
+          "The levels stack in one column when the container is narrow, whatever the viewport. This one sits in a 320px box.",
+        example: <ConfidenceNarrowState />,
+      },
+    ],
+    accessibility: [
+      "The levels are native radio buttons in a fieldset, named by its legend. The arrow keys, Space and Tab work as they do in any radio group, and nothing is intercepted.",
+      "The chosen level has a thicker border, a check mark and a background, so it doesn't rely on color. Each level's description is part of its label.",
+      "\"Pick a level.\" sits under the group, and the fieldset carries aria-invalid and aria-describedby that point to it. \"Add a reason.\" does the same for the reason field.",
+      "The reason field is labelled \"Why?\", and \"Why? (required)\" once a level that needs a reason is chosen. When it becomes required, a polite live region says \"A reason is needed for this level.\" The region is visually hidden and stays on the page. The message is announced again each time, and it is removed when the reason is no longer required.",
+      "An invalid scale or reason rule isn't repaired. The component shows every reason in an alert and no radio buttons.",
+      "In form mode a failed save shows \"Couldn't save. Your rating is still here.\" in an alert, and the value is kept. It's hidden while a save is pending.",
+      "Clear moves focus to the first level, so focus doesn't fall to the page when the button disappears. Its name reads \"Clear rating:\" followed by the label, so several ratings on a page can be told apart. After a failed save, focus returns to Save if the save took it away.",
+      "The layout follows the width of the component's container, not the viewport.",
+      "The target is WCAG 2.2 AA. The component has been checked with axe in light and dark themes and in a 320px container. evalcn makes no conformance claim until manual testing with assistive technology has been carried out and logged.",
+    ],
+    motion: "This component doesn't animate.",
+    appResponsibilities: [
+      "Keep one scale across a study, so the ratings can be compared.",
+      "When you reuse one instance across items, give it a key per item (the item's id), so its validation, save error and notices reset with the item.",
+      "Give each scale configuration its own scaleId. A change to the levels, their order or their number is a different configuration.",
+      "Store the decision, and decide what a missing rating means. An optional rating that was left empty is { level: null }, not a low rating.",
+      "Don't average positions across scales of different sizes, and don't read the level as the response's quality.",
+      "Don't present synthetic ratings as real review results. Label them, as the demo above does.",
+      <>
+        Set the page language with <code>&lt;html lang&gt;</code>, so screen
+        readers pronounce the text correctly.
+      </>,
+    ],
+    limitations: [
+      "The levels are labels. There's no numeric mapping, and the decision gives a position on the scale, not a score.",
+      "The Human Review Workbench doesn't include it yet. Compose it in a Review Queue yourself, as the example does.",
+      "Two to seven levels. A scale outside that range is rejected.",
+      "Labels, descriptions and the reason are plain text. Treat model-generated text as untrusted.",
+      "The reason is trimmed in the decision, and a reason of only spaces counts as missing.",
+      "Invalid configuration is rejected, not repaired: too few or too many levels, a blank or repeated level value, a blank label, a blank scaleId, a reason rule that names an unknown level and a value that isn't on the scale are each rejected with a reason in words.",
     ],
   },
   "span-annotator": {

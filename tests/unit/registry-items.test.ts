@@ -33,6 +33,7 @@ const SINCE: Record<string, string> = {
   "span-annotator": "0.5.0",
   "score-delta": "0.6.0",
   "expected-actual": "0.6.0",
+  "confidence-rating": "0.7.0",
 };
 
 describe("registry.json items", () => {
@@ -47,6 +48,7 @@ describe("registry.json items", () => {
       "span-annotator",
       "score-delta",
       "expected-actual",
+      "confidence-rating",
     ]);
   });
 
