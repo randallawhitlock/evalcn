@@ -170,6 +170,10 @@ export function ConfidenceRating(
   const completion = getConfidenceRatingCompletion(input);
   const reasonRequired = isReasonRequired(input);
 
+  // With its own `submitting`, the consumer knows how its save went and this
+  // doesn't: onSubmit has already returned. So don't claim it was saved.
+  if (externalSubmitting && status === "saved") setStatus("idle");
+
   const isPending = status === "pending";
   const isSaving = isPending || externalSubmitting;
   const isDisabled = disabled || isSaving;
@@ -197,7 +201,8 @@ export function ConfidenceRating(
       (active === previous &&
         (!previous.isConnected || previous.matches(":disabled")));
 
-    if (lost) submitRef.current?.focus();
+    // The reviewer may have scrolled on to something else meanwhile.
+    if (lost) submitRef.current?.focus({ preventScroll: true });
   }, [status, isDisabled]);
 
   function announce(text: string) {
@@ -256,8 +261,8 @@ export function ConfidenceRating(
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
     // Focus stays on, or comes back to, the submit button, so a held Enter
-    // would save again and again. One press counts once. In the text area a held
-    // Enter still adds lines.
+    // would save again and again. One press counts once. In the text area a
+    // held Enter still adds lines.
     if (
       event.repeat &&
       event.key === "Enter" &&

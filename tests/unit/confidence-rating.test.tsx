@@ -553,3 +553,28 @@ describe("ConfidenceRating save status in form mode", () => {
     expect(status()).toBeEmptyDOMElement();
   });
 });
+
+describe("ConfidenceRating with a consumer's own submitting state", () => {
+  it("never claims success when onSubmit returns nothing", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    function Driven() {
+      const [submitting, setSubmitting] = useState(false);
+      finish = () => setSubmitting(false);
+      return (
+        <Harness
+          initial={{ level: "very", reason: "" }}
+          submitting={submitting}
+          onSubmit={() => setSubmitting(true)}
+        />
+      );
+    }
+    render(<Driven />);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saving rating."));
+    // The consumer's save failed. The component was never told.
+    await act(async () => finish());
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+});

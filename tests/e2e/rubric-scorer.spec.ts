@@ -309,6 +309,11 @@ test.describe("Rubric Scorer", () => {
     for (const text of ["e", "1e"]) {
       await input.pressSequentially(text);
       expect(await rawIsBad()).toBe(true);
+      // Not while typing: "-" and "1e" are on the way to a number.
+      await expect(message).toHaveCount(0);
+      await expect(input).not.toHaveAttribute("aria-invalid");
+
+      await input.blur();
       await expect(message).toBeVisible();
       await expect(input).toHaveAttribute("aria-invalid", "true");
       await expect(input).toHaveAccessibleDescription("Enter a number.");
@@ -319,25 +324,78 @@ test.describe("Rubric Scorer", () => {
       expect(await rawIsBad()).toBe(false);
     }
 
-    // "Not applicable" replaces the text too.
+    // "Not applicable" replaces the text too. The warning must not move it out
+    // from under a slow press, which would lose the click.
     await input.pressSequentially("1e");
-    await page.locator("label").filter({ hasText: "Not applicable" }).click();
+    await page.locator("label").filter({ hasText: "Not applicable" }).click({ delay: 200 });
     await expect(message).toHaveCount(0);
     expect(await rawIsBad()).toBe(false);
 
-    // The form can't be submitted while the text is there.
-    await input.pressSequentially("1e");
-    await page.keyboard.press("Control+Enter");
-    await expect(message).toBeVisible();
-    await expect(page.getByTestId("submitted")).toHaveText("null");
+    // Enter warns at once, and the form can't be submitted, however often.
+    for (const key of ["Enter", "Control+Enter"]) {
+      await input.pressSequentially("1e");
+      await page.keyboard.press(key);
+      await expect(message).toBeVisible();
+      await page.keyboard.press(key);
+      await expect(message).toBeVisible();
+      await expect(page.getByTestId("submitted")).toHaveText("null");
+      if (key === "Enter") await page.getByRole("button", { name: /^Clear answer/ }).click();
+    }
 
-    // Finishing the number removes the warning and keeps what was typed.
+    // Typing on removes the warning, and keeps what was typed.
     await input.pressSequentially("3");
     await expect(message).toHaveCount(0);
     await expect(input).toHaveValue("1e3");
     await expect(input).toBeFocused();
     await page.keyboard.press("Control+Enter");
     await expect(page.getByTestId("submitted")).toContainText('"value": 1000');
+  });
+
+  test("keeps focus in the number input when the response changes, and drops unreadable text", async ({
+    page,
+  }) => {
+    await gotoExample(page, { fixture: "optional-number", swap: "1" });
+    const input = page.getByRole("spinbutton", { name: /Score from/ });
+    const swap = () =>
+      page.evaluate(async () => {
+        window.dispatchEvent(new Event("evalcn:next-response"));
+        // Let React commit and the browser settle focus before the next key.
+        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+      });
+
+    await input.pressSequentially("12");
+    await swap();
+    await expect(input).toBeFocused();
+    await page.keyboard.type("3");
+    await expect(input).toHaveValue("123");
+
+    await page.keyboard.type("e");
+    expect(
+      await input.evaluate((element) => (element as HTMLInputElement).validity.badInput)
+    ).toBe(true);
+    await swap();
+    await expect(input).toBeFocused();
+    await expect
+      .poll(() =>
+        input.evaluate((element) => (element as HTMLInputElement).validity.badInput)
+      )
+      .toBe(false);
+    // The text is gone, so a new answer starts from empty.
+    await page.keyboard.type("7");
+    await expect(input).toHaveValue("7");
+  });
+
+  test("does not scroll the page back when a slow submit finishes", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 400 });
+    await gotoExample(page, { fixture: "optional-number", after: "slow" });
+    const submit = page.getByRole("button", { name: "Submit scores" });
+    await submit.focus();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await page.keyboard.press("Enter");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByTestId("submitted")).not.toHaveText("null");
+    await expect(submit).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
   test("draws every control's border in the input color, at least 44px tall", async ({

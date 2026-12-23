@@ -743,3 +743,28 @@ describe("RubricScorer invalid answers", () => {
     expect(input).toHaveAccessibleDescription("Required, not scored");
   });
 });
+
+describe("RubricScorer with a consumer's own submitting state", () => {
+  it("never claims success when onSubmit returns nothing", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    function Driven() {
+      const [submitting, setSubmitting] = useState(false);
+      finish = () => setSubmitting(false);
+      return (
+        <Harness
+          initial={complete}
+          submitting={submitting}
+          onSubmit={() => setSubmitting(true)}
+        />
+      );
+    }
+    render(<Driven />);
+    await user.click(submit());
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Submitting scores."));
+    // The consumer's save failed. The component was never told.
+    await act(async () => finish());
+    expect(submit()).toBeEnabled();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+});

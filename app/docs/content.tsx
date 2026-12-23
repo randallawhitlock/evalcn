@@ -484,7 +484,7 @@ type RubricIssueField =
 
 interface RubricIssue {
   code: RubricIssueCode;
-  criterionId: string | null; // null for rubric-level issues
+  criterionId: string | null; // null for rubric-level issues, and for a criterion that isn't an object
   message: string;
   criterionIndex?: number; // zero-based position in rubric.criteria, on every criterion-level issue
   field?: RubricIssueField; // which part of the criterion
@@ -1581,7 +1581,10 @@ export const componentDocs = {
             rationale are in. The rationale is trimmed and left out when
             empty. It may return a promise: further submits are ignored while
             it is pending, and if it rejects, an error message appears and the
-            form stays usable for a retry.
+            form stays usable for a retry. Return the promise, so the component
+            knows when the save finished and gives focus back. If you return
+            nothing and drive <code>submitting</code> yourself, focus may not
+            come back.
           </>
         ),
       },
@@ -1944,7 +1947,7 @@ export const componentDocs = {
         type: "(decision: RubricScorerDecision) => void | Promise<void>",
         required: true,
         description:
-          "Form mode only. Called once with the decision when the rubric is complete.",
+          "Form mode only. Called once with the decision when the rubric is complete. Return the promise from onSubmit, so the component knows when and whether the save finished. Then it says \"Scores submitted.\" and gives focus back. If it returns nothing and you drive submitting yourself, the success message never shows and focus may not come back.",
       },
       {
         name: "onError",
@@ -2063,7 +2066,7 @@ export const componentDocs = {
       "Aggregate, provisional state, missing results and unmapped criteria are all stated in words. A missing aggregate reads as \"No result\", never as a number.",
       "Submission errors and rubric problems appear in an alert. While a submit is pending, the error is hidden, so it never shares the screen with \"Submitting...\".",
       "A message about an answer, such as \"Required, not scored\", is linked to the criterion's radio group or number input, which is also marked invalid.",
-      "Text in a number input that isn't a number, such as \"1e\", shows \"Enter a number.\" under it, linked to the input, and the input is marked invalid. In form mode the browser blocks the submit. In embedded mode the answer counts as unscored, so an optional one can be saved without it. Clear answer removes the text.",
+      "Text in a number input that isn't a number, such as \"1e\", shows \"Enter a number.\" under it once the reviewer leaves the input or presses Enter, or while showValidation is on. The message is linked to the input, which is marked invalid, and the first Enter or click on submit only warns. In form mode the browser blocks the submit. In embedded mode the answer counts as unscored, so an optional one can be saved without it. Clear answer removes the text.",
       "After a submit, focus returns to the submit button if disabling the controls took it away, or to the heading when submit is off because the answers were cleared.",
       "Each optional criterion has its own Clear answer button, and the criterion's label is part of its accessible name, such as \"Clear answer for Tone\".",
       "The layout follows the width of the component's container, not the viewport.",
@@ -2072,6 +2075,7 @@ export const componentDocs = {
     motion: "This component doesn't animate.",
     appResponsibilities: [
       "Validate the rubric before it reaches a reviewer. The component refuses an invalid rubric and says why, but it can't fix your data.",
+      "When you reset the value to {} for something new, also change the response id or give the scorer a new key. Text that isn't a number, such as \"1e\", never reaches the value, so resetting the value alone leaves it in the input.",
       "Give each rubric its own title when you show more than one scorer on a page. Each scorer is named after its rubric: a form in form mode, a group in embedded mode and a region in the read-only result. Two with the same name are hard to tell apart with a screen reader.",
       "Save the decision, and decide what a failed save means for the reviewer. The component keeps the answers and shows an error; retries and drafts are up to you.",
       <>
@@ -3762,7 +3766,7 @@ export const componentDocs = {
         type: "(decision: ConfidenceRatingDecision) => void | Promise<void>",
         required: false,
         description:
-          "Form mode only, and required there. Called with the decision when the rating is complete. Not accepted in embedded mode.",
+          "Form mode only, and required there. Called with the decision when the rating is complete. Return the promise from onSubmit, so the component knows when and whether the save finished. Then it says \"Rating saved.\" and gives focus back. If it returns nothing and you drive submitting yourself, the success message never shows and focus may not come back. Not accepted in embedded mode.",
       },
       {
         name: "onError",
@@ -4141,7 +4145,11 @@ export const componentDocs = {
             Called with <code>{"{ sourceId, revision, spans }"}</code>, with the
             spans in text order. A second submit is ignored while the first is
             running. If it throws or rejects, the tagged spans stay and an
-            alert offers another try.
+            alert offers another try. Return the promise from{" "}
+            <code>onSubmit</code>, so the component knows when and whether the
+            save finished. If you return nothing and drive{" "}
+            <code>submitting</code> yourself, &ldquo;Annotations
+            submitted.&rdquo; never shows.
           </>
         ),
       },
