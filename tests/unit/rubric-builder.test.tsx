@@ -1258,6 +1258,9 @@ describe("RubricBuilder test run", () => {
   it("is disabled with a hint while the draft is incomplete, and while the builder is disabled", () => {
     show(vi.fn(), { initial: valueOf(numeric({ max: "" })) });
     expect(run()).toBeDisabled();
+    // No problems are marked until a save is tried, so the hint can't point at them.
+    expect(run()).toHaveAccessibleDescription("Finish the rubric to run a test.");
+    fireEvent.click(button("Save rubric"));
     expect(run()).toHaveAccessibleDescription("Fix the problems above to run a test.");
     cleanup();
     show(vi.fn(), { disabled: true });

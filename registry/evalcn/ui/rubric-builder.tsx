@@ -1408,9 +1408,12 @@ function RubricTest({
   samples,
   disabled,
   announce,
+  issuesShown,
 }: {
   id: string;
   value: RubricBuilderValue;
+  /** Whether the problems are marked yet, so the hint can point at them. */
+  issuesShown: boolean;
   onTest: (
     rubric: Rubric,
     sample: RubricTestSample,
@@ -1573,7 +1576,9 @@ function RubricTest({
       </div>
       {decision === null && (
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-          Fix the problems above to run a test.
+          {issuesShown
+            ? "Fix the problems above to run a test."
+            : "Finish the rubric to run a test."}
         </p>
       )}
 
@@ -2365,6 +2370,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
           samples={props.testSamples}
           disabled={isDisabled}
           announce={announce}
+          issuesShown={showIssues}
         />
       )}
 
