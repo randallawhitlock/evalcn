@@ -1873,10 +1873,12 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   const externalSubmitting =
     props.mode === "embedded" ? false : (props.submitting ?? false);
 
-  const id = useId();
+  const generatedId = useId();
+  const [id, setId] = useState(generatedId);
   const headingId = `${id}-heading`;
   const confirmId = `${id}-confirm`;
   const saveNoteId = `${id}-save-note`;
+  const announcementsId = `${id}-announcements`;
 
   /** Submit attempts since the last successful save. Issues show from the first. */
   const [attempts, setAttempts] = useState(0);
@@ -1933,6 +1935,16 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     setValidationWasOn(validationIsOn);
     soundAlarm(validationIsOn ? issues.length : 0);
   }
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Focus and
+  // descriptions go by id, so take the id the page really has.
+  useEffect(() => {
+    const rendered = regionRef.current?.id;
+    if (rendered && rendered !== announcementsId) {
+      setId(rendered.slice(0, -"-announcements".length));
+    }
+  }, [announcementsId]);
 
   const { criteria } = value;
   const counted = criteria.filter(isCounted);
@@ -2597,7 +2609,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
         />
       )}
 
-      <div ref={regionRef} aria-live="polite" className="sr-only">
+      <div ref={regionRef} id={announcementsId} aria-live="polite" className="sr-only">
         {announcement.text !== "" && (
           <p key={announcement.key}>{announcement.text}</p>
         )}

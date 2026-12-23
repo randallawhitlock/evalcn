@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { existingRubricFixture } from "../../fixtures/rubric-builder";
 import { axe } from "jest-axe";
 import { useState } from "react";
+import { hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { supportReplyRubric } from "../../fixtures/rubrics";
@@ -1981,5 +1983,66 @@ describe("RubricBuilder collapsing", () => {
     expect(await axe(container)).toHaveNoViolations();
     await user.click(save());
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+// React can give a hydrated component a different useId than the server did
+// (react/react#38049), and it leaves the server's ids in the page. Different
+// prefixes for the two renders make that happen every time.
+describe("RubricBuilder hydrated with a different useId", () => {
+  let root: Root | null = null;
+  let container: HTMLElement | null = null;
+
+  async function hydrate(initial: RubricBuilderValue) {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const tree = <Harness initial={initial} onSubmit={() => {}} />;
+    const target = document.createElement("div");
+    container = target;
+    target.innerHTML = renderToString(tree, { identifierPrefix: "server" });
+    document.body.append(target);
+    await act(async () => {
+      root = hydrateRoot(target, tree, { identifierPrefix: "client" });
+    });
+    return target;
+  }
+
+  afterEach(async () => {
+    await act(async () => root?.unmount());
+    container?.remove();
+    root = null;
+    container = null;
+    vi.restoreAllMocks();
+  });
+
+  it("puts focus on Add criterion after the last removal", async () => {
+    const user = userEvent.setup();
+    await hydrate(valueOf(numeric()));
+
+    await user.click(button("Remove criterion 1, Accuracy"));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+
+    expect(screen.queryByRole("group", { name: /^Criterion 1/ })).toBeNull();
+    expect(button("Add criterion")).toHaveFocus();
+  });
+
+  it("keeps every id reference pointing at an element after edits", async () => {
+    const user = userEvent.setup();
+    const target = await hydrate(valueOf(numeric(), yesNo()));
+
+    // The hint was in the server's page. The issue beside it is new.
+    await user.clear(box("Weight, criterion 1"));
+    await user.type(box("Weight, criterion 1"), "-1");
+    await user.click(button("Save rubric"));
+
+    const missing = [...target.querySelectorAll("[aria-describedby], [aria-labelledby], [aria-controls], [for]")].flatMap(
+      (element) =>
+        ["aria-describedby", "aria-labelledby", "aria-controls", "for"].flatMap((name) =>
+          (element.getAttribute(name) ?? "")
+            .split(/\s+/)
+            .filter((id) => id !== "" && document.getElementById(id) === null)
+            .map((id) => `${name}=${id}`),
+        ),
+    );
+    expect(missing).toEqual([]);
   });
 });
