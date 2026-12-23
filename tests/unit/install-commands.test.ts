@@ -45,6 +45,12 @@ describe("install commands", () => {
     expect(packageJson.devDependencies.shadcn).toBe(`^${SHADCN_VERSION}`);
   });
 
+  it("smoke-tests the same repository and shadcn version that the docs name", () => {
+    const script = readFileSync("scripts/smoke-install.sh", "utf8");
+    expect(script).toContain(`readonly GITHUB_REPO="${REPOSITORY}"`);
+    expect(script).toContain(`readonly SHADCN_VERSION="${SHADCN_VERSION}"`);
+  });
+
   it.each(["app/docs/content.tsx", "components/docs/landing/hero.tsx"])(
     "%s has no localhost registry address",
     (file) => {

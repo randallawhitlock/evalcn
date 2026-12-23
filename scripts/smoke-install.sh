@@ -31,6 +31,7 @@ readonly CREATE_NEXT_APP_VERSION="15.5.29"
 readonly SHADCN_VERSION="4.24.0"
 readonly READY_TIMEOUT_SECONDS=90
 readonly GITHUB_REPO="randallawhitlock/evalcn"
+readonly GITHUB_RETRY_SECONDS=15
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
@@ -128,6 +129,29 @@ shadcn() {
   pnpm dlx "shadcn@$SHADCN_VERSION" "$@" </dev/null
 }
 
+# Installs one item the way the docs say to, so without --overwrite. The CLI
+# asks before it replaces a file that differs, and exits 0 when nobody answers,
+# so that question counts as a failure here. GitHub serves the files without a
+# login and can refuse a request now and then, so a failed install gets one
+# more try.
+add_from_github() {
+  local address="$1" log="$WORK_DIR/shadcn-add.log" attempt
+  for attempt in 1 2; do
+    printf -- '--- shadcn add %s\n' "$address"
+    if (cd "$APP_DIR" && shadcn add "$address" --yes) 2>&1 | tee "$log"; then
+      if grep -q "Would you like to overwrite" "$log"; then
+        fail "shadcn add $address stopped to ask about a file that differs"
+      fi
+      return 0
+    fi
+    if [ "$attempt" = "1" ]; then
+      printf 'That failed. Trying once more in %ss.\n' "$GITHUB_RETRY_SECONDS"
+      sleep "$GITHUB_RETRY_SECONDS"
+    fi
+  done
+  fail "shadcn add $address failed twice; the item may be missing at that ref, or GitHub refused the request"
+}
+
 if [ "$SRC_DIR" = "1" ]; then
   readonly SRC_ROOT="src/"
   readonly SRC_DIR_FLAG="--src-dir"
@@ -144,6 +168,12 @@ printf 'node %s, pnpm %s, src dir: %s, offline init: %s\n' \
   "$(node --version)" "$(pnpm --version)" "$SRC_DIR" "$OFFLINE_INIT"
 if [[ "$GITHUB_REF_TO_TEST" =~ [[:space:]] ]]; then
   fail "EVALCN_SMOKE_GITHUB_REF must not contain whitespace: \"$GITHUB_REF_TO_TEST\""
+fi
+if [ -n "$GITHUB_REF_TO_TEST" ] &&
+  [ "$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$GITHUB_REF_TO_TEST^{commit}")" != \
+    "$(git -C "$REPO_ROOT" rev-parse --verify --quiet HEAD)" ]; then
+  printf '[smoke] Warning: %s is not the commit checked out here, so the file checks may not match.\n' \
+    "$GITHUB_REF_TO_TEST" >&2
 fi
 assert_port_free "$REGISTRY_PORT"
 if [ "$OFFLINE_INIT" = "1" ]; then
@@ -273,15 +303,11 @@ fi
 step "4/7 Install every registry item with shadcn add"
 for name in "${ITEMS[@]}"; do
   if [ -n "$GITHUB_REF_TO_TEST" ]; then
-    # No --overwrite: the documented command has none, so neither does this.
-    address="$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
-    add_args=("$address" --yes)
+    add_from_github "$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
   else
-    address="$REGISTRY_BASE/$name.json"
-    add_args=("$address" --yes --overwrite)
+    printf -- '--- shadcn add %s\n' "$REGISTRY_BASE/$name.json"
+    (cd "$APP_DIR" && shadcn add "$REGISTRY_BASE/$name.json" --yes --overwrite)
   fi
-  printf -- '--- shadcn add %s\n' "$address"
-  (cd "$APP_DIR" && shadcn add "${add_args[@]}")
 done
 if [ "$OFFLINE_INIT" = "1" ]; then
   printf 'Offline registry requests:\n'

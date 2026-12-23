@@ -114,8 +114,8 @@ jobs:
         env:
           EVALCN_SMOKE_SRC_DIR: "1"
       # The documented install, straight from GitHub at the commit being built.
-      # On main only: a pull request is checked out as a merge commit, which
-      # can list items that its own branch doesn't have yet.
+      # On main only, so a pull request doesn't fail when GitHub refuses a
+      # download.
       - name: pnpm smoke (install from GitHub)
         if: github.event_name == 'push'
         run: pnpm smoke
