@@ -828,7 +828,10 @@ export function PairwiseCompare(
     if (!lost) return;
 
     const button = submitRef.current;
-    (button && !button.disabled ? button : headingRef.current)?.focus();
+    // The reviewer may have scrolled on to something else meanwhile.
+    (button && !button.disabled ? button : headingRef.current)?.focus({
+      preventScroll: true,
+    });
   }, [submission, generation, isDisabled]);
 
   function clearError() {
@@ -899,8 +902,8 @@ export function PairwiseCompare(
     event: KeyboardEvent<HTMLFormElement>
   ) {
     // Focus stays on, or comes back to, the submit button, so a held Enter
-    // would submit again and again. One press counts once. In the text area a held
-    // Enter still adds lines.
+    // would submit again and again. One press counts once. In the text area a
+    // held Enter still adds lines.
     if (
       event.repeat &&
       event.key === "Enter" &&
@@ -1177,6 +1180,9 @@ export function PairwiseCompare(
             return (
               <fieldset
                 key={criterion.id}
+                // A plain fieldset is a group, where ARIA 1.2 doesn't allow
+                // aria-invalid.
+                role="radiogroup"
                 data-slot="pairwise-compare-criterion"
                 data-criterion={criterion.id}
                 disabled={isDisabled}
@@ -1256,6 +1262,7 @@ export function PairwiseCompare(
       )}
 
       <fieldset
+        role="radiogroup"
         data-slot="pairwise-compare-preferences"
         disabled={isDisabled}
         aria-invalid={overallInvalid || undefined}

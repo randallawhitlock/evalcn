@@ -245,9 +245,9 @@ describe("docs state demos", () => {
     const user = userEvent.setup();
     render(<WorkbenchRejectedSaveState />);
 
-    const accuracy = screen.getByRole("group", { name: /Accuracy/ });
+    const accuracy = screen.getByRole("radiogroup", { name: /Accuracy/ });
     await user.click(within(accuracy).getByRole("radio", { name: /Prefer A/ }));
-    const overall = screen.getByRole("group", { name: /Overall/ });
+    const overall = screen.getByRole("radiogroup", { name: /Overall/ });
     await user.click(within(overall).getByRole("radio", { name: /Prefer B/ }));
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
 
@@ -256,7 +256,7 @@ describe("docs state demos", () => {
     );
     expect(screen.getByRole("region", { name: /^Synthetic workbench, rejected save: Item 2 of \d+$/ })).toBeInTheDocument();
     expect(
-      within(screen.getByRole("group", { name: /Overall/ })).getByRole("radio", {
+      within(screen.getByRole("radiogroup", { name: /Overall/ })).getByRole("radio", {
         name: /Prefer B/,
       })
     ).toBeChecked();

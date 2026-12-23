@@ -408,7 +408,7 @@ function radio(
   choice: (typeof choiceNames)[number]
 ): Locator {
   return scope
-    .getByRole("group", { name: groupName, exact: true })
+    .getByRole("radiogroup", { name: groupName, exact: true })
     .getByRole("radio", { name: choice, exact: true });
 }
 
@@ -580,11 +580,11 @@ test.describe("Pairwise Compare list in embedded mode", () => {
 
     // Focus lands on the first unanswered question, already marked invalid.
     await expect(radio(first, "Helpfulness", "Prefer A")).toBeFocused();
-    await expect(first.getByRole("group", { name: "Helpfulness", exact: true })).toHaveAttribute(
+    await expect(first.getByRole("radiogroup", { name: "Helpfulness", exact: true })).toHaveAttribute(
       "aria-invalid",
       "true"
     );
-    await expect(first.getByRole("group", { name: "Accuracy", exact: true })).not.toHaveAttribute(
+    await expect(first.getByRole("radiogroup", { name: "Accuracy", exact: true })).not.toHaveAttribute(
       "aria-invalid"
     );
     await expect(first.getByText("Choose a preference for Helpfulness.")).toBeVisible();
@@ -773,7 +773,7 @@ test.describe("Pairwise Compare list in embedded mode", () => {
       // locator here made the scan below crash Firefox 159 in every CI
       // attempt, so this one avoids naming the comparison regions.
       await listForm(page)
-        .getByRole("group", { name: "Tone (optional)", exact: true })
+        .getByRole("radiogroup", { name: "Tone (optional)", exact: true })
         .first()
         .getByRole("radio", { name: "Prefer A", exact: true })
         .check();
