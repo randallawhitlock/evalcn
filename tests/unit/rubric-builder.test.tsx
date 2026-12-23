@@ -1,0 +1,816 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { axe } from "jest-axe";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { supportReplyRubric } from "../../fixtures/rubrics";
+import * as builderState from "../../registry/evalcn/ui/rubric-builder-state";
+import {
+  RubricBuilder,
+  newAnchorDraft,
+  newCriterionDraft,
+  rubricToBuilderValue,
+  type CriterionDraft,
+  type RubricBuilderCompletion,
+  type RubricBuilderProps,
+  type RubricBuilderValue,
+} from "../../registry/evalcn/ui/rubric-builder";
+import type { Rubric } from "../../registry/evalcn/ui/rubric-scorer-scoring";
+
+type NumericDraft = Extract<CriterionDraft, { kind: "numeric" }>;
+type BooleanDraft = Extract<CriterionDraft, { kind: "boolean" }>;
+type ChoiceDraft = Extract<CriterionDraft, { kind: "categorical" }>;
+
+function numeric(patch: Partial<NumericDraft> = {}): NumericDraft {
+  return { ...(newCriterionDraft("numeric") as NumericDraft), id: "accuracy", label: "Accuracy", ...patch };
+}
+function yesNo(patch: Partial<BooleanDraft> = {}): BooleanDraft {
+  return { ...(newCriterionDraft("boolean") as BooleanDraft), id: "polite", label: "Polite", ...patch };
+}
+function choice(patch: Partial<ChoiceDraft> = {}): ChoiceDraft {
+  return { ...(newCriterionDraft("categorical") as ChoiceDraft), id: "tone", label: "Tone", ...patch };
+}
+function valueOf(...criteria: CriterionDraft[]): RubricBuilderValue {
+  return { id: "helpfulness-v1", label: "", criteria };
+}
+
+type HarnessProps = Omit<RubricBuilderProps, "value" | "onValueChange"> & {
+  initial?: RubricBuilderValue;
+  onChange?: (value: RubricBuilderValue) => void;
+};
+
+function Harness({ initial = valueOf(numeric()), onChange, ...rest }: HarnessProps) {
+  const [value, setValue] = useState(initial);
+  const props = {
+    ...rest,
+    value,
+    onValueChange: (next: RubricBuilderValue) => {
+      setValue(next);
+      onChange?.(next);
+    },
+  } as RubricBuilderProps;
+  return <RubricBuilder {...props} />;
+}
+
+const box = (name: string) => screen.getByRole("textbox", { name });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const save = () => button(/^Sav/);
+const region = (container: HTMLElement) =>
+  container.querySelector("[aria-live='polite']") as HTMLElement;
+const form = (container: HTMLElement) => container.querySelector("form") as HTMLFormElement;
+const messageOf = (control: HTMLElement) =>
+  (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ");
+const last = <T,>(fn: { mock: { calls: T[][] } }) => fn.mock.calls[fn.mock.calls.length - 1][0];
+function ctrlEnter(target: Element, init: KeyboardEventInit & { keyCode?: number } = {}) {
+  return fireEvent.keyDown(target, { key: "Enter", ctrlKey: true, ...init });
+}
+function deferred() {
+  let resolve: () => void = () => {};
+  let reject: (error: Error) => void = () => {};
+  const promise = new Promise<void>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+const NUMBER_MESSAGE = "Enter a decimal number, such as 4, -1 or 0.5.";
+const SAVE_ERROR = "Couldn't save the rubric. Your changes are still here.";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("RubricBuilder editing", () => {
+  it("names the form by its heading, with Rubric as the default", () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    expect(screen.getByRole("form", { name: "Rubric" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Rubric" })).toBeInTheDocument();
+    cleanup();
+    render(<Harness onSubmit={vi.fn()} label="Support rubric" />);
+    expect(screen.getByRole("form", { name: "Support rubric" })).toBeInTheDocument();
+  });
+
+  it("edits a criterion through native controls and reports each change", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const initial = valueOf(numeric(), yesNo());
+    render(<Harness onSubmit={vi.fn()} initial={initial} onChange={onChange} />);
+    await user.type(box("Label, criterion 2"), "!");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(last(onChange)).toEqual({
+      ...initial,
+      criteria: [initial.criteria[0], { ...initial.criteria[1], label: "Polite!" }],
+    });
+    expect(last(onChange).criteria[0]).toBe(initial.criteria[0]);
+    expect(screen.getByRole("group", { name: "Criterion 2: Polite!" })).toBeInTheDocument();
+  });
+
+  it("writes every field of each kind to its own place in the draft", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness
+        onSubmit={vi.fn()}
+        initial={{
+          id: "",
+          label: "",
+          criteria: [
+            newCriterionDraft("numeric"),
+            { ...newCriterionDraft("boolean"), scored: true } as CriterionDraft,
+            { ...newCriterionDraft("categorical"), scored: true } as CriterionDraft,
+          ],
+        }}
+        onChange={onChange}
+      />,
+    );
+    await user.click(button("Add anchor to criterion 1"));
+    const texts: Record<string, string> = {
+      "Rubric id": "r1",
+      "Rubric name (optional)": "Name",
+      "Id, criterion 1": "a",
+      "Label, criterion 1": "A",
+      "Description (optional), criterion 1": "About A",
+      "Weight, criterion 1": "7",
+      "Lowest, criterion 1": "0",
+      "Highest, criterion 1": "9",
+      "Step (optional), criterion 1": "3",
+      "Value, anchor 1 of criterion 1": "6",
+      "Label, anchor 1 of criterion 1": "Good",
+      "Description, anchor 1 of criterion 1": "Quite good",
+      "Id, criterion 2": "b",
+      "Yes label, criterion 2": "Y",
+      "No label, criterion 2": "N",
+      "Yes description (optional), criterion 2": "Yd",
+      "No description (optional), criterion 2": "Nd",
+      "Score for yes, criterion 2": "0.9",
+      "Score for no, criterion 2": "0.1",
+      "Id, criterion 3": "c",
+      "Value, option 2 of criterion 3": "v",
+      "Label, option 2 of criterion 3": "V",
+      "Description, option 2 of criterion 3": "Vd",
+      "Score, option 2 of criterion 3": "0.4",
+    };
+    for (const [name, text] of Object.entries(texts)) {
+      fireEvent.change(box(name), { target: { value: text } });
+      expect(box(name)).toHaveValue(text);
+    }
+    await user.click(screen.getByRole("radio", { name: "Lower, criterion 1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Required, criterion 1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Allow not applicable, criterion 1" }));
+    const next = last(onChange);
+    expect(next).toMatchObject({ id: "r1", label: "Name" });
+    expect(next.criteria[0]).toMatchObject({
+      id: "a", label: "A", description: "About A", weight: "7", min: "0", max: "9", step: "3",
+      direction: "lower-is-better", required: false, allowNotApplicable: true,
+      anchors: [{ value: "6", label: "Good", description: "Quite good" }],
+    });
+    expect(next.criteria[1]).toMatchObject({
+      id: "b", trueLabel: "Y", falseLabel: "N", trueDescription: "Yd", falseDescription: "Nd",
+      trueScore: "0.9", falseScore: "0.1",
+    });
+    expect(next.criteria[2]).toMatchObject({
+      id: "c",
+      options: [{ value: "", label: "" }, { value: "v", label: "V", description: "Vd", score: "0.4" }],
+    });
+  });
+
+  it("fills a blank id from the label on blur, and never overwrites a typed id", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"))} />);
+    await user.type(box("Label, criterion 1"), "Factual accuracy (strict)");
+    expect(box("Id, criterion 1")).toHaveValue("");
+    await user.tab();
+    expect(box("Id, criterion 1")).toHaveValue("factual-accuracy-strict");
+    await user.type(box("Label, criterion 1"), " v2");
+    await user.tab();
+    expect(box("Id, criterion 1")).toHaveValue("factual-accuracy-strict");
+  });
+
+  it("shows a locked id as read-only with the reason", () => {
+    render(<Harness onSubmit={vi.fn()} initial={rubricToBuilderValue(supportReplyRubric)} />);
+    const id = box("Id, criterion 1");
+    expect(id).toHaveAttribute("readonly");
+    expect(messageOf(id)).toBe("Saved scores use this id, so it can't change.");
+    const optionValue = box("Value, option 1 of criterion 4");
+    expect(optionValue).toHaveAttribute("readonly");
+    expect(messageOf(optionValue)).toBe("Saved scores use this value, so it can't change.");
+    cleanup();
+    render(<Harness onSubmit={vi.fn()} />);
+    expect(box("Id, criterion 1")).not.toHaveAttribute("readonly");
+  });
+
+  it("shows each weight's share of the total", () => {
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ weight: "2" }), numeric({ id: "b", weight: "3" }))} />);
+    expect(messageOf(box("Weight, criterion 1"))).toBe("40% of the total");
+    expect(messageOf(box("Weight, criterion 2"))).toBe("60% of the total");
+    cleanup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ weight: "2" }), yesNo({ weight: "3" }))} />);
+    expect(messageOf(box("Weight, criterion 1"))).toBe("100% of the total");
+    expect(messageOf(box("Weight, criterion 2"))).toBe("Doesn't count toward the score");
+    cleanup();
+    render(
+      <Harness
+        onSubmit={vi.fn()}
+        initial={valueOf(numeric({ weight: "1" }), numeric({ id: "b", weight: "2" }), numeric({ id: "c", weight: "x" }))}
+      />,
+    );
+    expect(messageOf(box("Weight, criterion 1"))).toBe("33.3% of the total");
+    expect(messageOf(box("Weight, criterion 3"))).toBe("No share yet");
+  });
+
+  it("says when no criterion has weight, and only then", () => {
+    const note = "No criterion has weight, so the score will be empty.";
+    const cases: [RubricBuilderValue, boolean][] = [
+      [valueOf(numeric({ weight: "0" }), numeric({ id: "b", weight: "0.0" })), true],
+      [valueOf(yesNo()), true],
+      [valueOf(), true],
+      [valueOf(numeric({ weight: "0" }), numeric({ id: "b", weight: "" })), false],
+      [valueOf(numeric({ weight: "0" }), numeric({ id: "b", weight: "1" })), false],
+      [valueOf(numeric({ weight: "0" }), yesNo({ weight: "3" })), true],
+    ];
+    for (const [initial, shown] of cases) {
+      render(<Harness onSubmit={vi.fn()} initial={initial} />);
+      expect(screen.queryAllByText(note)).toHaveLength(shown ? 1 : 0);
+      cleanup();
+    }
+  });
+
+  it("shows scores only while the criterion counts toward the score", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(yesNo(), choice())} />);
+    expect(screen.queryByRole("textbox", { name: /^Score/ })).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Counts toward the score, criterion 1" }));
+    expect(box("Score for yes, criterion 1")).toHaveValue("1");
+    expect(box("Score for no, criterion 1")).toHaveValue("0");
+    await user.click(screen.getByRole("checkbox", { name: "Counts toward the score, criterion 2" }));
+    expect(box("Score, option 2 of criterion 2")).toHaveValue("");
+  });
+
+  it("changes a criterion's type, keeping the common fields", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const before = numeric({ description: "Is it right?", weight: "4", required: false, idLocked: true, origin: "existing" });
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(before)} onChange={onChange} />);
+    const select = screen.getByRole("combobox", { name: "Type, criterion 1" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Number scale", "Yes / No", "Choice",
+    ]);
+    await user.selectOptions(select, "Choice");
+    const after = last(onChange).criteria[0];
+    expect(after).toMatchObject({
+      kind: "categorical", key: before.key, origin: "existing", id: "accuracy", label: "Accuracy",
+      description: "Is it right?", weight: "4", required: false, idLocked: true,
+    });
+    expect(after).not.toHaveProperty("min");
+    expect(select).toHaveFocus();
+  });
+
+  it("keeps a typed decimal exactly as typed, one character at a time", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ weight: "", min: "" }))} onChange={onChange} />);
+    for (const [name, text, field] of [
+      ["Weight, criterion 1", "1.05", "weight"],
+      ["Lowest, criterion 1", "-0.5", "min"],
+    ] as const) {
+      const input = box(name);
+      expect(input).toHaveAttribute("type", "text");
+      expect(input).not.toHaveAttribute("inputmode");
+      await user.click(input);
+      for (let length = 1; length <= text.length; length += 1) {
+        await user.keyboard(text[length - 1]);
+        expect(input).toHaveValue(text.slice(0, length));
+      }
+      expect(last(onChange).criteria[0]).toMatchObject({ [field]: text });
+    }
+  });
+});
+
+describe("RubricBuilder adding, moving and removing", () => {
+  it("adds a criterion of the chosen type and focuses its label", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} />);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Type of the new criterion" }), "Yes / No");
+    await user.click(button("Add criterion"));
+    expect(screen.getByRole("combobox", { name: "Type, criterion 2" })).toHaveValue("boolean");
+    expect(box("Label, criterion 2")).toHaveFocus();
+  });
+
+  it("moves a criterion, keeps focus on the moved criterion, and announces it", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Harness onSubmit={vi.fn()} initial={valueOf(numeric(), numeric({ id: "b", label: "" }), numeric({ id: "c", label: "Tone" }))} />,
+    );
+    expect(button("Move up criterion 1, Accuracy")).toBeDisabled();
+    expect(button("Move down criterion 3, Tone")).toBeDisabled();
+
+    await user.click(button("Move down criterion 1, Accuracy"));
+    expect(button("Move down criterion 2, Accuracy")).toHaveFocus();
+    expect(region(container)).toHaveTextContent("Moved Accuracy to position 2 of 3.");
+
+    // At the end, "Move down" is disabled, so focus goes to "Move up".
+    await user.click(button("Move down criterion 2, Accuracy"));
+    expect(button("Move down criterion 3, Accuracy")).toBeDisabled();
+    expect(button("Move up criterion 3, Accuracy")).toHaveFocus();
+
+    await user.click(button("Move up criterion 2, Tone"));
+    expect(button("Move up criterion 1, Tone")).toBeDisabled();
+    expect(button("Move down criterion 1, Tone")).toHaveFocus();
+
+    await user.click(button("Move down criterion 2, Untitled"));
+    expect(region(container)).toHaveTextContent("Moved Untitled to position 3 of 3.");
+  });
+
+  it("announces the same message again when it repeats", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Harness onSubmit={vi.fn()} initial={valueOf(numeric(), numeric({ id: "b" }), numeric({ id: "c", label: "Tone" }))} />,
+    );
+    const text = "Moved Accuracy to position 2 of 3.";
+    await user.click(button("Move down criterion 1, Accuracy"));
+    const first = region(container).querySelector("p");
+    expect(first).toHaveTextContent(text);
+    await user.click(button("Move down criterion 1, Accuracy"));
+    const second = region(container).querySelector("p");
+    expect(second).toHaveTextContent(text);
+    expect(second).not.toBe(first);
+    expect(region(container).querySelectorAll("p")).toHaveLength(1);
+  });
+
+  it("clears the last announcement on the next edit, so it never goes stale", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric(), numeric({ id: "b" }))} />);
+    await user.click(button("Move down criterion 1, Accuracy"));
+    expect(region(container)).not.toBeEmptyDOMElement();
+    await user.type(box("Label, criterion 1"), "x");
+    expect(region(container)).toBeInTheDocument();
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it("keeps each criterion's better-is choice through a move", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness onSubmit={vi.fn()} initial={valueOf(numeric({ direction: "lower-is-better" }), numeric({ id: "b", label: "Tone" }))} />,
+    );
+    await user.click(button("Move down criterion 1, Accuracy"));
+    expect(screen.getByRole("radio", { name: "Higher, criterion 1" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Lower, criterion 2" })).toBeChecked();
+  });
+
+  it("adds, moves and removes anchors, keeping focus on the row", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container } = render(<Harness onSubmit={vi.fn()} onChange={onChange} />);
+    for (const [n, label] of [[1, "Low"], [2, "High"]] as const) {
+      await user.click(button("Add anchor to criterion 1"));
+      expect(box(`Value, anchor ${n} of criterion 1`)).toHaveFocus();
+      await user.type(box(`Label, anchor ${n} of criterion 1`), label);
+    }
+    const labels = () => (last(onChange).criteria[0] as NumericDraft).anchors.map((a) => a.label);
+
+    await user.click(button("Move up anchor 2 of criterion 1"));
+    expect(labels()).toEqual(["High", "Low"]);
+    expect(button("Move down anchor 1 of criterion 1")).toHaveFocus();
+    expect(region(container)).toHaveTextContent("Moved High to position 1 of 2.");
+
+    await user.click(button("Remove anchor 1 of criterion 1"));
+    expect(labels()).toEqual(["Low"]);
+    expect(box("Value, anchor 1 of criterion 1")).toHaveFocus();
+    await user.click(button("Remove anchor 1 of criterion 1"));
+    expect(labels()).toEqual([]);
+    expect(button("Add anchor to criterion 1")).toHaveFocus();
+  });
+
+  it("adds, moves and removes options", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(choice())} />);
+    await user.click(button("Add option to criterion 1"));
+    expect(box("Value, option 3 of criterion 1")).toHaveFocus();
+    await user.keyboard("warm");
+    await user.click(button("Move up option 3 of criterion 1"));
+    expect(box("Value, option 2 of criterion 1")).toHaveValue("warm");
+    expect(button("Move up option 2 of criterion 1")).toHaveFocus();
+    await user.click(button("Remove option 1 of criterion 1"));
+    expect(box("Value, option 1 of criterion 1")).toHaveValue("warm");
+    expect(box("Value, option 1 of criterion 1")).toHaveFocus();
+  });
+
+  it("removes a criterion and moves focus to the next, the previous, then Add criterion", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Harness onSubmit={vi.fn()} initial={valueOf(numeric(), numeric({ id: "b", label: "B" }), numeric({ id: "c", label: "C" }))} />,
+    );
+    await user.click(button("Remove criterion 1, Accuracy"));
+    expect(screen.getByRole("group", { name: "Criterion 1: B" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Type, criterion 1" })).toHaveFocus();
+    expect(region(container)).toHaveTextContent("Removed Accuracy.");
+    await user.click(button("Remove criterion 2, C"));
+    expect(screen.getByRole("combobox", { name: "Type, criterion 1" })).toHaveFocus();
+    await user.click(button("Remove criterion 1, B"));
+    expect(button("Add criterion")).toHaveFocus();
+  });
+
+  it("gives every repeated control a distinct accessible name", () => {
+    const anchors = () => [newAnchorDraft(), newAnchorDraft()];
+    const { container } = render(
+      <Harness
+        onSubmit={vi.fn()}
+        initial={valueOf(
+          numeric({ label: "", anchors: anchors() }),
+          numeric({ label: "", anchors: anchors() }),
+          choice({ scored: true }),
+          yesNo({ scored: true }),
+        )}
+      />,
+    );
+    const scope = within(container);
+    for (const role of ["button", "textbox", "checkbox", "combobox", "radio", "radiogroup", "group"] as const) {
+      const controls = scope.getAllByRole(role);
+      const names = controls.map(
+        (c) =>
+          c.getAttribute("aria-label") ??
+          (c as HTMLInputElement).labels?.[0]?.textContent ??
+          c.textContent,
+      );
+      expect(new Set(names).size, role).toBe(controls.length);
+    }
+    expect(button("Move up criterion 2, Untitled")).toBeInTheDocument();
+    expect(button("Remove anchor 2 of criterion 1")).toBeInTheDocument();
+  });
+});
+
+describe("RubricBuilder validation", () => {
+  it("shows no issues until submit, then marks each invalid field and summarizes", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} initial={valueOf(numeric({ max: "" }), numeric({ id: "b", label: "B", weight: "-" }))} />);
+    const max = box("Highest, criterion 1");
+    expect(max).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await user.click(save());
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(max).toHaveAttribute("aria-invalid", "true");
+    expect(messageOf(max)).toBe(NUMBER_MESSAGE);
+    expect(messageOf(box("Weight, criterion 2"))).toBe(`No share yet ${NUMBER_MESSAGE}`);
+    expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(2);
+    expect(screen.getByRole("alert")).toHaveTextContent("2 problems to fix before saving");
+
+    await user.click(button("Criterion 2: 1 problem"));
+    expect(box("Weight, criterion 2")).toHaveFocus();
+
+    await user.type(max, "5");
+    expect(max).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("alert")).toHaveTextContent("1 problem to fix before saving");
+  });
+
+  it("lists rubric-level issues in the summary and marks the rubric id", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={{ id: "", label: "", criteria: [] }} />);
+    await user.click(save());
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("2 problems to fix before saving");
+    expect(alert).toHaveTextContent("Rubric id must not be empty.");
+    expect(alert).toHaveTextContent("Rubric needs at least 1 criterion.");
+    expect(box("Rubric id")).toHaveAttribute("aria-invalid", "true");
+    expect(messageOf(box("Rubric id"))).toBe("Rubric id must not be empty.");
+  });
+
+  it("shows an issue that has no field, and the summary leads to it", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(choice({ options: [] }))} />);
+    await user.click(save());
+    const group = screen.getByRole("group", { name: "Criterion 1: Tone" });
+    expect(messageOf(group)).toBe('Criterion "tone": needs at least 2 options, got 0.');
+    await user.click(button("Criterion 1: 1 problem"));
+    expect(document.activeElement).toHaveTextContent("needs at least 2 options");
+  });
+
+  it("shows issues on fields that are hidden or that it doesn't know, and marks kind and direction", () => {
+    const criterion = numeric();
+    const issue = (field: string, message: string, itemKey: string | null = null) => ({
+      code: "some-later-code", criterionKey: criterion.key, field, itemKey, message,
+    });
+    vi.spyOn(builderState, "getRubricBuilderCompletion").mockReturnValue({
+      status: "invalid",
+      issues: [
+        issue("true-score", "Hidden field."),
+        issue("brand-new-field", "Unknown field."),
+        issue("anchor-label", "Unknown anchor.", "gone"),
+        issue("kind", "Bad kind."),
+        issue("direction", "Bad direction."),
+      ],
+    } as unknown as RubricBuilderCompletion);
+    render(<Harness mode="embedded" initial={valueOf(criterion)} showValidation />);
+    expect(screen.getByRole("alert")).toHaveTextContent("5 problems to fix before saving");
+    expect(messageOf(screen.getByRole("group", { name: "Criterion 1: Accuracy" }))).toBe(
+      "Hidden field.Unknown field.Unknown anchor.",
+    );
+    expect(messageOf(screen.getByRole("combobox", { name: "Type, criterion 1" }))).toBe("Bad kind.");
+    expect(messageOf(screen.getByRole("radiogroup", { name: "Better is, criterion 1" }))).toBe("Bad direction.");
+  });
+
+  it("keeps a typed hex value as typed and marks it invalid", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ weight: "" }))} />);
+    const weight = box("Weight, criterion 1");
+    await user.type(weight, "0x10");
+    expect(weight).toHaveValue("0x10");
+    await user.click(save());
+    expect(weight).toHaveValue("0x10");
+    expect(weight).toHaveAttribute("aria-invalid", "true");
+    expect(messageOf(weight)).toContain(NUMBER_MESSAGE);
+  });
+
+  it("says the count again when saving again with the same problems", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ max: "" }))} />);
+    await user.click(save());
+    const first = screen.getByText("1 problem to fix before saving");
+    await user.click(save());
+    expect(screen.getByText("1 problem to fix before saving")).not.toBe(first);
+  });
+
+  it("renders no form and no submit button in embedded mode, and shows issues with showValidation", () => {
+    const value = valueOf(numeric({ max: "" }));
+    const { container, rerender } = render(<RubricBuilder mode="embedded" value={value} onValueChange={vi.fn()} />);
+    expect(container.querySelector("form")).toBeNull();
+    expect(container.querySelector("[type=submit]")).toBeNull();
+    expect(screen.queryByText(/Ctrl/)).toBeNull();
+    expect(screen.getByRole("region", { name: "Rubric" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<RubricBuilder mode="embedded" value={value} onValueChange={vi.fn()} showValidation />);
+    expect(screen.getByRole("alert")).toHaveTextContent("1 problem to fix before saving");
+    expect(box("Highest, criterion 1")).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("RubricBuilder saving", () => {
+  const complete = valueOf(numeric());
+
+  it("submits the converted rubric once, with a null revision, even on a double submit", async () => {
+    const user = userEvent.setup();
+    const wait = deferred();
+    const onSubmit = vi.fn(() => wait.promise);
+    const { container } = render(<Harness onSubmit={onSubmit} initial={complete} />);
+    act(() => {
+      save().click();
+      save().click();
+    });
+    await user.click(save());
+    ctrlEnter(form(container));
+    fireEvent.submit(form(container));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(
+      {
+        id: "helpfulness-v1",
+        criteria: [
+          {
+            id: "accuracy", label: "Accuracy", kind: "numeric", min: 1, max: 5, weight: 1,
+            direction: "higher-is-better", required: true, allowNotApplicable: false,
+          },
+        ],
+      },
+      null,
+    );
+    expect(button("Saving…")).toBeDisabled();
+    await act(async () => wait.resolve());
+    expect(button("Save rubric")).toBeEnabled();
+  });
+
+  it("passes the revision comparison when a published rubric is given", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const published: Rubric = {
+      id: "helpfulness-v1",
+      criteria: [{ id: "accuracy", label: "Accuracy", kind: "numeric", min: 1, max: 5, direction: "higher-is-better" }],
+    };
+    render(<Harness onSubmit={onSubmit} publishedRubric={published} initial={valueOf(numeric({ max: "10" }))} />);
+    await user.click(save());
+    expect(onSubmit.mock.calls[0][1]).toMatchObject({
+      status: "compared",
+      comparable: false,
+      breakingChanges: [{ code: "range-changed", message: "Accuracy's range changed from 1-5 to 1-10." }],
+    });
+  });
+
+  it("keeps the draft after a rejected save and calls onError", async () => {
+    const user = userEvent.setup();
+    const boom = new Error("down");
+    const onError = vi.fn();
+    const onChange = vi.fn();
+    render(<Harness onSubmit={() => Promise.reject(boom)} onError={onError} onChange={onChange} initial={complete} />);
+    await user.click(save());
+    expect(await screen.findByRole("alert")).toHaveTextContent(SAVE_ERROR);
+    expect(onError).toHaveBeenCalledWith(boom);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(box("Label, criterion 1")).toHaveValue("Accuracy");
+    // An edit makes the message out of date.
+    await user.type(box("Label, criterion 1"), "!");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reports an onError that throws without leaving the form stuck", async () => {
+    const user = userEvent.setup();
+    const reportError = vi.fn();
+    vi.stubGlobal("reportError", reportError);
+    const thrown = new Error("callback");
+    render(
+      <Harness
+        onSubmit={() => { throw new Error("sync"); }}
+        onError={() => { throw thrown; }}
+        initial={complete}
+      />,
+    );
+    await user.click(save());
+    await waitFor(() => expect(reportError).toHaveBeenCalledWith(thrown));
+    expect(button("Save rubric")).toBeEnabled();
+  });
+
+  it("hides the save error while a submit is pending", async () => {
+    const user = userEvent.setup();
+    const wait = deferred();
+    const onSubmit = vi.fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error("no"))
+      .mockReturnValueOnce(wait.promise);
+    const props = { value: complete, onValueChange: vi.fn(), onSubmit };
+    const { rerender } = render(<RubricBuilder {...props} />);
+    await user.click(save());
+    expect(await screen.findByRole("alert")).toHaveTextContent(SAVE_ERROR);
+    rerender(<RubricBuilder {...props} submitting />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button("Saving…")).toBeDisabled();
+    rerender(<RubricBuilder {...props} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(SAVE_ERROR);
+    await user.click(save());
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => wait.resolve());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each(["resolve", "reject"] as const)(
+    "returns focus to Save when a save that %ss dropped it to the body",
+    async (outcome) => {
+      const user = userEvent.setup();
+      const wait = deferred();
+      render(<Harness onSubmit={() => wait.promise} initial={complete} />);
+      await user.click(box("Label, criterion 1"));
+      ctrlEnter(box("Label, criterion 1"));
+      // Browsers drop focus from a control when it is disabled. jsdom doesn't.
+      act(() => (document.activeElement as HTMLElement).blur());
+      expect(document.body).toHaveFocus();
+      await act(async () => (outcome === "resolve" ? wait.resolve() : wait.reject(new Error("down"))));
+      expect(save()).toHaveFocus();
+    },
+  );
+
+  it("leaves focus alone after a save when the person has moved on", async () => {
+    const user = userEvent.setup();
+    const wait = deferred();
+    render(
+      <>
+        <Harness onSubmit={() => wait.promise} initial={complete} />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    await user.click(save());
+    act(() => button("Elsewhere").focus());
+    await act(async () => wait.resolve());
+    expect(button("Elsewhere")).toHaveFocus();
+  });
+
+  it("waits for an external submitting to clear before returning focus", async () => {
+    const user = userEvent.setup();
+    const wait = deferred();
+    const props = { value: complete, onValueChange: vi.fn(), onSubmit: () => wait.promise };
+    const { rerender } = render(<RubricBuilder {...props} />);
+    await user.click(save());
+    rerender(<RubricBuilder {...props} submitting />);
+    act(() => save().blur());
+    await act(async () => wait.resolve());
+    expect(document.body).toHaveFocus();
+    rerender(<RubricBuilder {...props} />);
+    expect(save()).toHaveFocus();
+  });
+
+  it("submits with Ctrl+Enter from a field", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} initial={complete} />);
+    expect(screen.getByText("Ctrl / Cmd + Enter to save")).toBeInTheDocument();
+    await user.click(box("Description (optional), criterion 1"));
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(save()).toBeEnabled());
+    await user.click(box("Description (optional), criterion 1"));
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("fills a blank id when saving from inside the label field", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} initial={valueOf(newCriterionDraft("numeric"))} />);
+    await user.type(box("Label, criterion 1"), "Tone of voice");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].criteria[0].id).toBe("tone-of-voice");
+    expect(box("Id, criterion 1")).toHaveValue("tone-of-voice");
+  });
+
+  it("keeps focus in the label field through a press on a button, then fills the id", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} initial={valueOf(newCriterionDraft("numeric"))} />);
+    await user.click(save());
+    const label = box("Label, criterion 1");
+    await user.type(label, "Tone");
+    // Filling the id here would remove the summary and move Save from under the pointer.
+    await user.pointer({ keys: "[MouseLeft>]", target: save() });
+    expect(label).toHaveFocus();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await user.pointer({ keys: "[/MouseLeft]", target: save() });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].criteria[0].id).toBe("tone");
+  });
+
+  it("fills the id when a press on Add criterion moves focus on, keeping the new criterion", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(newCriterionDraft("numeric"))} />);
+    await user.type(box("Label, criterion 1"), "Tone");
+    await user.click(button("Add criterion"));
+    expect(box("Label, criterion 2")).toHaveFocus();
+    expect(box("Id, criterion 1")).toHaveValue("tone");
+  });
+
+  it("calls nothing on Ctrl+Enter while submitting or disabled", () => {
+    for (const extra of [{ submitting: true }, { disabled: true }]) {
+      const onSubmit = vi.fn();
+      const { container } = render(<Harness onSubmit={onSubmit} initial={complete} {...extra} />);
+      ctrlEnter(form(container));
+      fireEvent.submit(form(container));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(save()).toBeDisabled();
+      cleanup();
+    }
+  });
+
+  it("disables every control and removes none", () => {
+    const initial = valueOf(numeric({ anchors: [newAnchorDraft()] }), yesNo({ scored: true }), choice({ scored: true }));
+    const { container, rerender } = render(
+      <RubricBuilder value={initial} onValueChange={vi.fn()} onSubmit={vi.fn()} />,
+    );
+    const controls = () => [...container.querySelectorAll("input, select, textarea, button")];
+    const before = controls().length;
+    rerender(<RubricBuilder value={initial} onValueChange={vi.fn()} onSubmit={vi.fn()} disabled />);
+    expect(controls()).toHaveLength(before);
+    for (const control of controls()) expect(control).toBeDisabled();
+  });
+
+  it("submits once for a held Ctrl+Enter, and ignores modified or composing presses", async () => {
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} initial={complete} />);
+    const field = box("Label, criterion 1");
+    ctrlEnter(field, { altKey: true });
+    ctrlEnter(field, { shiftKey: true });
+    ctrlEnter(field, { isComposing: true });
+    ctrlEnter(field, { keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+    ctrlEnter(field);
+    await waitFor(() => expect(save()).toBeEnabled());
+    ctrlEnter(field, { repeat: true });
+    ctrlEnter(field, { repeat: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the issues of a later draft again after a successful save", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={complete} />);
+    await user.click(save());
+    await waitFor(() => expect(save()).toBeEnabled());
+    await user.clear(box("Highest, criterion 1"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("has no axe violations, valid and invalid", async () => {
+    const user = userEvent.setup();
+    const valid = render(<Harness onSubmit={vi.fn()} initial={rubricToBuilderValue(supportReplyRubric)} />);
+    expect(await axe(valid.container)).toHaveNoViolations();
+    cleanup();
+    const invalid = render(
+      <Harness
+        onSubmit={vi.fn()}
+        initial={{ id: "", label: "", criteria: [numeric({ max: "", anchors: [newAnchorDraft()] }), choice({ options: [] }), choice({ scored: true })] }}
+      />,
+    );
+    await user.click(save());
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(await axe(invalid.container)).toHaveNoViolations();
+  });
+});

@@ -1,0 +1,1590 @@
+"use client";
+
+/**
+ * Rubric Builder, from evalcn
+ * https://github.com/randallawhitlock/evalcn
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 Randall Whitlock
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * Keep this notice below "use client": the shadcn CLI drops comments above it.
+ */
+
+
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+
+import { cn } from "@/lib/utils";
+
+import {
+  compareRubricRevisions,
+  getRubricBuilderCompletion,
+  getRubricBuilderDecision,
+  getWeightShares,
+  isIdLocked,
+  isOptionValueLocked,
+  newAnchorDraft,
+  newCriterionDraft,
+  newOptionDraft,
+  parseDraftNumber,
+  slugFromLabel,
+  type CriterionDraft,
+  type RubricBuilderIssue,
+  type RubricBuilderValue,
+  type RubricRevisionComparison,
+} from "./rubric-builder-state";
+import type { CriterionAnswer, Rubric } from "./rubric-scorer-scoring";
+
+export * from "./rubric-builder-state";
+
+export interface RubricTestSample {
+  id: string;
+  label: string;
+  content: string;
+}
+
+export interface RubricTestResult {
+  criteria: readonly {
+    criterionId: string;
+    answer: CriterionAnswer;
+    rationale?: string;
+  }[];
+}
+
+interface RubricBuilderBaseProps {
+  value: RubricBuilderValue;
+  onValueChange: (value: RubricBuilderValue) => void;
+  /** Heading. Default "Rubric". */
+  label?: string;
+  /** The version saved scores were made against. */
+  publishedRubric?: Rubric;
+  disabled?: boolean;
+  className?: string;
+}
+
+type RubricBuilderTestProps =
+  | {
+      onTest: (
+        rubric: Rubric,
+        sample: RubricTestSample,
+      ) => Promise<RubricTestResult>;
+      testSamples: readonly RubricTestSample[];
+    }
+  | { onTest?: never; testSamples?: never };
+
+export type RubricBuilderFormProps = RubricBuilderBaseProps &
+  RubricBuilderTestProps & {
+    mode?: "form";
+    /** revision is compareRubricRevisions(publishedRubric, rubric), or null without a publishedRubric. */
+    onSubmit: (
+      rubric: Rubric,
+      revision: RubricRevisionComparison | null,
+    ) => void | Promise<void>;
+    /**
+     * Called with the rejection when onSubmit throws or rejects. The component
+     * settles its own submit state before calling it, so onError cannot block
+     * recovery. If onError throws, the exception is reported with
+     * `globalThis.reportError`, or `console.error` where that is unavailable.
+     */
+    onError?: (error: unknown) => void;
+    submitting?: boolean;
+    showValidation?: never;
+  };
+
+export type RubricBuilderEmbeddedProps = RubricBuilderBaseProps &
+  RubricBuilderTestProps & {
+    mode: "embedded";
+    showValidation?: boolean;
+    onSubmit?: never;
+    onError?: never;
+    submitting?: never;
+  };
+
+export type RubricBuilderProps =
+  RubricBuilderFormProps | RubricBuilderEmbeddedProps;
+
+type CriterionKind = CriterionDraft["kind"];
+
+const KINDS: readonly { kind: CriterionKind; name: string }[] = [
+  { kind: "numeric", name: "Number scale" },
+  { kind: "boolean", name: "Yes / No" },
+  { kind: "categorical", name: "Choice" },
+];
+
+const DIRECTIONS = [
+  { direction: "higher-is-better", name: "Higher" },
+  { direction: "lower-is-better", name: "Lower" },
+] as const;
+
+// ── Styles ──────────────────────────────────────────────────────────
+const focusRing =
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+
+const controlClass = cn(
+  "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50",
+  focusRing,
+);
+
+const addButtonClass = cn(
+  "min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
+  focusRing,
+);
+
+/** Move and remove: there are many of them, so they stay quiet until hovered or focused. */
+const quietButtonClass = cn(
+  "min-h-11 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50",
+  focusRing,
+);
+
+/** Two sizes of column, so criteria line up with each other. One column in a narrow container. */
+const fieldGridClass =
+  "grid grid-cols-1 items-start gap-x-4 gap-y-3 @min-[40rem]:grid-cols-6";
+const narrowCell = "@min-[40rem]:col-span-2";
+const wideCell = "@min-[40rem]:col-span-4";
+
+// ── Small helpers ───────────────────────────────────────────────────
+function notifyError(
+  onError: ((error: unknown) => void) | undefined,
+  error: unknown,
+) {
+  if (!onError) return;
+
+  try {
+    onError(error);
+  } catch (callbackError) {
+    if (typeof globalThis.reportError === "function") {
+      globalThis.reportError(callbackError);
+    } else {
+      console.error(callbackError);
+    }
+  }
+}
+
+function isBlank(text: unknown): boolean {
+  return typeof text !== "string" || text.trim() === "";
+}
+
+function labelOr(label: string, fallback: string): string {
+  return isBlank(label) ? fallback : label;
+}
+
+function countOf(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** The list with one entry moved by one place. The entries keep their references. */
+function moveEntry<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = list.slice();
+  const [entry] = next.splice(from, 1);
+  next.splice(to, 0, entry);
+  return next;
+}
+
+function replaceByKey<T extends { key: string }>(
+  list: readonly T[],
+  entry: T,
+): T[] {
+  return list.map((current) => (current.key === entry.key ? entry : current));
+}
+
+/** The anchors or options of a criterion. A Yes / No criterion has none. */
+function itemsOf(
+  criterion: CriterionDraft,
+): readonly { key: string; label: string }[] {
+  if (criterion.kind === "numeric") return criterion.anchors;
+  if (criterion.kind === "categorical") return criterion.options;
+  return [];
+}
+
+/** The criterion with its anchors or options rearranged or filtered. */
+function withItems(
+  criterion: CriterionDraft,
+  arrange: <T extends { key: string }>(items: readonly T[]) => readonly T[],
+): CriterionDraft {
+  if (criterion.kind === "numeric") {
+    return { ...criterion, anchors: arrange(criterion.anchors) };
+  }
+  if (criterion.kind === "categorical") {
+    return { ...criterion, options: arrange(criterion.options) };
+  }
+  return criterion;
+}
+
+/** The criterion as another kind: the common fields stay, the rest starts fresh. */
+function withKind(criterion: CriterionDraft, kind: CriterionKind): CriterionDraft {
+  return {
+    ...newCriterionDraft(kind),
+    key: criterion.key,
+    origin: criterion.origin,
+    id: criterion.id,
+    label: criterion.label,
+    description: criterion.description,
+    weight: criterion.weight,
+    required: criterion.required,
+    allowNotApplicable: criterion.allowNotApplicable,
+    idLocked: criterion.idLocked,
+  };
+}
+
+/** The criterion with a blank, unlocked id filled from its label, or the same object. */
+function withIdFromLabel(criterion: CriterionDraft): CriterionDraft {
+  if (criterion.idLocked || !isBlank(criterion.id)) return criterion;
+  const slug = slugFromLabel(criterion.label);
+  return slug === "" ? criterion : { ...criterion, id: slug };
+}
+
+/** Whether the criterion's weight is part of the total, as getWeightShares counts it. */
+function isCounted(criterion: CriterionDraft): boolean {
+  return criterion.kind === "numeric" || criterion.scored;
+}
+
+function describeShare(
+  criterion: CriterionDraft,
+  share: number | null | undefined,
+): string {
+  if (!isCounted(criterion)) return "Doesn't count toward the score";
+  if (share === null || share === undefined) return "No share yet";
+  return `${Number((share * 100).toFixed(1))}% of the total`;
+}
+
+/** DOM ids go by position: a draft's keys may hold characters an id reference can't. */
+const criterionDomId = (base: string, index: number) => `${base}-c${index}`;
+const itemDomId = (criterionId: string, index: number) =>
+  `${criterionId}-i${index}`;
+
+function firstEnabled(
+  doc: Document,
+  ids: readonly string[],
+): HTMLElement | null {
+  for (const id of ids) {
+    const element = doc.getElementById(id);
+    if (element && !element.matches(":disabled")) return element;
+  }
+  return null;
+}
+
+// ── Fields ──────────────────────────────────────────────────────────
+function describedBy(
+  id: string,
+  hint: string | undefined,
+  issues: readonly RubricBuilderIssue[],
+): string | undefined {
+  const ids = [
+    ...(hint === undefined ? [] : [`${id}-hint`]),
+    ...(issues.length === 0 ? [] : [`${id}-issues`]),
+  ];
+  return ids.length === 0 ? undefined : ids.join(" ");
+}
+
+function FieldNotes({
+  id,
+  hint,
+  issues,
+}: {
+  id: string;
+  hint?: string;
+  issues: readonly RubricBuilderIssue[];
+}) {
+  return (
+    <>
+      {hint !== undefined && (
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
+      {issues.length > 0 && (
+        <div
+          id={`${id}-issues`}
+          className="space-y-1 text-sm text-destructive [overflow-wrap:anywhere]"
+        >
+          {issues.map((issue, index) => (
+            <p key={index}>{issue.message}</p>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+interface TextFieldProps {
+  id: string;
+  /** The visible label. */
+  text: string;
+  /** Names the criterion, anchor or option, such as ", criterion 2". */
+  suffix?: string;
+  value: string;
+  onChange: (text: string) => void;
+  onBlur?: () => void;
+  hint?: string;
+  issues?: readonly RubricBuilderIssue[];
+  readOnly?: boolean;
+  /** Ids and numbers: no spell checking. */
+  code?: boolean;
+  multiline?: boolean;
+  disabled?: boolean;
+  className?: string;
+}
+
+/**
+ * Always type="text", numbers included and with no inputMode: the browser
+ * never rewrites what was typed, and every keyboard can type "-", "." and "e".
+ *
+ * The full name is an aria-label that starts with the visible text. A visually
+ * hidden suffix inside the label would be read as "Weight , criterion 2",
+ * because browsers put a space before out-of-flow text.
+ */
+function TextField({
+  id,
+  text,
+  suffix = "",
+  value,
+  onChange,
+  onBlur,
+  hint,
+  issues = [],
+  readOnly = false,
+  code = false,
+  multiline = false,
+  disabled,
+  className,
+}: TextFieldProps) {
+  const shared = {
+    id,
+    value: typeof value === "string" ? value : "",
+    onBlur,
+    readOnly,
+    disabled,
+    autoComplete: "off",
+    spellCheck: code ? false : undefined,
+    "aria-label": suffix === "" ? undefined : `${text}${suffix}`,
+    "aria-invalid": issues.length > 0 ? true : undefined,
+    "aria-describedby": describedBy(id, hint, issues),
+    className: cn(controlClass, readOnly && "bg-muted"),
+  };
+
+  return (
+    <div className={cn("min-w-0 space-y-1", className)}>
+      <label htmlFor={id} className="block text-sm font-medium">
+        {text}
+      </label>
+      {multiline ? (
+        <textarea
+          {...shared}
+          rows={2}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <input
+          {...shared}
+          type="text"
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+      <FieldNotes id={id} hint={hint} issues={issues} />
+    </div>
+  );
+}
+
+function KindSelect({
+  id,
+  text,
+  suffix = "",
+  value,
+  onChange,
+  issues = [],
+  disabled,
+  className,
+}: {
+  id: string;
+  text: string;
+  suffix?: string;
+  value: CriterionKind;
+  onChange: (kind: CriterionKind) => void;
+  issues?: readonly RubricBuilderIssue[];
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn("min-w-0 space-y-1", className)}>
+      <label htmlFor={id} className="block text-sm font-medium">
+        {text}
+      </label>
+      <select
+        id={id}
+        value={value}
+        disabled={disabled}
+        aria-label={suffix === "" ? undefined : `${text}${suffix}`}
+        aria-invalid={issues.length > 0 ? true : undefined}
+        aria-describedby={describedBy(id, undefined, issues)}
+        onChange={(event) => {
+          const picked = KINDS.find(({ kind }) => kind === event.target.value);
+          if (picked) onChange(picked.kind);
+        }}
+        className={controlClass}
+      >
+        {KINDS.map(({ kind, name }) => (
+          <option key={kind} value={kind}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <FieldNotes id={id} issues={issues} />
+    </div>
+  );
+}
+
+function CheckboxField({
+  text,
+  suffix,
+  checked,
+  onChange,
+}: {
+  text: string;
+  suffix: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+      <input
+        type="checkbox"
+        checked={checked}
+        aria-label={`${text}${suffix}`}
+        onChange={(event) => onChange(event.target.checked)}
+        className={cn("size-4 shrink-0 rounded-sm accent-primary", focusRing)}
+      />
+      {text}
+    </label>
+  );
+}
+
+function MoveAndRemove({
+  id,
+  noun,
+  which,
+  index,
+  total,
+  onMove,
+  onRemove,
+}: {
+  id: string;
+  noun: "criterion" | "anchor" | "option";
+  /** Which one it is, such as "criterion 2, Accuracy". Visually hidden. */
+  which: string;
+  index: number;
+  total: number;
+  onMove: (step: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  // "Remove criterion" already says the noun, so the hidden part drops it.
+  const rest = which.slice(noun.length + 1);
+
+  return (
+    <div className="-mx-3 flex flex-wrap">
+      <button
+        id={`${id}-up`}
+        type="button"
+        disabled={index === 0}
+        onClick={() => onMove(-1)}
+        className={quietButtonClass}
+      >
+        Move up <span className="sr-only">{which}</span>
+      </button>
+      <button
+        id={`${id}-down`}
+        type="button"
+        disabled={index === total - 1}
+        onClick={() => onMove(1)}
+        className={quietButtonClass}
+      >
+        Move down <span className="sr-only">{which}</span>
+      </button>
+      <button
+        id={`${id}-remove`}
+        type="button"
+        onClick={onRemove}
+        className={quietButtonClass}
+      >
+        Remove {noun} <span className="sr-only">{rest}</span>
+      </button>
+    </div>
+  );
+}
+
+// ── One criterion ───────────────────────────────────────────────────
+interface CriterionEditorProps {
+  id: string;
+  /** Radio groups are named by key: a name that changed on a move could uncheck another group. */
+  radioName: string;
+  criterion: CriterionDraft;
+  index: number;
+  total: number;
+  idLocked: boolean;
+  share: number | null | undefined;
+  /** This criterion's issues, or none while they aren't shown yet. */
+  issues: readonly RubricBuilderIssue[];
+  disabled: boolean;
+  onChange: (next: CriterionDraft) => void;
+  onKindChange: (kind: CriterionKind) => void;
+  onMove: (step: -1 | 1) => void;
+  onRemove: () => void;
+  onAddItem: () => void;
+  onMoveItem: (itemKey: string, step: -1 | 1) => void;
+  onRemoveItem: (itemKey: string) => void;
+}
+
+function CriterionEditor({
+  id,
+  radioName,
+  criterion,
+  index,
+  total,
+  idLocked,
+  share,
+  issues,
+  disabled,
+  onChange,
+  onKindChange,
+  onMove,
+  onRemove,
+  onAddItem,
+  onMoveItem,
+  onRemoveItem,
+}: CriterionEditorProps) {
+  const n = index + 1;
+  const suffix = `, criterion ${n}`;
+  const name = labelOr(criterion.label, "Untitled");
+
+  // Every field asks for its own issues, by name. What no rendered field asked
+  // for is listed at the top of the criterion, so no issue can go missing,
+  // including one on a field this version doesn't know.
+  const placed = new Set<RubricBuilderIssue>();
+  const issuesAt = (field: string, itemKey: string | null = null) => {
+    const found = issues.filter(
+      (issue) => issue.field === field && issue.itemKey === itemKey,
+    );
+    found.forEach((issue) => placed.add(issue));
+    return found;
+  };
+
+  const common = (
+    <div className={fieldGridClass}>
+      <KindSelect
+        id={`${id}-type`}
+        text="Type"
+        suffix={suffix}
+        value={criterion.kind}
+        onChange={onKindChange}
+        issues={issuesAt("kind")}
+        className={narrowCell}
+      />
+      <TextField
+        id={`${id}-label`}
+        text="Label"
+        suffix={suffix}
+        value={criterion.label}
+        onChange={(label) => onChange({ ...criterion, label })}
+        onBlur={() => {
+          if (disabled) return;
+          const filled = withIdFromLabel(criterion);
+          if (filled !== criterion) onChange(filled);
+        }}
+        issues={issuesAt("label")}
+        className={wideCell}
+      />
+      <TextField
+        id={`${id}-id`}
+        text="Id"
+        suffix={suffix}
+        code
+        value={criterion.id}
+        onChange={(next) => onChange({ ...criterion, id: next })}
+        readOnly={idLocked}
+        hint={
+          idLocked
+            ? "Saved scores use this id, so it can't change."
+            : "Leave it blank to fill it from the label."
+        }
+        issues={issuesAt("id")}
+        className={narrowCell}
+      />
+      <TextField
+        id={`${id}-description`}
+        text="Description (optional)"
+        suffix={suffix}
+        multiline
+        value={criterion.description}
+        onChange={(description) => onChange({ ...criterion, description })}
+        issues={issuesAt("description")}
+        className={wideCell}
+      />
+      <TextField
+        id={`${id}-weight`}
+        text="Weight"
+        suffix={suffix}
+        code
+        value={criterion.weight}
+        onChange={(weight) => onChange({ ...criterion, weight })}
+        hint={describeShare(criterion, share)}
+        issues={issuesAt("weight")}
+        className={narrowCell}
+      />
+      <div
+        className={cn(
+          "flex flex-wrap gap-x-6 @min-[40rem]:pt-6",
+          wideCell,
+        )}
+      >
+        <CheckboxField
+          text="Required"
+          suffix={suffix}
+          checked={criterion.required}
+          onChange={(required) => onChange({ ...criterion, required })}
+        />
+        <CheckboxField
+          text="Allow not applicable"
+          suffix={suffix}
+          checked={criterion.allowNotApplicable}
+          onChange={(allowNotApplicable) =>
+            onChange({ ...criterion, allowNotApplicable })
+          }
+        />
+      </div>
+    </div>
+  );
+
+  const itemRow = (
+    noun: "anchor" | "option",
+    item: { key: string },
+    itemIndex: number,
+    fields: ReactNode,
+  ) => (
+    <li key={item.key} className="space-y-2 border-t pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 pr-3">
+        <p className="text-sm font-medium">
+          {noun === "anchor" ? "Anchor" : "Option"} {itemIndex + 1}
+        </p>
+        <MoveAndRemove
+          id={itemDomId(id, itemIndex)}
+          noun={noun}
+          which={`${noun} ${itemIndex + 1} of criterion ${n}`}
+          index={itemIndex}
+          total={itemsOf(criterion).length}
+          onMove={(step) => onMoveItem(item.key, step)}
+          onRemove={() => onRemoveItem(item.key)}
+        />
+      </div>
+      {fields}
+    </li>
+  );
+
+  const countsField = (
+    scored: boolean,
+    onScoredChange: (scored: boolean) => void,
+  ) => (
+    <div>
+      <CheckboxField
+        text="Counts toward the score"
+        suffix={suffix}
+        checked={scored}
+        onChange={onScoredChange}
+      />
+      {scored && (
+        <p className="text-xs text-muted-foreground">
+          Each score is a number from 0 to 1.
+        </p>
+      )}
+    </div>
+  );
+
+  const addItem = (noun: "anchor" | "option") => (
+    <button
+      id={`${id}-add-item`}
+      type="button"
+      onClick={onAddItem}
+      className={addButtonClass}
+    >
+      Add {noun} <span className="sr-only">to criterion {n}</span>
+    </button>
+  );
+
+  let details: ReactNode = null;
+
+  if (criterion.kind === "numeric") {
+    const directionIssues = issuesAt("direction");
+    details = (
+      <>
+        <div className={fieldGridClass}>
+          <TextField
+            id={`${id}-min`}
+            text="Lowest"
+            suffix={suffix}
+            code
+            value={criterion.min}
+            onChange={(min) => onChange({ ...criterion, min })}
+            issues={issuesAt("min")}
+            className={narrowCell}
+          />
+          <TextField
+            id={`${id}-max`}
+            text="Highest"
+            suffix={suffix}
+            code
+            value={criterion.max}
+            onChange={(max) => onChange({ ...criterion, max })}
+            issues={issuesAt("max")}
+            className={narrowCell}
+          />
+          <TextField
+            id={`${id}-step`}
+            text="Step (optional)"
+            suffix={suffix}
+            code
+            value={criterion.step}
+            onChange={(step) => onChange({ ...criterion, step })}
+            issues={issuesAt("step")}
+            className={narrowCell}
+          />
+        </div>
+
+        <div
+          id={`${id}-direction`}
+          role="radiogroup"
+          aria-label={`Better is${suffix}`}
+          aria-invalid={directionIssues.length > 0 ? true : undefined}
+          aria-describedby={describedBy(
+            `${id}-direction`,
+            undefined,
+            directionIssues,
+          )}
+          className="space-y-1"
+        >
+          <div className="flex flex-wrap items-center gap-x-6">
+            <span aria-hidden="true" className="text-sm font-medium">
+              Better is
+            </span>
+            {DIRECTIONS.map(({ direction, name: text }) => (
+              <label
+                key={direction}
+                className="flex min-h-11 cursor-pointer items-center gap-2 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
+              >
+                <input
+                  type="radio"
+                  name={radioName}
+                  checked={criterion.direction === direction}
+                  aria-label={`${text}${suffix}`}
+                  onChange={() => onChange({ ...criterion, direction })}
+                  className={cn(
+                    "size-4 shrink-0 rounded-full accent-primary",
+                    focusRing,
+                  )}
+                />
+                {text}
+              </label>
+            ))}
+          </div>
+          <FieldNotes id={`${id}-direction`} issues={directionIssues} />
+        </div>
+
+        {criterion.anchors.length > 0 && (
+          <ol className="space-y-3">
+            {criterion.anchors.map((anchor, itemIndex) => {
+              const itemId = itemDomId(id, itemIndex);
+              const itemSuffix = `, anchor ${itemIndex + 1} of criterion ${n}`;
+              const setAnchor = (patch: Partial<typeof anchor>) =>
+                onChange({
+                  ...criterion,
+                  anchors: replaceByKey(criterion.anchors, {
+                    ...anchor,
+                    ...patch,
+                  }),
+                });
+
+              return itemRow(
+                "anchor",
+                anchor,
+                itemIndex,
+                <div className={fieldGridClass}>
+                  <TextField
+                    id={`${itemId}-value`}
+                    text="Value"
+                    suffix={itemSuffix}
+                    code
+                    value={anchor.value}
+                    onChange={(value) => setAnchor({ value })}
+                    issues={issuesAt("anchor-value", anchor.key)}
+                    className="@min-[40rem]:col-span-1"
+                  />
+                  <TextField
+                    id={`${itemId}-label`}
+                    text="Label"
+                    suffix={itemSuffix}
+                    value={anchor.label}
+                    onChange={(label) => setAnchor({ label })}
+                    issues={issuesAt("anchor-label", anchor.key)}
+                    className="@min-[40rem]:col-span-2"
+                  />
+                  <TextField
+                    id={`${itemId}-description`}
+                    text="Description"
+                    suffix={itemSuffix}
+                    value={anchor.description}
+                    onChange={(description) => setAnchor({ description })}
+                    className="@min-[40rem]:col-span-3"
+                  />
+                </div>,
+              );
+            })}
+          </ol>
+        )}
+        {addItem("anchor")}
+      </>
+    );
+  } else if (criterion.kind === "boolean") {
+    details = (
+      <>
+        <div className={fieldGridClass}>
+          <TextField
+            id={`${id}-true-label`}
+            text="Yes label"
+            suffix={suffix}
+            value={criterion.trueLabel}
+            onChange={(trueLabel) => onChange({ ...criterion, trueLabel })}
+            issues={issuesAt("true-label")}
+            className={narrowCell}
+          />
+          <TextField
+            id={`${id}-true-description`}
+            text="Yes description (optional)"
+            suffix={suffix}
+            value={criterion.trueDescription}
+            onChange={(trueDescription) =>
+              onChange({ ...criterion, trueDescription })
+            }
+            className={wideCell}
+          />
+          <TextField
+            id={`${id}-false-label`}
+            text="No label"
+            suffix={suffix}
+            value={criterion.falseLabel}
+            onChange={(falseLabel) => onChange({ ...criterion, falseLabel })}
+            issues={issuesAt("false-label")}
+            className={narrowCell}
+          />
+          <TextField
+            id={`${id}-false-description`}
+            text="No description (optional)"
+            suffix={suffix}
+            value={criterion.falseDescription}
+            onChange={(falseDescription) =>
+              onChange({ ...criterion, falseDescription })
+            }
+            className={wideCell}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Leave both labels blank to use Yes and No.
+        </p>
+        {countsField(criterion.scored, (scored) =>
+          onChange({ ...criterion, scored }),
+        )}
+        {criterion.scored && (
+          <div className={fieldGridClass}>
+            <TextField
+              id={`${id}-true-score`}
+              text="Score for yes"
+              suffix={suffix}
+              code
+              value={criterion.trueScore}
+              onChange={(trueScore) => onChange({ ...criterion, trueScore })}
+              issues={issuesAt("true-score")}
+              className={narrowCell}
+            />
+            <TextField
+              id={`${id}-false-score`}
+              text="Score for no"
+              suffix={suffix}
+              code
+              value={criterion.falseScore}
+              onChange={(falseScore) => onChange({ ...criterion, falseScore })}
+              issues={issuesAt("false-score")}
+              className={narrowCell}
+            />
+          </div>
+        )}
+      </>
+    );
+  } else if (criterion.kind === "categorical") {
+    details = (
+      <>
+        {countsField(criterion.scored, (scored) =>
+          onChange({ ...criterion, scored }),
+        )}
+        {criterion.options.length > 0 && (
+          <ol className="space-y-3">
+            {criterion.options.map((option, itemIndex) => {
+              const itemId = itemDomId(id, itemIndex);
+              const itemSuffix = `, option ${itemIndex + 1} of criterion ${n}`;
+              const valueLocked = isOptionValueLocked(criterion, option.key);
+              const setOption = (patch: Partial<typeof option>) =>
+                onChange({
+                  ...criterion,
+                  options: replaceByKey(criterion.options, {
+                    ...option,
+                    ...patch,
+                  }),
+                });
+
+              return itemRow(
+                "option",
+                option,
+                itemIndex,
+                <div className={fieldGridClass}>
+                  <TextField
+                    id={`${itemId}-value`}
+                    text="Value"
+                    suffix={itemSuffix}
+                    code
+                    value={option.value}
+                    onChange={(value) => setOption({ value })}
+                    readOnly={valueLocked}
+                    hint={
+                      valueLocked
+                        ? "Saved scores use this value, so it can't change."
+                        : undefined
+                    }
+                    issues={issuesAt("option-value", option.key)}
+                    className={narrowCell}
+                  />
+                  <TextField
+                    id={`${itemId}-label`}
+                    text="Label"
+                    suffix={itemSuffix}
+                    value={option.label}
+                    onChange={(label) => setOption({ label })}
+                    issues={issuesAt("option-label", option.key)}
+                    className={criterion.scored ? narrowCell : wideCell}
+                  />
+                  {criterion.scored && (
+                    <TextField
+                      id={`${itemId}-score`}
+                      text="Score"
+                      suffix={itemSuffix}
+                      code
+                      value={option.score}
+                      onChange={(score) => setOption({ score })}
+                      issues={issuesAt("option-score", option.key)}
+                      className={narrowCell}
+                    />
+                  )}
+                  <TextField
+                    id={`${itemId}-description`}
+                    text="Description"
+                    suffix={itemSuffix}
+                    value={option.description}
+                    onChange={(description) => setOption({ description })}
+                    className="@min-[40rem]:col-span-6"
+                  />
+                </div>,
+              );
+            })}
+          </ol>
+        )}
+        {addItem("option")}
+      </>
+    );
+  }
+
+  // Last: every rendered field has asked for its issues by now.
+  const unplaced = issues.filter((issue) => !placed.has(issue));
+
+  return (
+    <fieldset
+      id={id}
+      data-slot="rubric-builder-criterion"
+      disabled={disabled}
+      aria-describedby={unplaced.length > 0 ? `${id}-general` : undefined}
+      className="min-w-0 rounded-lg border p-4"
+    >
+      <legend className="max-w-full px-1 text-sm font-semibold [overflow-wrap:anywhere]">
+        Criterion {n}: {name}
+      </legend>
+      <div className="space-y-4">
+        {unplaced.length > 0 && (
+          <div
+            id={`${id}-general`}
+            tabIndex={-1}
+            className={cn(
+              "space-y-1 rounded-md text-sm text-destructive [overflow-wrap:anywhere]",
+              focusRing,
+            )}
+          >
+            {unplaced.map((issue, issueIndex) => (
+              <p key={issueIndex}>{issue.message}</p>
+            ))}
+          </div>
+        )}
+        {common}
+        {details !== null && (
+          <div className="space-y-4 border-t pt-4">{details}</div>
+        )}
+        <div className="border-t pt-2">
+          <MoveAndRemove
+            id={id}
+            noun="criterion"
+            which={`criterion ${n}, ${name}`}
+            index={index}
+            total={total}
+            onMove={onMove}
+            onRemove={onRemove}
+          />
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
+// ── The builder ─────────────────────────────────────────────────────
+export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
+  const {
+    value,
+    onValueChange,
+    label = "Rubric",
+    publishedRubric,
+    disabled = false,
+    className,
+  } = props;
+  const isForm = props.mode !== "embedded";
+  const externalSubmitting =
+    props.mode === "embedded" ? false : (props.submitting ?? false);
+
+  const id = useId();
+  const headingId = `${id}-heading`;
+  const saveNoteId = `${id}-save-note`;
+
+  /** Submit attempts since the last successful save. Issues show from the first. */
+  const [attempts, setAttempts] = useState(0);
+  const [status, setStatus] = useState<"idle" | "pending" | "error">("idle");
+  const [announcement, setAnnouncement] = useState({ text: "", key: 0 });
+  const [kindToAdd, setKindToAdd] = useState<CriterionKind>("numeric");
+
+  const regionRef = useRef<HTMLDivElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const submitLock = useRef(false);
+  // Where focus was when the submit started, and whether its end has been dealt with.
+  const submitFocus = useRef<Element | null>(null);
+  const focusHandled = useRef(true);
+  // Finds the control to focus once an add, a move or a removal has rendered.
+  const pendingFocus = useRef<
+    ((doc: Document, criteria: readonly CriterionDraft[]) => HTMLElement | null) | null
+  >(null);
+
+  const completion = useMemo(() => getRubricBuilderCompletion(value), [value]);
+  const shares = useMemo(() => getWeightShares(value), [value]);
+
+  const isPending = status === "pending";
+  const isSaving = isPending || externalSubmitting;
+  const isDisabled = disabled || isSaving;
+  const showIssues =
+    props.mode === "embedded" ? (props.showValidation ?? false) : attempts > 0;
+  const issues: readonly RubricBuilderIssue[] =
+    showIssues && completion.status === "invalid" ? completion.issues : [];
+
+  const { criteria } = value;
+  const counted = criteria.filter(isCounted);
+  const nothingWeighs = counted.every((c) => parseDraftNumber(c.weight) === 0);
+
+  // Browsers drop focus from a control that is disabled or moved in the page,
+  // so it is always set again here. It never relies on focus staying put.
+  useEffect(() => {
+    const find = pendingFocus.current;
+    const doc = regionRef.current?.ownerDocument;
+    if (find === null || !doc) return;
+    const target = find(doc, criteria);
+    if (target === null) return;
+    pendingFocus.current = null;
+    target.focus();
+  });
+
+  // Saving disables every control, which drops focus to the body. Once the
+  // controls are enabled again, after a save that worked or one that didn't,
+  // return it to Save, but only if saving took it away.
+  useEffect(() => {
+    if (isDisabled || focusHandled.current) return;
+    focusHandled.current = true;
+
+    const button = submitRef.current;
+    const previous = submitFocus.current;
+    submitFocus.current = null;
+    if (!button || !previous) return;
+
+    const { body, activeElement: active } = button.ownerDocument;
+    if (previous === body) return;
+    if (active === null || active === body) button.focus();
+  }, [status, isDisabled]);
+
+  // ── Edits ─────────────────────────────────────────────────────────
+  function commit(next: RubricBuilderValue, message = "") {
+    setStatus((latest) => (latest === "error" ? "idle" : latest));
+    // A new key makes a repeated message a new node, so it is read out again.
+    // An edit with nothing to say clears the last message, so none goes stale.
+    setAnnouncement((current) =>
+      message === "" && current.text === ""
+        ? current
+        : { text: message, key: current.key + 1 },
+    );
+    onValueChange(next);
+  }
+
+  function setCriteria(next: readonly CriterionDraft[], message?: string) {
+    commit({ ...value, criteria: next }, message);
+  }
+
+  function setCriterion(next: CriterionDraft, message?: string) {
+    setCriteria(replaceByKey(criteria, next), message);
+  }
+
+  /** Focus the same move button of the moved entry, or the other one at an end. */
+  function focusMoved(
+    criterionKey: string,
+    itemKey: string | null,
+    step: -1 | 1,
+  ) {
+    pendingFocus.current = (doc, current) => {
+      const at = current.findIndex((c) => c.key === criterionKey);
+      if (at === -1) return null;
+      let base = criterionDomId(id, at);
+      if (itemKey !== null) {
+        const itemAt = itemsOf(current[at]).findIndex((i) => i.key === itemKey);
+        if (itemAt === -1) return null;
+        base = itemDomId(base, itemAt);
+      }
+      const ids = [`${base}-up`, `${base}-down`];
+      return firstEnabled(doc, step === -1 ? ids : ids.reverse());
+    };
+  }
+
+  function movedMessage(entryLabel: string, to: number, total: number) {
+    return `Moved ${labelOr(entryLabel, "Untitled")} to position ${to + 1} of ${total}.`;
+  }
+
+  function addCriterion() {
+    const added = newCriterionDraft(kindToAdd);
+    pendingFocus.current = (doc, current) => {
+      const at = current.findIndex((c) => c.key === added.key);
+      return at === -1
+        ? null
+        : doc.getElementById(`${criterionDomId(id, at)}-label`);
+    };
+    setCriteria([...criteria, added]);
+  }
+
+  function moveCriterion(index: number, step: -1 | 1) {
+    const to = index + step;
+    if (to < 0 || to >= criteria.length) return;
+    const moved = criteria[index];
+    focusMoved(moved.key, null, step);
+    setCriteria(
+      moveEntry(criteria, index, to),
+      movedMessage(moved.label, to, criteria.length),
+    );
+  }
+
+  function removeCriterion(index: number) {
+    const removed = criteria[index];
+    // The next criterion takes its place. Without one, the previous, then Add.
+    const at = Math.min(index, criteria.length - 2);
+    pendingFocus.current = (doc, current) =>
+      current.some((c) => c.key === removed.key)
+        ? null
+        : firstEnabled(doc, [`${criterionDomId(id, at)}-type`, `${id}-add`]);
+    setCriteria(
+      criteria.filter((c) => c.key !== removed.key),
+      `Removed ${labelOr(removed.label, "Untitled")}.`,
+    );
+  }
+
+  function addItem(criterion: CriterionDraft) {
+    let next: CriterionDraft;
+    if (criterion.kind === "numeric") {
+      next = { ...criterion, anchors: [...criterion.anchors, newAnchorDraft()] };
+    } else if (criterion.kind === "categorical") {
+      next = { ...criterion, options: [...criterion.options, newOptionDraft()] };
+    } else {
+      return;
+    }
+    const itemAt = itemsOf(next).length - 1;
+    pendingFocus.current = (doc, current) => {
+      const at = current.findIndex((c) => c.key === criterion.key);
+      return doc.getElementById(
+        `${itemDomId(criterionDomId(id, at), itemAt)}-value`,
+      );
+    };
+    setCriterion(next);
+  }
+
+  function moveItem(criterion: CriterionDraft, itemKey: string, step: -1 | 1) {
+    const items = itemsOf(criterion);
+    const from = items.findIndex((item) => item.key === itemKey);
+    const to = from + step;
+    if (from === -1 || to < 0 || to >= items.length) return;
+    focusMoved(criterion.key, itemKey, step);
+    setCriterion(
+      withItems(criterion, (list) => moveEntry(list, from, to)),
+      movedMessage(items[from].label, to, items.length),
+    );
+  }
+
+  function removeItem(criterion: CriterionDraft, itemKey: string) {
+    const items = itemsOf(criterion);
+    const from = items.findIndex((item) => item.key === itemKey);
+    if (from === -1) return;
+    const itemAt = Math.min(from, items.length - 2);
+    pendingFocus.current = (doc, current) => {
+      const at = current.findIndex((c) => c.key === criterion.key);
+      if (at === -1 || itemsOf(current[at]).some((i) => i.key === itemKey)) {
+        return null;
+      }
+      const base = criterionDomId(id, at);
+      return firstEnabled(doc, [
+        `${itemDomId(base, itemAt)}-value`,
+        `${base}-add-item`,
+      ]);
+    };
+    const noun = criterion.kind === "numeric" ? "anchor" : "option";
+    setCriterion(
+      withItems(criterion, (list) => list.filter((i) => i.key !== itemKey)),
+      `Removed ${labelOr(items[from].label, `${noun} ${from + 1}`)}.`,
+    );
+  }
+
+  function focusFirstIssue(index: number) {
+    const doc = regionRef.current?.ownerDocument;
+    const base = criterionDomId(id, index);
+    const invalid = doc
+      ?.getElementById(base)
+      ?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    // A radio group can't take focus itself. Its first radio can.
+    const field = invalid?.matches("[role=radiogroup]")
+      ? invalid.querySelector<HTMLElement>("input")
+      : invalid;
+    (field ?? doc?.getElementById(`${base}-general`))?.focus();
+  }
+
+  // ── Submit ────────────────────────────────────────────────────────
+  /** The draft with the id filled that leaving the focused Label field would fill. */
+  function withPendingId(active: Element | null): RubricBuilderValue {
+    const at = criteria.findIndex(
+      (_, index) => active?.id === `${criterionDomId(id, index)}-label`,
+    );
+    if (at === -1) return value;
+    const filled = withIdFromLabel(criteria[at]);
+    return filled === criteria[at]
+      ? value
+      : { ...value, criteria: replaceByKey(criteria, filled) };
+  }
+
+  /**
+   * Pressing the mouse on a button would blur the Label field and fill its id.
+   * That can settle the last problem, so the summary goes, the page shifts
+   * under the pointer and the click misses. Keep focus where it is instead:
+   * the id is filled by the submit, or once focus does move.
+   */
+  function handleMouseDown(event: MouseEvent<HTMLElement>) {
+    const { target, currentTarget } = event;
+    if (
+      !isDisabled &&
+      target instanceof Element &&
+      target.closest("button, label, [type=checkbox], [type=radio]") &&
+      withPendingId(currentTarget.ownerDocument.activeElement) !== value
+    ) {
+      event.preventDefault();
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (props.mode === "embedded" || isDisabled || submitLock.current) return;
+
+    const active = event.currentTarget.ownerDocument.activeElement;
+    // Submitting from inside a Label field never blurs it.
+    const draft = withPendingId(active);
+    if (draft !== value) commit(draft);
+
+    setAttempts((count) => count + 1);
+    const rubric = getRubricBuilderDecision(draft);
+    if (rubric === null) return;
+
+    submitLock.current = true;
+    submitFocus.current = active;
+    focusHandled.current = false;
+    setStatus("pending");
+    try {
+      await props.onSubmit(
+        rubric,
+        publishedRubric === undefined
+          ? null
+          : compareRubricRevisions(publishedRubric, rubric),
+      );
+      submitLock.current = false;
+      setAttempts(0);
+      setStatus("idle");
+    } catch (error) {
+      // Settle first, so an onError that throws cannot leave the form stuck.
+      submitLock.current = false;
+      setStatus("error");
+      notifyError(props.onError, error);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (
+      event.nativeEvent.isComposing ||
+      // Safari reports the keydown that ends IME composition as 229.
+      event.keyCode === 229 ||
+      event.repeat ||
+      event.defaultPrevented
+    ) {
+      return;
+    }
+
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key === "Enter" &&
+      !isDisabled
+    ) {
+      event.preventDefault();
+      event.currentTarget.requestSubmit();
+    }
+  }
+
+  // ── Render ────────────────────────────────────────────────────────
+  const rubricIssues = issues.filter((issue) => issue.criterionKey === null);
+
+  const body = (
+    <>
+      <h2
+        id={headingId}
+        className="text-lg font-semibold [overflow-wrap:anywhere]"
+      >
+        {label}
+      </h2>
+
+      {issues.length > 0 && (
+        <div
+          role="alert"
+          data-slot="rubric-builder-issues"
+          className="space-y-1 rounded-lg border border-destructive p-3 text-sm"
+        >
+          {/* Keyed by attempt, so saving again with the same problems says so again. */}
+          <p key={attempts} className="font-medium text-destructive">
+            {countOf(issues.length, "problem", "problems")} to fix before saving
+          </p>
+          <ul className="space-y-1">
+            {rubricIssues.map((issue, index) => (
+              <li key={`rubric-${index}`} className="[overflow-wrap:anywhere]">
+                {issue.message}
+              </li>
+            ))}
+            {criteria.map((criterion, index) => {
+              const count = issues.filter(
+                (issue) => issue.criterionKey === criterion.key,
+              ).length;
+              if (count === 0) return null;
+              return (
+                <li key={criterion.key}>
+                  {/* By position only: with the label in here, an alert would
+                      be read out again on every key typed into it. */}
+                  <button
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={() => focusFirstIssue(index)}
+                    className={cn(
+                      "min-h-11 rounded-md py-2 text-left underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50",
+                      focusRing,
+                    )}
+                  >
+                    Criterion {index + 1}:{" "}
+                    {countOf(count, "problem", "problems")}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      <div className={fieldGridClass}>
+        <TextField
+          id={`${id}-rubric-id`}
+          text="Rubric id"
+          code
+          value={value.id}
+          onChange={(next) => commit({ ...value, id: next })}
+          issues={rubricIssues.filter((issue) => issue.field === "rubric-id")}
+          disabled={isDisabled}
+          className={narrowCell}
+        />
+        <TextField
+          id={`${id}-rubric-label`}
+          text="Rubric name (optional)"
+          value={value.label}
+          onChange={(next) => commit({ ...value, label: next })}
+          issues={rubricIssues.filter((issue) => issue.field === "rubric-label")}
+          disabled={isDisabled}
+          className={wideCell}
+        />
+      </div>
+
+      {nothingWeighs && (
+        <p data-slot="rubric-builder-no-weight" className="text-sm">
+          No criterion has weight, so the score will be empty.
+        </p>
+      )}
+
+      {criteria.map((criterion, index) => (
+        <CriterionEditor
+          key={criterion.key}
+          id={criterionDomId(id, index)}
+          radioName={`${id}-${criterion.key}-direction`}
+          criterion={criterion}
+          index={index}
+          total={criteria.length}
+          idLocked={isIdLocked(value, criterion.key)}
+          share={shares.get(criterion.key)}
+          issues={issues.filter((i) => i.criterionKey === criterion.key)}
+          disabled={isDisabled}
+          onChange={setCriterion}
+          onKindChange={(kind) => {
+            if (kind !== criterion.kind) setCriterion(withKind(criterion, kind));
+          }}
+          onMove={(step) => moveCriterion(index, step)}
+          onRemove={() => removeCriterion(index)}
+          onAddItem={() => addItem(criterion)}
+          onMoveItem={(itemKey, step) => moveItem(criterion, itemKey, step)}
+          onRemoveItem={(itemKey) => removeItem(criterion, itemKey)}
+        />
+      ))}
+
+      <div className="flex flex-wrap items-end gap-3">
+        <KindSelect
+          id={`${id}-add-type`}
+          text="Type of the new criterion"
+          value={kindToAdd}
+          onChange={setKindToAdd}
+          disabled={isDisabled}
+        />
+        <button
+          id={`${id}-add`}
+          type="button"
+          disabled={isDisabled}
+          onClick={addCriterion}
+          className={addButtonClass}
+        >
+          Add criterion
+        </button>
+      </div>
+
+      <div ref={regionRef} aria-live="polite" className="sr-only">
+        {announcement.text !== "" && (
+          <p key={announcement.key}>{announcement.text}</p>
+        )}
+      </div>
+    </>
+  );
+
+  const rootProps = {
+    "data-slot": "rubric-builder",
+    "aria-labelledby": headingId,
+    onMouseDown: handleMouseDown,
+    className: cn(
+      "@container rounded-xl border bg-card text-card-foreground",
+      className,
+    ),
+  };
+  const innerClass = "space-y-5 p-4 @min-[40rem]:p-6";
+
+  if (!isForm) {
+    return (
+      <section {...rootProps}>
+        <div className={innerClass}>{body}</div>
+      </section>
+    );
+  }
+
+  return (
+    <form
+      {...rootProps}
+      noValidate
+      onSubmit={handleSubmit}
+      onKeyDown={handleKeyDown}
+    >
+      <div className={innerClass}>
+        {body}
+
+        {status === "error" && !externalSubmitting && (
+          <p role="alert" className="text-sm text-destructive">
+            Couldn&apos;t save the rubric. Your changes are still here.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <div className="space-y-1">
+            {issues.length > 0 && (
+              // The list is at the top, which can be a long way from here.
+              <p id={saveNoteId} className="text-sm text-destructive">
+                Not saved. The problems are listed at the top.
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Ctrl / Cmd + Enter to save
+            </p>
+          </div>
+          <button
+            ref={submitRef}
+            type="submit"
+            disabled={isDisabled}
+            aria-describedby={issues.length > 0 ? saveNoteId : undefined}
+            className={cn(
+              "min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50",
+              focusRing,
+            )}
+          >
+            {isSaving ? "Saving…" : "Save rubric"}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
