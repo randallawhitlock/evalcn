@@ -34,7 +34,6 @@ import {
   validateScoreDelta,
   type ScoreDeltaDirection,
   type ScoreDeltaError,
-  type ScoreDeltaKind,
 } from "./score-delta-state";
 
 export interface EvalRunCounts {
@@ -75,15 +74,18 @@ export interface EvalRun {
 export type ErroredCasePolicy = "count-as-failed" | "exclude";
 
 export type EvalRunConfigError =
+  | { type: "invalid-errored-case-policy" }
   | { type: "invalid-run-id"; side: "run" | "baseline" }
   | { type: "same-run-id"; runId: string }
   | { type: "invalid-dataset-id"; side: "run" | "baseline" }
   | { type: "invalid-count"; side: "run" | "baseline"; field: keyof EvalRunCounts }
   | { type: "unsafe-count-total"; side: "run" | "baseline" }
+  | { type: "invalid-metrics"; side: "run" | "baseline" }
   | { type: "invalid-metric-id"; side: "run" | "baseline"; index: number }
   | { type: "duplicate-metric-id"; side: "run" | "baseline"; metricId: string }
   | { type: "invalid-metric-unit"; side: "run" | "baseline"; metricId: string }
   | { type: "invalid-metric-method"; side: "run" | "baseline"; metricId: string }
+  | { type: "invalid-metric-format"; side: "run" | "baseline"; metricId: string }
   | { type: "metric-mismatch"; metricId: string; field: "kind" | "direction" }
   | { type: "invalid-metric"; side: "run" | "baseline"; metricId: string; error: ScoreDeltaError }
   | { type: "metric-change-out-of-range"; metricId: string }
@@ -164,7 +166,7 @@ function validateCounts(counts: EvalRunCounts | null, side: Side, policy: Errore
   if (counts === null) return;
   let valid = true;
   for (const field of COUNT_FIELDS) {
-    const v: unknown = counts === undefined ? undefined : (counts as unknown as Record<string, unknown>)[field];
+    const v: unknown = (counts as unknown as Record<string, unknown>)[field];
     if (!isCount(v)) {
       errors.push({ type: "invalid-count", side, field });
       valid = false;
@@ -175,19 +177,36 @@ function validateCounts(counts: EvalRunCounts | null, side: Side, policy: Errore
   if (!Number.isSafeInteger(cases) || !Number.isSafeInteger(graded)) errors.push({ type: "unsafe-count-total", side });
 }
 
-function validateMetrics(metrics: readonly EvalRunMetric[], side: Side, ids: EvalRunConfigError[], values: EvalRunConfigError[]): void {
+function asList(metrics: unknown): readonly EvalRunMetric[] | null {
+  return Array.isArray(metrics) ? (metrics as readonly EvalRunMetric[]) : null;
+}
+
+/** Returns the ids that can't be paired safely: blank ones and ones used more than once on a side. */
+function validateMetrics(
+  metrics: readonly EvalRunMetric[] | null,
+  side: Side,
+  ids: EvalRunConfigError[],
+  values: EvalRunConfigError[],
+  unpairable: Set<string>,
+): void {
+  if (metrics === null) {
+    ids.push({ type: "invalid-metrics", side });
+    return;
+  }
   const seen = new Map<string, number>();
-  const list: readonly EvalRunMetric[] = Array.isArray(metrics) ? metrics : [];
-  list.forEach((metric, index) => {
+  metrics.forEach((metric, index) => {
     if (isBlank(metric?.id)) {
       ids.push({ type: "invalid-metric-id", side, index });
       return;
     }
     const count = (seen.get(metric.id) ?? 0) + 1;
     seen.set(metric.id, count);
-    if (count === 2) ids.push({ type: "duplicate-metric-id", side, metricId: metric.id });
+    if (count === 2) {
+      ids.push({ type: "duplicate-metric-id", side, metricId: metric.id });
+      unpairable.add(metric.id);
+    }
   });
-  for (const metric of list) {
+  for (const metric of metrics) {
     if (isBlank(metric?.id)) continue;
     for (const error of validateScoreDelta({
       label: metric.label,
@@ -206,12 +225,16 @@ function validateMetrics(metrics: readonly EvalRunMetric[], side: Side, ids: Eva
     if (metric.methodId !== undefined && isBlank(metric.methodId)) {
       values.push({ type: "invalid-metric-method", side, metricId: metric.id });
     }
+    const format: unknown = metric.format;
+    if ((metric.kind === "number" && typeof format !== "function") || (format !== undefined && typeof format !== "function")) {
+      values.push({ type: "invalid-metric-format", side, metricId: metric.id });
+    }
   }
 }
 
 function indexMetrics(metrics: readonly EvalRunMetric[]): Map<string, EvalRunMetric> {
   const map = new Map<string, EvalRunMetric>();
-  for (const metric of metrics) if (!map.has(metric.id)) map.set(metric.id, metric);
+  for (const metric of metrics) if (!isBlank(metric?.id) && !map.has(metric.id)) map.set(metric.id, metric);
   return map;
 }
 
@@ -231,11 +254,14 @@ export function buildEvalRunSummary(input: {
           ["baseline", baseline],
         ];
 
+  const policyErrors: EvalRunConfigError[] =
+    erroredCases === "count-as-failed" || erroredCases === "exclude" ? [] : [{ type: "invalid-errored-case-policy" }];
   const idErrors: EvalRunConfigError[] = [];
   const countErrors: EvalRunConfigError[] = [];
   const metricIdErrors: EvalRunConfigError[] = [];
   const metricValueErrors: EvalRunConfigError[] = [];
   const pairErrors: EvalRunConfigError[] = [];
+  const unpairable = new Set<string>();
 
   for (const [side, r] of sides) if (isBlank(r.id)) idErrors.push({ type: "invalid-run-id", side });
   if (baseline !== null && !isBlank(run.id) && !isBlank(baseline.id) && run.id === baseline.id) {
@@ -245,7 +271,10 @@ export function buildEvalRunSummary(input: {
     if (r.datasetId !== undefined && isBlank(r.datasetId)) idErrors.push({ type: "invalid-dataset-id", side });
   }
   for (const [side, r] of sides) validateCounts(r.counts, side, erroredCases, countErrors);
-  for (const [side, r] of sides) validateMetrics(r.metrics, side, metricIdErrors, metricValueErrors);
+  const runList = asList(run.metrics);
+  const baselineList = baseline === null ? [] : asList(baseline.metrics);
+  validateMetrics(runList, "run", metricIdErrors, metricValueErrors, unpairable);
+  if (baseline !== null) validateMetrics(baselineList, "baseline", metricIdErrors, metricValueErrors, unpairable);
 
   const toleranceErrors: EvalRunConfigError[] =
     passRateTolerance !== undefined &&
@@ -260,31 +289,58 @@ export function buildEvalRunSummary(input: {
       ? [{ type: "invalid-pass-rate-tolerance" }]
       : [];
 
-  // Pairing needs usable ids and valid metrics on both sides, so mismatches are only looked for then.
-  const earlier = [...idErrors, ...countErrors, ...metricIdErrors, ...metricValueErrors];
-  const pairable = earlier.every((e) => e.type !== "invalid-metric-id" && e.type !== "duplicate-metric-id");
-  const baselineIndex = baseline !== null && pairable ? indexMetrics(baseline.metrics) : new Map<string, EvalRunMetric>();
-  if (baseline !== null && pairable) {
-    for (const metric of run.metrics) {
+  // A dataset id that is given but blank is already an error, so it counts as not given here.
+  const runDataset = typeof run.datasetId === "string" && !isBlank(run.datasetId) ? run.datasetId : undefined;
+  const baselineDataset =
+    baseline !== null && typeof baseline.datasetId === "string" && !isBlank(baseline.datasetId) ? baseline.datasetId : undefined;
+  let dataset: EvalRunDatasetMatch;
+  if (baseline === null) dataset = { status: "no-baseline" };
+  else if (runDataset !== undefined && baselineDataset !== undefined) {
+    dataset =
+      runDataset === baselineDataset
+        ? { status: "same", datasetId: runDataset }
+        : { status: "different", run: runDataset, baseline: baselineDataset };
+  } else dataset = { status: "not-confirmed" };
+
+  // Both sides need a metrics list to pair. Ids that are blank or repeated are skipped, so one bad metric
+  // doesn't hide a problem in another.
+  const canPair = baseline !== null && runList !== null && baselineList !== null;
+  const baselineIndex = canPair ? indexMetrics(baselineList) : new Map<string, EvalRunMetric>();
+  const reasonsFor = (metric: EvalRunMetric, other: EvalRunMetric): MetricNotComparedReason[] => {
+    const reasons: MetricNotComparedReason[] = [];
+    if (metric.kind === "number" && other.kind === "number" && metric.unit !== other.unit) {
+      reasons.push({ type: "different-units", run: metric.unit, baseline: other.unit });
+    }
+    if (metric.methodId !== other.methodId) reasons.push({ type: "different-methods" });
+    return reasons;
+  };
+  if (canPair) {
+    const pairs: Array<readonly [EvalRunMetric, EvalRunMetric]> = [];
+    for (const metric of runList) {
+      if (isBlank(metric?.id) || unpairable.has(metric.id)) continue;
       const other = baselineIndex.get(metric.id);
       if (other === undefined) continue;
-      if (other.kind !== metric.kind) pairErrors.push({ type: "metric-mismatch", metricId: metric.id, field: "kind" });
+      let mismatch = false;
+      if (other.kind !== metric.kind) {
+        pairErrors.push({ type: "metric-mismatch", metricId: metric.id, field: "kind" });
+        mismatch = true;
+      }
       if (other.direction !== metric.direction) {
         pairErrors.push({ type: "metric-mismatch", metricId: metric.id, field: "direction" });
+        mismatch = true;
       }
+      if (!mismatch) pairs.push([metric, other]);
     }
-    if (pairErrors.length === 0 && metricValueErrors.length === 0) {
-      for (const metric of run.metrics) {
-        const other = baselineIndex.get(metric.id);
-        if (other === undefined || metric.value === null || other.value === null) continue;
+    // Only pairs that end up compared can overflow: a different dataset, unit or method is never subtracted.
+    if (dataset.status !== "different") {
+      for (const [metric, other] of pairs) {
+        if (metric.value === null || other.value === null || reasonsFor(metric, other).length > 0) continue;
         const result = getScoreDelta({
-          label: metric.label,
+          label: "metric",
           value: metric.value,
           baseline: other.value,
-          kind: metric.kind as ScoreDeltaKind,
-          direction: metric.direction,
-          tolerance: metric.tolerance,
-          precision: metric.kind === "share" ? metric.precision : undefined,
+          kind: metric.kind,
+          direction: "neutral",
         });
         if (result.status === "invalid" && result.errors.some((e) => e.type === "change-out-of-range")) {
           pairErrors.push({ type: "metric-change-out-of-range", metricId: metric.id });
@@ -293,39 +349,34 @@ export function buildEvalRunSummary(input: {
     }
   }
 
-  const errors = [...idErrors, ...countErrors, ...metricIdErrors, ...metricValueErrors, ...pairErrors, ...toleranceErrors];
-  if (errors.length > 0) return { status: "invalid", errors };
+  const errors = [
+    ...policyErrors,
+    ...idErrors,
+    ...countErrors,
+    ...metricIdErrors,
+    ...metricValueErrors,
+    ...pairErrors,
+    ...toleranceErrors,
+  ];
+  if (errors.length > 0 || runList === null) return { status: "invalid", errors };
 
   const runTotals = run.counts === null ? null : toTotals(run.counts, erroredCases);
   const baselineTotals = baseline === null || baseline.counts === null ? null : toTotals(baseline.counts, erroredCases);
 
-  let dataset: EvalRunDatasetMatch;
-  if (baseline === null) dataset = { status: "no-baseline" };
-  else if (run.datasetId !== undefined && baseline.datasetId !== undefined) {
-    dataset =
-      run.datasetId === baseline.datasetId
-        ? { status: "same", datasetId: run.datasetId }
-        : { status: "different", run: run.datasetId, baseline: baseline.datasetId };
-  } else dataset = { status: "not-confirmed" };
-
-  const paired: PairedMetric[] = run.metrics.map((metric): PairedMetric => {
+  const paired: PairedMetric[] = runList.map((metric): PairedMetric => {
     if (baseline === null) return { status: "no-baseline", metric };
     if (dataset.status === "different") {
       return { status: "not-compared", metric, reasons: [{ type: "different-datasets" }] };
     }
     const other = baselineIndex.get(metric.id);
     if (other === undefined) return { status: "no-baseline", metric };
-    const reasons: MetricNotComparedReason[] = [];
-    if (metric.kind === "number" && other.kind === "number" && metric.unit !== other.unit) {
-      reasons.push({ type: "different-units", run: metric.unit, baseline: other.unit });
-    }
-    if (metric.methodId !== other.methodId) reasons.push({ type: "different-methods" });
+    const reasons = reasonsFor(metric, other);
     if (reasons.length > 0) return { status: "not-compared", metric, reasons };
     return { status: "compare", metric, baselineValue: other.value };
   });
 
-  const runIds = new Set(run.metrics.map((m) => m.id));
-  const onlyInBaseline = baseline === null ? [] : baseline.metrics.filter((m) => !runIds.has(m.id));
+  const runIds = new Set(runList.map((m) => m.id));
+  const onlyInBaseline = baselineList === null ? [] : baselineList.filter((m) => !runIds.has(m.id));
 
   const differentCases =
     runTotals !== null && baselineTotals !== null && runTotals.cases !== baselineTotals.cases
@@ -344,9 +395,20 @@ export function buildEvalRunSummary(input: {
   };
 }
 
-export function describeEvalRunError(error: EvalRunConfigError, labels: { run: string; baseline: string }): string {
+export function describeEvalRunError(
+  error: EvalRunConfigError,
+  labels: { run: string; baseline: string },
+  /** Names a metric by side and id. Falls back to the id when it returns nothing usable. */
+  metricLabel?: (side: "run" | "baseline", metricId: string) => string | undefined,
+): string {
   const name = (side: Side): string => (side === "run" ? labels.run : labels.baseline);
+  const metric = (side: Side, id: string): string => {
+    const found = metricLabel?.(side, id);
+    return isBlank(found) ? id : (found as string);
+  };
   switch (error.type) {
+    case "invalid-errored-case-policy":
+      return 'Errored cases have to be set to "count-as-failed" or "exclude".';
     case "invalid-run-id":
       return `The id of ${name(error.side)} can't be empty.`;
     case "same-run-id":
@@ -357,20 +419,30 @@ export function describeEvalRunError(error: EvalRunConfigError, labels: { run: s
       return `The ${error.field} count in ${name(error.side)} has to be a whole number of 0 or more.`;
     case "unsafe-count-total":
       return `The case counts in ${name(error.side)} add up to more than can be counted exactly.`;
+    case "invalid-metrics":
+      return `The metrics in ${name(error.side)} have to be a list.`;
     case "invalid-metric-id":
       return `Metric ${error.index + 1} in ${name(error.side)} has no id.`;
     case "duplicate-metric-id":
       return `${name(error.side)} has more than one metric with the id ${error.metricId}.`;
     case "invalid-metric-unit":
-      return `The unit of ${error.metricId} in ${name(error.side)} can't be empty.`;
+      return `The unit of ${metric(error.side, error.metricId)} in ${name(error.side)} can't be empty.`;
     case "invalid-metric-method":
-      return `The method id of ${error.metricId} in ${name(error.side)} can't be empty.`;
+      return `The method id of ${metric(error.side, error.metricId)} in ${name(error.side)} can't be empty.`;
+    case "invalid-metric-format":
+      return `${metric(error.side, error.metricId)} in ${name(error.side)} needs a format function.`;
     case "metric-mismatch":
-      return `${error.metricId} has a different ${error.field} in ${labels.run} and ${labels.baseline}.`;
-    case "invalid-metric":
-      return `${describeScoreDeltaError(error.error, error.metricId)} (${error.metricId} in ${name(error.side)})`;
+      return `${metric("run", error.metricId)} has a different ${error.field} in ${labels.run} and ${labels.baseline}.`;
+    case "invalid-metric": {
+      const label = metricLabel?.(error.side, error.metricId);
+      const text =
+        error.error.type === "empty-label"
+          ? `The metric ${error.metricId} has no name.`
+          : describeScoreDeltaError(error.error, isBlank(label) ? error.metricId : (label as string));
+      return `In ${name(error.side)}: ${text}`;
+    }
     case "metric-change-out-of-range":
-      return `The change in ${error.metricId} between ${labels.run} and ${labels.baseline} is too large to show.`;
+      return `The change in ${metric("run", error.metricId)} between ${labels.run} and ${labels.baseline} is too large to show.`;
     case "invalid-pass-rate-tolerance":
       return "The pass rate tolerance has to be a finite number of 0 or more.";
   }

@@ -180,10 +180,16 @@ export function EvalRunSummary(props: EvalRunSummaryProps): React.JSX.Element {
 
   if (model.status === "invalid") {
     const names = { run: run.label, baseline: baseline?.label ?? "the baseline" };
+    const metricLabel = (side: "run" | "baseline", id: string): string | undefined => {
+      const list: unknown = (side === "run" ? run : baseline)?.metrics;
+      if (!Array.isArray(list)) return undefined;
+      const found = (list as readonly EvalRunMetric[]).find((m) => m?.id === id);
+      return typeof found?.label === "string" ? found.label : undefined;
+    };
     return (
       <div role="alert" className={cn("@container space-y-1 rounded-xl border border-destructive bg-card p-4 text-sm text-destructive", WRAP, className)}>
         {model.errors.map((error, i) => (
-          <p key={i}>{describeEvalRunError(error, names)}</p>
+          <p key={i}>{describeEvalRunError(error, names, metricLabel)}</p>
         ))}
       </div>
     );
@@ -216,16 +222,21 @@ export function EvalRunSummary(props: EvalRunSummaryProps): React.JSX.Element {
       ) : (
         <div className="space-y-2">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm @sm:grid-cols-5">
-            {[
-              { name: "Cases", value: model.run.cases },
-              { name: "Passed", value: runCounts.passed },
-              { name: "Failed", value: runCounts.failed },
-              { name: "Errored", value: runCounts.errored },
-              { name: "Skipped", value: runCounts.skipped },
-            ].map((item) => (
-              <div key={item.name}>
-                <dt className="text-muted-foreground">{item.name}</dt>
-                <dd className="font-medium tabular-nums">{nf.format(item.value)}</dd>
+            <div>
+              <dt className="text-muted-foreground">Cases</dt>
+              <dd className="font-medium tabular-nums">{nf.format(model.run.cases)}</dd>
+            </div>
+            {SEGMENTS.map((segment) => (
+              <div key={segment.field}>
+                <dt className="flex items-center gap-1.5 text-muted-foreground">
+                  <span
+                    aria-hidden="true"
+                    className={cn("inline-block size-3 shrink-0 rounded-sm border border-input", segment.className)}
+                    style={segment.style}
+                  />
+                  {segment.label}
+                </dt>
+                <dd className="font-medium tabular-nums">{nf.format(runCounts[segment.field])}</dd>
               </div>
             ))}
           </dl>

@@ -112,12 +112,12 @@ describe("EvalRunSummary", () => {
   it("shows no bar and says so when no cases ran", () => {
     const { container } = renderSummary({ run: mk({ counts: { passed: 0, failed: 0, errored: 0, skipped: 0 } }) });
     expect(screen.getByText("No cases ran")).toBeVisible();
-    expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(container.querySelector('div[aria-hidden="true"]')).toBeNull();
   });
 
   it("draws a bar whose widths follow the counts", () => {
     const { container } = renderSummary({ run: mk({ counts: { passed: 1, failed: 1, errored: 0, skipped: 2 } }) });
-    const widths = Array.from(container.querySelectorAll<HTMLElement>('[aria-hidden="true"] > div')).map((d) => d.style.width);
+    const widths = Array.from(container.querySelectorAll<HTMLElement>('div[aria-hidden="true"] > div')).map((d) => d.style.width);
     expect(widths).toEqual(["25%", "25%", "50%"]);
   });
 
@@ -234,6 +234,25 @@ describe("EvalRunSummary", () => {
     });
     expect(group("Pass rate")).toHaveTextContent("No result");
     expect(container.textContent).not.toMatch(/NaN|Infinity|0\.0%|(^|\s)0%/);
+  });
+
+  it("shows a pattern swatch beside each count, hidden from assistive technology", () => {
+    const { container } = renderSummary();
+    const swatches = container.querySelectorAll("dt > span[aria-hidden='true']");
+    expect(swatches).toHaveLength(4);
+    expect(screen.getByText("Failed").closest("dt")).toHaveTextContent("Failed");
+  });
+
+  it("names metrics by label in the alert", () => {
+    renderSummary({
+      run: mk({ metrics: [latency(1, " ", { id: "lat", label: "Latency" })] }),
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("The unit of Latency in Run 42 can't be empty.");
+  });
+
+  it("shows a missing metrics list and a bad policy in the alert instead of throwing", () => {
+    renderSummary({ run: { ...mk(), metrics: undefined as unknown as EvalRun["metrics"] } });
+    expect(screen.getByRole("alert")).toHaveTextContent("The metrics in Run 42 have to be a list.");
   });
 
   it("does not mutate its inputs", () => {

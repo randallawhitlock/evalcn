@@ -294,4 +294,153 @@ describe("buildEvalRunSummary", () => {
     expect(describeEvalRunError({ type: "metric-mismatch", metricId: "m", field: "kind" }, labels)).toMatch(/different kind/);
     expect(describeEvalRunError({ type: "invalid-pass-rate-tolerance" }, labels)).toMatch(/tolerance/);
   });
+
+  it("only checks overflow on pairs that end up compared", () => {
+    const big = Number.MAX_VALUE;
+    const overflow = (extra: Partial<EvalRunMetric>, baseExtra: Partial<EvalRunMetric>, ds?: [string, string]) =>
+      build(
+        runWith({ datasetId: ds?.[0], metrics: [num("r", big, "n", extra)] }),
+        baseWith({ datasetId: ds?.[1], metrics: [num("r", -big, "n", baseExtra)] }),
+      );
+    expect(overflow({}, {}).status).toBe("invalid");
+    expect(overflow({ unit: "ms" } as Partial<EvalRunMetric>, { unit: "s" } as Partial<EvalRunMetric>).status).toBe("ready");
+    expect(overflow({ methodId: "a" }, { methodId: "b" }).status).toBe("ready");
+    expect(overflow({}, {}, ["a", "b"]).status).toBe("ready");
+    expect(overflow({}, {}, ["a", "a"]).status).toBe("invalid");
+  });
+
+  it("reports an overflow together with an unrelated bad metric", () => {
+    const big = Number.MAX_VALUE;
+    const m = build(
+      runWith({ metrics: [num("r", big, "n"), share("bad", Number.NaN)] }),
+      baseWith({ metrics: [num("r", -big, "n")] }),
+    );
+    const types = errorsOf(m).map((e) => e.type);
+    expect(types).toContain("metric-change-out-of-range");
+    expect(types).toContain("invalid-metric");
+  });
+
+  it("reports an overflow next to a duplicate id elsewhere", () => {
+    const big = Number.MAX_VALUE;
+    const m = build(
+      runWith({ metrics: [num("r", big, "n"), share("d", 0.1), share("d", 0.2)] }),
+      baseWith({ metrics: [num("r", -big, "n")] }),
+    );
+    const types = errorsOf(m).map((e) => e.type);
+    expect(types).toEqual(["duplicate-metric-id", "metric-change-out-of-range"]);
+  });
+
+  it("rejects a metrics value that isn't a list, on either side, without throwing", () => {
+    const notList = { metrics: undefined as unknown as EvalRun["metrics"] };
+    expect(errorsOf(build(runWith(notList)))).toEqual([{ type: "invalid-metrics", side: "run" }]);
+    expect(errorsOf(build(runWith(), baseWith(notList)))).toEqual([{ type: "invalid-metrics", side: "baseline" }]);
+    expect(
+      errorsOf(build(runWith({ metrics: { length: 1 } as unknown as EvalRun["metrics"] }), baseWith(notList))),
+    ).toEqual([
+      { type: "invalid-metrics", side: "run" },
+      { type: "invalid-metrics", side: "baseline" },
+    ]);
+  });
+
+  it("rejects an unknown or missing errored-case policy", () => {
+    for (const bad of [undefined, "ignore", null]) {
+      const m = buildEvalRunSummary({ run: runWith(), erroredCases: bad as unknown as "exclude" });
+      expect(errorsOf(m)).toEqual([{ type: "invalid-errored-case-policy" }]);
+    }
+  });
+
+  it("rejects a format that isn't a function", () => {
+    const m = build(
+      runWith({
+        metrics: [
+          { ...num("l", 1), format: "ms" as unknown as (n: number) => string } as EvalRunMetric,
+          { ...share("s", 0.5), format: 3 as unknown as (n: number) => string } as EvalRunMetric,
+          { ...num("n", 1), format: undefined as unknown as (n: number) => string } as EvalRunMetric,
+        ],
+      }),
+    );
+    expect(errorsOf(m)).toEqual([
+      { type: "invalid-metric-format", side: "run", metricId: "l" },
+      { type: "invalid-metric-format", side: "run", metricId: "s" },
+      { type: "invalid-metric-format", side: "run", metricId: "n" },
+    ]);
+  });
+
+  it("names metrics by label, falling back to the id", () => {
+    const byLabel = (side: "run" | "baseline", id: string) => (id === "lat" ? "Latency" : id === "blank" ? "  " : undefined);
+    expect(describeEvalRunError({ type: "invalid-metric-unit", side: "run", metricId: "lat" }, labels, byLabel)).toBe(
+      "The unit of Latency in Run 42 can't be empty.",
+    );
+    expect(describeEvalRunError({ type: "invalid-metric-unit", side: "run", metricId: "blank" }, labels, byLabel)).toBe(
+      "The unit of blank in Run 42 can't be empty.",
+    );
+    expect(describeEvalRunError({ type: "metric-change-out-of-range", metricId: "lat" }, labels, byLabel)).toBe(
+      "The change in Latency between Run 42 and Run 41 is too large to show.",
+    );
+  });
+
+  it("describes every error type in words", () => {
+    const e = (error: Parameters<typeof describeEvalRunError>[0]) => describeEvalRunError(error, labels);
+    expect(e({ type: "invalid-errored-case-policy" })).toBe('Errored cases have to be set to "count-as-failed" or "exclude".');
+    expect(e({ type: "invalid-run-id", side: "baseline" })).toBe("The id of Run 41 can't be empty.");
+    expect(e({ type: "same-run-id", runId: "x" })).toBe("Run 42 and Run 41 have the same id, so they can't be told apart.");
+    expect(e({ type: "invalid-dataset-id", side: "run" })).toBe("The dataset id of Run 42 can't be empty.");
+    expect(e({ type: "invalid-count", side: "baseline", field: "errored" })).toBe(
+      "The errored count in Run 41 has to be a whole number of 0 or more.",
+    );
+    expect(e({ type: "unsafe-count-total", side: "baseline" })).toBe(
+      "The case counts in Run 41 add up to more than can be counted exactly.",
+    );
+    expect(e({ type: "invalid-metrics", side: "run" })).toBe("The metrics in Run 42 have to be a list.");
+    expect(e({ type: "invalid-metric-id", side: "run", index: 2 })).toBe("Metric 3 in Run 42 has no id.");
+    expect(e({ type: "duplicate-metric-id", side: "run", metricId: "a" })).toBe("Run 42 has more than one metric with the id a.");
+    expect(e({ type: "invalid-metric-unit", side: "run", metricId: "a" })).toBe("The unit of a in Run 42 can't be empty.");
+    expect(e({ type: "invalid-metric-method", side: "baseline", metricId: "a" })).toBe(
+      "The method id of a in Run 41 can't be empty.",
+    );
+    expect(e({ type: "invalid-metric-format", side: "run", metricId: "a" })).toBe("a in Run 42 needs a format function.");
+    expect(e({ type: "metric-mismatch", metricId: "a", field: "direction" })).toBe(
+      "a has a different direction in Run 42 and Run 41.",
+    );
+    expect(e({ type: "invalid-metric", side: "run", metricId: "a", error: { type: "share-out-of-range", field: "value" } })).toBe(
+      "In Run 42: The value for a is a share, so it has to be between 0 and 1.",
+    );
+    expect(e({ type: "invalid-metric", side: "run", metricId: "a", error: { type: "empty-label" } })).toBe(
+      "In Run 42: The metric a has no name.",
+    );
+    expect(e({ type: "metric-change-out-of-range", metricId: "a" })).toBe(
+      "The change in a between Run 42 and Run 41 is too large to show.",
+    );
+    expect(e({ type: "invalid-pass-rate-tolerance" })).toBe("The pass rate tolerance has to be a finite number of 0 or more.");
+  });
+
+  it("reports errors in the stated order across every category", () => {
+    const bad = (extra: Partial<EvalRun>) => runWith({ datasetId: " ", counts: { ...COUNTS, failed: -1 }, ...extra });
+    const run = bad({
+      metrics: [
+        share("", 0.1),
+        share("d", 0.1),
+        share("d", 0.1),
+        share("v", 2),
+        num("u", 1, " "),
+        share("m", 0.1, { methodId: " " }),
+        num("pair", 1, "ms"),
+      ],
+    });
+    const baseline = baseWith({ metrics: [share("pair", 0.1)] });
+    const m = buildEvalRunSummary({ run, baseline, erroredCases: "ignore" as never, passRateTolerance: -1 });
+    expect(errorsOf(m).map((e) => e.type)).toEqual([
+      "invalid-errored-case-policy",
+      "invalid-dataset-id",
+      "invalid-count",
+      "invalid-metric-id",
+      "duplicate-metric-id",
+      "invalid-metric",
+      "invalid-metric-unit",
+      "invalid-metric-method",
+      "metric-mismatch",
+      "metric-mismatch",
+      "invalid-pass-rate-tolerance",
+    ]);
+  });
 });
