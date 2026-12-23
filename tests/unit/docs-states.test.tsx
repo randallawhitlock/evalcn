@@ -27,6 +27,7 @@ import {
 import { spanSources, staleSpanValue, spanTags } from "../../fixtures/spans";
 import { RubricBuilderDemo } from "../../components/demos/rubric-builder-demo";
 import {
+  RubricBuilderCollapsedState,
   RubricBuilderConfirmState,
   RubricBuilderEmptyState,
   RubricBuilderExistingState,
@@ -177,6 +178,7 @@ const stateComponents: Record<string, ComponentType> = {
   ConfidenceNarrowState,
   RubricBuilderEmptyState,
   RubricBuilderExistingState,
+  RubricBuilderCollapsedState,
   RubricBuilderInvalidState,
   RubricBuilderConfirmState,
   RubricBuilderPublishedChangesState,
@@ -739,6 +741,14 @@ describe("component docs content", () => {
     expect(screen.getAllByText("Saved scores use this value, so it can't change.")).toHaveLength(3);
     existing.unmount();
 
+    const collapsed = render(<RubricBuilderCollapsedState />);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Criterion 1: Accuracy" })).toHaveAttribute("aria-expanded", "false")
+    );
+    expect(screen.queryByRole("textbox", { name: "Label, criterion 1" })).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    collapsed.unmount();
+
     const invalid = render(<RubricBuilderInvalidState />);
     expect(screen.queryByRole("form")).toBeNull();
     expect(screen.getByRole("group", { name: /^\d+ problems? to fix before saving$/ })).toBeInTheDocument();
@@ -790,10 +800,10 @@ describe("component docs content", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("lists ten states for Rubric Builder, with unique ids", () => {
+  it("lists eleven states for Rubric Builder, with unique ids", () => {
     const states = componentDocs["rubric-builder"].states ?? [];
-    expect(states).toHaveLength(10);
-    expect(new Set(states.map((state) => state.id)).size).toBe(10);
+    expect(states).toHaveLength(11);
+    expect(new Set(states.map((state) => state.id)).size).toBe(11);
   });
 
   it("lists seven states for Confidence Rating, with unique ids", () => {

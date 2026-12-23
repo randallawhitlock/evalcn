@@ -109,6 +109,8 @@ function Scripted({ script, children }: { script: (script: Script) => Promise<vo
       view.addEventListener("scroll", restore);
       try {
         action();
+        // At once, before the next state on the page notes where it was.
+        restore();
         await new Promise((resolve) => setTimeout(resolve, 50));
       } finally {
         root.removeEventListener("focusin", drop);
@@ -157,6 +159,28 @@ export function RubricBuilderExistingState() {
       onValueChange={setValue}
       onSubmit={noop}
     />
+  );
+}
+
+async function collapseAll({ root, step }: Script) {
+  await step(() =>
+    Array.from(root.querySelectorAll("button"))
+      .find((b) => b.textContent?.startsWith("Collapse all"))
+      ?.click(),
+  );
+}
+
+export function RubricBuilderCollapsedState() {
+  const [value, setValue] = useState(() => existing("Rubric builder, criteria collapsed"));
+  return (
+    <Scripted script={collapseAll}>
+      <RubricBuilder
+        label="Rubric builder, criteria collapsed"
+        value={value}
+        onValueChange={setValue}
+        onSubmit={noop}
+      />
+    </Scripted>
   );
 }
 

@@ -401,13 +401,14 @@ const criterionDomId = (base: string, index: number) => `${base}-c${index}`;
 const itemDomId = (criterionId: string, index: number) =>
   `${criterionId}-i${index}`;
 
+/** The first that can take focus: enabled, and not in a closed criterion. */
 function firstEnabled(
   doc: Document,
   ids: readonly string[],
 ): HTMLElement | null {
   for (const id of ids) {
     const element = doc.getElementById(id);
-    if (element && !element.matches(":disabled")) return element;
+    if (element && !element.matches(":disabled, [hidden] *")) return element;
   }
   return null;
 }
@@ -799,6 +800,9 @@ interface CriterionEditorProps {
   /** This criterion's issues, or none while they aren't shown yet. */
   issues: readonly RubricBuilderIssue[];
   disabled: boolean;
+  open: boolean;
+  /** Moves focus to the title first, so closing never hides the focused field. */
+  onToggle: (title: HTMLElement) => void;
   /** The open confirmation, when it is about this criterion, and where it goes. */
   confirmation: { at: "criterion" | { itemKey: string }; element: ReactNode } | null;
   onChange: (next: CriterionDraft) => void;
@@ -822,6 +826,8 @@ function CriterionEditor({
   share,
   issues,
   disabled,
+  open,
+  onToggle,
   confirmation,
   onChange,
   onLabelLeft,
@@ -1323,8 +1329,37 @@ function CriterionEditor({
     >
       {/* Floated, a legend is laid out like any other block, so the actions
           can sit beside it. A long label pushes them below. */}
-      <legend className="float-left max-w-full py-3 pr-4 text-sm font-semibold [overflow-wrap:anywhere]">
-        Criterion {n}: {name}
+      <legend className="float-left max-w-full pr-4 text-sm font-semibold [overflow-wrap:anywhere]">
+        {/* In the legend, so it works while the fieldset is disabled: it only
+            changes what is shown. */}
+        <button
+          id={`${id}-title`}
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          aria-describedby={open ? undefined : `${id}-summary`}
+          onClick={(event) => onToggle(event.currentTarget)}
+          className={cn(
+            "-ml-2 flex min-h-11 items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-accent hover:text-accent-foreground",
+            focusRing,
+          )}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={cn("size-4 shrink-0", open && "rotate-90")}
+          >
+            <path d="m6 3 5 5-5 5" />
+          </svg>
+          <span className="min-w-0">
+            Criterion {n}: {name}
+          </span>
+        </button>
       </legend>
       <div className="float-left clear-both @min-[40rem]:float-right @min-[40rem]:clear-none">
         <MoveAndRemove
@@ -1337,26 +1372,51 @@ function CriterionEditor({
           onRemove={onRemove}
         />
       </div>
-      <div className="clear-both space-y-4 pt-2">
-        {unplaced.length > 0 && (
-          <div
-            id={`${id}-general`}
-            tabIndex={-1}
-            className={cn(
-              "space-y-1 rounded-md text-sm text-destructive [overflow-wrap:anywhere]",
-              focusRing,
-            )}
+      <div className={cn("clear-both flex flex-col gap-4", open && "pt-2")}>
+        {!open && (
+          <p
+            id={`${id}-summary`}
+            data-slot="rubric-builder-criterion-summary"
+            className="text-sm text-muted-foreground"
           >
-            {unplaced.map((issue, issueIndex) => (
-              <p key={issueIndex}>{issue.message}</p>
-            ))}
-          </div>
+            {[
+              KINDS.find(({ kind }) => kind === criterion.kind)?.name ??
+                "Unknown type",
+              describeShare(criterion, share),
+              criterion.required ? "Required" : "Optional",
+            ].join(" · ")}
+            {issues.length > 0 && (
+              <>
+                {" · "}
+                <span className="font-medium text-destructive">
+                  {countOf(issues.length, "problem", "problems")}
+                </span>
+              </>
+            )}
+          </p>
         )}
+        {/* Outside the part that closes: a closed criterion can be removed. */}
         {confirmation?.at === "criterion" && confirmation.element}
-        {common}
-        {details !== null && (
-          <div className="space-y-4 border-t pt-4">{details}</div>
-        )}
+        <div id={`${id}-body`} hidden={!open} className="space-y-4">
+          {unplaced.length > 0 && (
+            <div
+              id={`${id}-general`}
+              tabIndex={-1}
+              className={cn(
+                "space-y-1 rounded-md text-sm text-destructive [overflow-wrap:anywhere]",
+                focusRing,
+              )}
+            >
+              {unplaced.map((issue, issueIndex) => (
+                <p key={issueIndex}>{issue.message}</p>
+              ))}
+            </div>
+          )}
+          {common}
+          {details !== null && (
+            <div className="space-y-4 border-t pt-4">{details}</div>
+          )}
+        </div>
       </div>
     </fieldset>
   );
@@ -1829,6 +1889,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   // Only for a render that nothing else would cause.
   const [, renderAgain] = useState(0);
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
+  /** The keys of the closed criteria. A new criterion starts open. */
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
 
   const regionRef = useRef<HTMLDivElement>(null);
   // Whether focus was last inside a question. A question that vanishes takes focus with it, silently.
@@ -1904,8 +1966,9 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     focusInQuestion.current = false;
     const { body, activeElement: active } = doc;
     if (active !== null && active !== body) return;
-    // Something that survives: the first criterion's type, or Add criterion.
-    firstEnabled(doc, [`${criterionDomId(id, 0)}-type`, `${id}-add`])?.focus();
+    // Something that survives: the first criterion, or Add criterion.
+    const first = criterionDomId(id, 0);
+    firstEnabled(doc, [`${first}-type`, `${first}-title`, `${id}-add`])?.focus();
   }, [pendingEdit, criteria, id]);
 
   // Saving disables every control, which drops focus to the body. Once the
@@ -2023,11 +2086,11 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   function removeCriterion(removed: CriterionDraft) {
     const index = criteria.indexOf(removed);
     // The next criterion takes its place. Without one, the previous, then Add.
-    const at = Math.min(index, criteria.length - 2);
+    const base = criterionDomId(id, Math.min(index, criteria.length - 2));
     pendingFocus.current = (doc, current) =>
       current.some((c) => c.key === removed.key)
         ? null
-        : firstEnabled(doc, [`${criterionDomId(id, at)}-type`, `${id}-add`]);
+        : firstEnabled(doc, [`${base}-type`, `${base}-title`, `${id}-add`]);
     setCriteria(
       criteria.filter((c) => c.key !== removed.key),
       `Removed ${labelOr(removed.label, `criterion ${index + 1}`)}.`,
@@ -2130,7 +2193,9 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
       const at = current.findIndex((c) => c.key === edit.criterionKey);
       if (at === -1) return null;
       const base = criterionDomId(id, at);
-      if (edit.action !== "remove") return doc.getElementById(`${base}-type`);
+      if (edit.action !== "remove") {
+        return firstEnabled(doc, [`${base}-type`, `${base}-title`]);
+      }
       if (edit.itemKey === null) return doc.getElementById(`${base}-remove`);
       const itemAt = itemsOf(current[at]).findIndex(
         (item) => item.key === edit.itemKey,
@@ -2161,17 +2226,51 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     };
   }
 
-  function focusFirstIssue(index: number) {
+  // ── Opening and closing ───────────────────────────────────────────
+  function closeOnly(keys: ReadonlySet<string>) {
+    setClosed(keys);
+    // A question about an anchor or option would be hidden with it, unanswered.
+    if (pendingEdit?.itemKey != null && keys.has(pendingEdit.criterionKey)) {
+      setPendingEdit(null);
+    }
+  }
+
+  function toggleCriterion(key: string, title: HTMLElement) {
+    // Leaving the Label field fills a blank id, as it does anywhere else.
+    title.focus();
+    const next = new Set(closed);
+    if (!next.delete(key)) next.add(key);
+    closeOnly(next);
+  }
+
+  function toggleAll(open: boolean, pressed: HTMLElement) {
+    pressed.focus();
+    closeOnly(new Set(open ? [] : criteria.map((c) => c.key)));
+    announce(`${open ? "Expanded" : "Collapsed"} all ${criteria.length} criteria.`);
+  }
+
+  function openFirstIssue(index: number) {
+    const next = new Set(closed);
+    if (next.delete(criteria[index].key)) {
+      setClosed(next);
+      // Its fields can't take focus until they show.
+      pendingFocus.current = (doc) => firstIssueField(doc, index);
+      return;
+    }
     const doc = regionRef.current?.ownerDocument;
+    if (doc) firstIssueField(doc, index)?.focus();
+  }
+
+  function firstIssueField(doc: Document, index: number): HTMLElement | null {
     const base = criterionDomId(id, index);
     const invalid = doc
-      ?.getElementById(base)
+      .getElementById(base)
       ?.querySelector<HTMLElement>('[aria-invalid="true"]');
     // A radio group can't take focus itself. Its first radio can.
     const field = invalid?.matches("[role=radiogroup]")
       ? invalid.querySelector<HTMLElement>("input")
       : invalid;
-    (field ?? doc?.getElementById(`${base}-general`))?.focus();
+    return field ?? doc.getElementById(`${base}-general`);
   }
 
   // ── Submit ────────────────────────────────────────────────────────
@@ -2353,7 +2452,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
                   <button
                     type="button"
                     disabled={isDisabled}
-                    onClick={() => focusFirstIssue(index)}
+                    onClick={() => openFirstIssue(index)}
                     className={cn(
                       "min-h-11 rounded-md py-2 text-left underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50",
                       focusRing,
@@ -2397,6 +2496,27 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
         </p>
       )}
 
+      {criteria.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
+          <p className="text-sm text-muted-foreground">
+            {criteria.length} criteria
+          </p>
+          <div className="-mx-2 flex">
+            {[true, false].map((open) => (
+              <button
+                key={String(open)}
+                type="button"
+                onClick={(event) => toggleAll(open, event.currentTarget)}
+                className={quietButtonClass}
+              >
+                {open ? "Expand all" : "Collapse all"}{" "}
+                <span className="sr-only">criteria</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {criteria.map((criterion, index) => (
         <CriterionEditor
           key={criterion.key}
@@ -2409,6 +2529,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
           share={shares.get(criterion.key)}
           issues={issues.filter((i) => i.criterionKey === criterion.key)}
           disabled={isDisabled}
+          open={!closed.has(criterion.key)}
+          onToggle={(title) => toggleCriterion(criterion.key, title)}
           confirmation={confirmationFor(criterion, index)}
           onChange={setCriterion}
           onLabelLeft={() => fillIdFromLabel(criterion)}

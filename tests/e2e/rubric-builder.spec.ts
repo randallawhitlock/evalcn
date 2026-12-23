@@ -394,6 +394,35 @@ test.describe("Rubric Builder", () => {
     await expect(page.getByText("Fix the problems above to run a test.")).toBeVisible();
   });
 
+  test("collapses criteria from the keyboard at 320px, and a problem link opens the right one", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await gotoExample(page, { start: "existing", published: "1", width: "320" });
+    const height = () => page.getByRole("form").evaluate((element) => element.getBoundingClientRect().height);
+    const open = await height();
+
+    await field(page, "Weight, criterion 3").fill("lots");
+    await button(page, "Collapse all criteria").focus();
+    await page.keyboard.press("Enter");
+    await expect(field(page, "Label, criterion 1")).toBeHidden();
+    await expect(button(page, "Collapse all criteria")).toBeFocused();
+    expect(await height()).toBeLessThan(open / 2);
+    await noSidewaysScroll(page);
+
+    // Tab goes from one closed criterion's buttons to the next one's title.
+    await tabTo(page, button(page, "Remove criterion 1, Accuracy"));
+    await page.keyboard.press("Tab");
+    const second = button(page, "Criterion 2: Greets the customer by name");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(field(page, "Label, criterion 2")).toBeVisible();
+
+    await page.keyboard.press("Control+Enter");
+    await expect(button(page, "Criterion 3: Tone")).toHaveAccessibleDescription(/1 problem$/);
+    await button(page, "Criterion 3: 1 problem").click();
+    await expect(field(page, "Weight, criterion 3")).toBeFocused();
+    await expect(field(page, "Label, criterion 1")).toBeHidden();
+  });
+
   // All axe rules, including color-contrast, scoped to the harness.
   const scan = (page: Page) => new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
 
@@ -426,6 +455,16 @@ test.describe("Rubric Builder", () => {
     // Embedded, with problems.
     await gotoExample(page, { start: "empty", mode: "embedded", theme: "dark" });
     expect((await scan(page)).violations).toEqual([]);
+
+    // Closed criteria, one with a problem.
+    for (const theme of ["light", "dark"]) {
+      await gotoExample(page, { start: "existing", theme });
+      await field(page, "Weight, criterion 1").fill("lots");
+      await button(page, "Collapse all criteria").click();
+      await save(page).click();
+      await expect(button(page, "Criterion 1: Accuracy")).toHaveAccessibleDescription(/1 problem$/);
+      expect((await scan(page)).violations).toEqual([]);
+    }
   });
 });
 
