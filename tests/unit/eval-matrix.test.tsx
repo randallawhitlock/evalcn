@@ -88,6 +88,13 @@ describe("EvalMatrix", () => {
     expect(screen.getAllByText("Below 0.60 target")).toHaveLength(1);
   });
 
+  it("alerts on an unknown direction instead of guessing", () => {
+    const columns = base.columns.map((c, i) => (i === 0 ? { ...c, direction: "sideways" } : c)) as unknown as typeof base.columns;
+    render(<EvalMatrix {...base} columns={columns} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/has to be higher-is-better or lower-is-better/);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
   it("shows configuration errors in an alert and renders no table", () => {
     render(<EvalMatrix {...base} rows={[...rows, { id: "model-a", label: "Again" }]} />);
     expect(screen.getByRole("alert")).toHaveTextContent('Two rows share the id "model-a".');
