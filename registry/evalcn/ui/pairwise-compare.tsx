@@ -48,6 +48,11 @@ import {
 
 import { cn } from "@/lib/utils";
 
+// Declared here so this file typechecks without Node's or Next.js's types. It
+// stays a plain declaration so bundlers can still replace the literal text
+// `process.env.NODE_ENV`.
+declare const process: { env: { NODE_ENV?: string } };
+
 export type Preference = "a" | "b" | "tie" | "neither";
 
 export interface CompareResponse {

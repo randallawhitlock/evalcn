@@ -8,7 +8,7 @@
     "build": "pnpm registry:build && next build",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.registry.json",
     "test": "vitest run",
     "e2e": "playwright test",
     "registry:build": "shadcn build",

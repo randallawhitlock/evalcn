@@ -79,6 +79,25 @@ describe("registry.json items", () => {
     }
   });
 
+  it("imports only react, the utils alias, its own files and declared dependencies", () => {
+    for (const item of registry.items) {
+      const allowed = new Set([
+        "react",
+        "@/lib/utils",
+        // "diff@^9" -> "diff"
+        ...(item.dependencies ?? []).map((spec) => spec.replace(/(?!^)@.*$/, "")),
+      ]);
+      for (const file of item.files) {
+        const source = readFileSync(resolve(root, file.path), "utf8");
+        for (const [, specifier] of source.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
+          // The test above checks relative imports.
+          if (specifier.startsWith("./")) continue;
+          expect(allowed, `${item.name}: ${file.path} imports ${specifier}`).toContain(specifier);
+        }
+      }
+    }
+  });
+
   it("gives every item a meta.since version", () => {
     for (const item of registry.items) {
       expect(item.meta?.since, item.name).toMatch(/^\d+\.\d+\.\d+$/);
