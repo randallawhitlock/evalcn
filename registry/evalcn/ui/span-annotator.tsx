@@ -469,7 +469,8 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   const externalSubmitting = props.mode === "embedded" ? false : (props.submitting ?? false);
   const showValidation = props.mode === "embedded" ? (props.showValidation ?? false) : false;
 
-  const id = useId();
+  const generatedId = useId();
+  const [id, setId] = useState(generatedId);
   const headingId = `${id}-heading`;
   const listHeadingId = `${id}-spans`;
   const summaryId = `${id}-summary`;
@@ -497,6 +498,16 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
   // source can tell where focus was just before it without reading the DOM
   // while rendering.
   const focusInside = useRef(false);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Labels and
+  // descriptions go by id, so take the id the page really has.
+  useEffect(() => {
+    const rendered = headingRef.current?.id;
+    if (rendered && rendered !== headingId) {
+      setId(rendered.slice(0, -"-heading".length));
+    }
+  }, [headingId]);
 
   const [attemptedFor, setAttemptedFor] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingSelection | null>(null);

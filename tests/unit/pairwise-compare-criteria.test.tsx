@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { StrictMode, useState, type FormEvent } from "react";
+import { StrictMode, useState, type FormEvent, type ReactElement } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   PairwiseCompare,
@@ -1834,5 +1834,52 @@ describe("getPairwiseDecision", () => {
     expect(
       getPairwiseDecision({ ...pair, value: "b", criteria: [] })?.criteria
     ).toEqual([]);
+  });
+});
+
+// React can give a hydrated component a different useId than the server did
+// (react/react#38049), and it leaves the server's ids in the page. Different
+// prefixes for the two renders make that happen every time.
+describe("PairwiseCompare hydrated with a different useId", () => {
+  let root: Root | null = null;
+  let container: HTMLElement | null = null;
+
+  async function hydrate(tree: ReactElement) {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const target = document.createElement("div");
+    container = target;
+    target.innerHTML = renderToString(tree, { identifierPrefix: "server" });
+    document.body.append(target);
+    await act(async () => {
+      root = hydrateRoot(target, tree, { identifierPrefix: "client" });
+    });
+  }
+
+  afterEach(async () => {
+    await act(async () => root?.unmount());
+    container?.remove();
+    root = null;
+    container = null;
+    vi.restoreAllMocks();
+  });
+
+  it("describes both responses by the difference status", async () => {
+    await hydrate(<EmbeddedHarness showDiff />);
+
+    for (const name of [/^Response A/, /^Response B/]) {
+      expect(screen.getByRole("region", { name })).toHaveAccessibleDescription(
+        /Differences do not indicate correctness\./
+      );
+    }
+  });
+
+  it("keeps a criterion's description once it is answered", async () => {
+    const user = userEvent.setup();
+    await hydrate(<EmbeddedHarness showValidation />);
+
+    await user.click(choice("Accuracy", "Tie"));
+    expect(group("Accuracy")).toHaveAccessibleDescription(
+      "Which response is more factually correct?"
+    );
   });
 });

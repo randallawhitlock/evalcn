@@ -685,7 +685,8 @@ export function PairwiseCompare(
   const showValidation =
     props.mode === "embedded" ? (props.showValidation ?? false) : false;
 
-  const id = useId();
+  const generatedId = useId();
+  const [id, setId] = useState(generatedId);
   const headingId = `${id}-heading`;
   const statusId = `${id}-diff-status`;
   const overallErrorId = `${id}-preference-error`;
@@ -694,6 +695,16 @@ export function PairwiseCompare(
 
   const submitRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // React can hydrate with a different useId than the server rendered, and it
+  // leaves the server's ids in the page (react/react#38049). Labels and
+  // descriptions go by id, so take the id the page really has.
+  useEffect(() => {
+    const rendered = headingRef.current?.id;
+    if (rendered && rendered !== headingId) {
+      setId(rendered.slice(0, -"-heading".length));
+    }
+  }, [headingId]);
 
   // Each new pair of response ids starts a new generation, so pending and
   // error state from an earlier pair never shows on the current one.
