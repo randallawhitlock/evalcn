@@ -92,7 +92,7 @@ jobs:
   smoke:
     name: Registry install smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -112,4 +112,18 @@ jobs:
       - name: pnpm smoke (src directory)
         run: pnpm smoke
         env:
+          EVALCN_SMOKE_SRC_DIR: "1"
+      # The documented install, straight from GitHub at the commit being built.
+      # On main only: a pull request is checked out as a merge commit, which
+      # can list items that its own branch doesn't have yet.
+      - name: pnpm smoke (install from GitHub)
+        if: github.event_name == 'push'
+        run: pnpm smoke
+        env:
+          EVALCN_SMOKE_GITHUB_REF: ${{ github.sha }}
+      - name: pnpm smoke (install from GitHub, src directory)
+        if: github.event_name == 'push'
+        run: pnpm smoke
+        env:
+          EVALCN_SMOKE_GITHUB_REF: ${{ github.sha }}
           EVALCN_SMOKE_SRC_DIR: "1"

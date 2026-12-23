@@ -17,6 +17,12 @@
 #                                machines that cannot reach ui.shadcn.com; CI
 #                                runs the real `shadcn init`.
 #   EVALCN_SMOKE_PORT=3000       Port of the local registry server.
+#   EVALCN_SMOKE_GITHUB_REF=     A full commit SHA or a tag. Install each item
+#                                from GitHub at that ref, without --overwrite,
+#                                the way the docs tell people to, instead of
+#                                from the local server. Check out the same ref
+#                                first: the installed files are checked against
+#                                the local registry.json.
 #   EVALCN_SMOKE_KEEP=1          Keep the temporary directory for inspection.
 
 set -euo pipefail
@@ -24,6 +30,7 @@ set -euo pipefail
 readonly CREATE_NEXT_APP_VERSION="15.5.29"
 readonly SHADCN_VERSION="4.24.0"
 readonly READY_TIMEOUT_SECONDS=90
+readonly GITHUB_REPO="randallawhitlock/evalcn"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
@@ -36,6 +43,7 @@ readonly STUB_PORT="$((REGISTRY_PORT + 1))"
 readonly SRC_DIR="${EVALCN_SMOKE_SRC_DIR:-0}"
 readonly OFFLINE_INIT="${EVALCN_SMOKE_OFFLINE_INIT:-0}"
 readonly KEEP="${EVALCN_SMOKE_KEEP:-0}"
+readonly GITHUB_REF_TO_TEST="${EVALCN_SMOKE_GITHUB_REF:-}"
 
 export NEXT_TELEMETRY_DISABLED=1
 
@@ -134,6 +142,9 @@ for tool in node pnpm curl awk sed; do
 done
 printf 'node %s, pnpm %s, src dir: %s, offline init: %s\n' \
   "$(node --version)" "$(pnpm --version)" "$SRC_DIR" "$OFFLINE_INIT"
+if [[ "$GITHUB_REF_TO_TEST" =~ [[:space:]] ]]; then
+  fail "EVALCN_SMOKE_GITHUB_REF must not contain whitespace: \"$GITHUB_REF_TO_TEST\""
+fi
 assert_port_free "$REGISTRY_PORT"
 if [ "$OFFLINE_INIT" = "1" ]; then
   assert_port_free "$STUB_PORT"
@@ -261,8 +272,16 @@ fi
 
 step "4/7 Install every registry item with shadcn add"
 for name in "${ITEMS[@]}"; do
-  printf -- '--- shadcn add %s/%s.json\n' "$REGISTRY_BASE" "$name"
-  (cd "$APP_DIR" && shadcn add "$REGISTRY_BASE/$name.json" --yes --overwrite)
+  if [ -n "$GITHUB_REF_TO_TEST" ]; then
+    # No --overwrite: the documented command has none, so neither does this.
+    address="$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
+    add_args=("$address" --yes)
+  else
+    address="$REGISTRY_BASE/$name.json"
+    add_args=("$address" --yes --overwrite)
+  fi
+  printf -- '--- shadcn add %s\n' "$address"
+  (cd "$APP_DIR" && shadcn add "${add_args[@]}")
 done
 if [ "$OFFLINE_INIT" = "1" ]; then
   printf 'Offline registry requests:\n'
