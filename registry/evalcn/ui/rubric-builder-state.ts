@@ -583,3 +583,355 @@ export function getWeightShares(value: RubricBuilderValue): ReadonlyMap<string, 
   }
   return shares;
 }
+
+// ── Revision comparison ─────────────────────────────────────────────
+export type RubricRevisionScope = "criterion-score" | "aggregate" | "presentation";
+
+export type RubricRevisionChangeCode =
+  // scope "criterion-score"
+  | "criterion-removed"
+  | "kind-changed"
+  | "range-changed"
+  | "direction-changed"
+  | "mapping-added"
+  | "mapping-removed"
+  | "score-changed"
+  | "option-removed"
+  | "not-applicable-removed"
+  // scope "aggregate"
+  | "weight-changed"
+  | "scored-criterion-added"
+  // scope "presentation"
+  | "criterion-added"
+  | "option-added"
+  | "not-applicable-added"
+  | "required-changed"
+  | "step-changed"
+  | "anchors-changed"
+  | "wording-changed"
+  | "criteria-reordered"
+  | "options-reordered"
+  | "rubric-label-changed"
+  | "rubric-id-changed";
+
+export interface RubricRevisionChange {
+  code: RubricRevisionChangeCode;
+  /** Absent for rubric-level changes and for criteria-reordered. */
+  criterionId?: string;
+  /** The categorical option's value, or "true" / "false" for a boolean criterion's side. */
+  optionValue?: string;
+  scope: RubricRevisionScope;
+  message: string;
+}
+
+export type RubricRevisionComparison =
+  | { status: "invalid"; side: "previous" | "next"; issues: readonly RubricIssue[] }
+  | {
+      status: "compared";
+      comparable: boolean;
+      /** Scope criterion-score or aggregate. */
+      breakingChanges: readonly RubricRevisionChange[];
+      /** Scope presentation. */
+      nonBreakingChanges: readonly RubricRevisionChange[];
+    };
+
+const REVISION_SCOPES: Readonly<Record<RubricRevisionChangeCode, RubricRevisionScope>> = {
+  "criterion-removed": "criterion-score",
+  "kind-changed": "criterion-score",
+  "range-changed": "criterion-score",
+  "direction-changed": "criterion-score",
+  "mapping-added": "criterion-score",
+  "mapping-removed": "criterion-score",
+  "score-changed": "criterion-score",
+  "option-removed": "criterion-score",
+  "not-applicable-removed": "criterion-score",
+  "weight-changed": "aggregate",
+  "scored-criterion-added": "aggregate",
+  "criterion-added": "presentation",
+  "option-added": "presentation",
+  "not-applicable-added": "presentation",
+  "required-changed": "presentation",
+  "step-changed": "presentation",
+  "anchors-changed": "presentation",
+  "wording-changed": "presentation",
+  "criteria-reordered": "presentation",
+  "options-reordered": "presentation",
+  "rubric-label-changed": "presentation",
+  "rubric-id-changed": "presentation",
+};
+
+const KIND_NAMES: Readonly<Record<RubricCriterion["kind"], string>> = {
+  numeric: "Number scale",
+  boolean: "Yes / No",
+  categorical: "Choice",
+};
+
+function change(
+  code: RubricRevisionChangeCode,
+  message: string,
+  criterionId?: string,
+  optionValue?: string,
+): RubricRevisionChange {
+  return {
+    code,
+    ...(criterionId === undefined ? {} : { criterionId }),
+    ...(optionValue === undefined ? {} : { optionValue }),
+    scope: REVISION_SCOPES[code],
+    message,
+  };
+}
+
+function effectiveWeight(c: RubricCriterion): number {
+  return c.weight ?? DEFAULT_WEIGHT;
+}
+
+function isMapped(c: RubricCriterion): boolean {
+  if (c.kind === "numeric") return true;
+  if (c.kind === "boolean") return c.scores !== undefined;
+  return c.options.length > 0 && c.options.every((o) => o.score !== undefined);
+}
+
+/** Whether the criterion can join the aggregate: weight above 0, and a number or a mapping. */
+function canJoinAggregate(c: RubricCriterion): boolean {
+  return effectiveWeight(c) > 0 && isMapped(c);
+}
+
+function sameSequence(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+/** Whether the values present in both lists come in the same order in each. */
+function sameCommonOrder(previous: readonly string[], next: readonly string[]): boolean {
+  const inNext = new Set(next);
+  const inPrevious = new Set(previous);
+  return sameSequence(
+    previous.filter((v) => inNext.has(v)),
+    next.filter((v) => inPrevious.has(v)),
+  );
+}
+
+function sideLabel(c: RubricCriterion, side: "true" | "false"): string {
+  if (c.kind !== "boolean") return "";
+  return (side === "true" ? c.labels?.true : c.labels?.false) ?? (side === "true" ? "Yes" : "No");
+}
+
+function sideDescription(c: RubricCriterion, side: "true" | "false"): string {
+  if (c.kind !== "boolean") return "";
+  return (side === "true" ? c.descriptions?.true : c.descriptions?.false) ?? "";
+}
+
+function compareCriterion(p: RubricCriterion, n: RubricCriterion): RubricRevisionChange[] {
+  const out: RubricRevisionChange[] = [];
+  const label = n.label;
+  const add = (code: RubricRevisionChangeCode, message: string, optionValue?: string) =>
+    out.push(change(code, message, n.id, optionValue));
+
+  if (p.kind !== n.kind) {
+    add(
+      "kind-changed",
+      `${label}'s type changed from ${KIND_NAMES[p.kind]} to ${KIND_NAMES[n.kind]}.`,
+    );
+  }
+
+  // Kind-specific checks that make an answer invalid or change its score.
+  if (p.kind === "numeric" && n.kind === "numeric") {
+    if (p.min !== n.min || p.max !== n.max) {
+      const negative = [p.min, p.max, n.min, n.max].some((b) => b < 0);
+      add(
+        "range-changed",
+        negative
+          ? `${label}'s range changed from ${p.min} to ${p.max}, and is now ${n.min} to ${n.max}.`
+          : `${label}'s range changed from ${p.min}-${p.max} to ${n.min}-${n.max}.`,
+      );
+    }
+    if (p.direction !== n.direction) {
+      add(
+        "direction-changed",
+        `${label}'s direction changed: ${n.direction === "higher-is-better" ? "higher" : "lower"} is now better.`,
+      );
+    }
+  } else if (p.kind === "boolean" && n.kind === "boolean") {
+    const before = p.scores;
+    const after = n.scores;
+    if (before === undefined && after !== undefined) {
+      add("mapping-added", `${label} now counts toward the score.`);
+    } else if (before !== undefined && after === undefined) {
+      add("mapping-removed", `${label} no longer counts toward the score.`);
+    } else if (before !== undefined && after !== undefined) {
+      for (const side of ["true", "false"] as const) {
+        if (before[side] !== after[side]) {
+          add(
+            "score-changed",
+            `${label}'s score for ${sideLabel(n, side)} changed from ${before[side]} to ${after[side]}.`,
+            side,
+          );
+        }
+      }
+    }
+  } else if (p.kind === "categorical" && n.kind === "categorical") {
+    const nextOptions = new Map(n.options.map((o) => [o.value, o]));
+    const wasMapped = isMapped(p);
+    const nowMapped = isMapped(n);
+    if (!wasMapped && nowMapped) {
+      add("mapping-added", `${label} now counts toward the score.`);
+    } else if (wasMapped && !nowMapped) {
+      add("mapping-removed", `${label} no longer counts toward the score.`);
+    } else if (wasMapped && nowMapped) {
+      for (const option of p.options) {
+        const after = nextOptions.get(option.value);
+        if (after !== undefined && after.score !== option.score) {
+          add(
+            "score-changed",
+            `${label}'s score for ${after.label} changed from ${option.score} to ${after.score}.`,
+            option.value,
+          );
+        }
+      }
+    }
+    for (const option of p.options) {
+      if (!nextOptions.has(option.value)) {
+        add("option-removed", `${label}'s option ${option.label} was removed.`, option.value);
+      }
+    }
+  }
+
+  const wasNotApplicable = p.allowNotApplicable ?? false;
+  const nowNotApplicable = n.allowNotApplicable ?? false;
+  if (wasNotApplicable && !nowNotApplicable) {
+    add("not-applicable-removed", `${label} no longer allows not applicable.`);
+  }
+  if (effectiveWeight(p) !== effectiveWeight(n)) {
+    add(
+      "weight-changed",
+      `${label}'s weight changed from ${effectiveWeight(p)} to ${effectiveWeight(n)}.`,
+    );
+  }
+
+  if (p.kind === "categorical" && n.kind === "categorical") {
+    const previousOptions = new Set(p.options.map((o) => o.value));
+    for (const option of n.options) {
+      if (!previousOptions.has(option.value)) {
+        add("option-added", `${label} has a new option, ${option.label}.`, option.value);
+      }
+    }
+  }
+  if (!wasNotApplicable && nowNotApplicable) {
+    add("not-applicable-added", `${label} now allows not applicable.`);
+  }
+  if ((p.required ?? true) !== (n.required ?? true)) {
+    add("required-changed", `${label} is now ${(n.required ?? true) ? "required" : "optional"}.`);
+  }
+  if (p.kind === "numeric" && n.kind === "numeric") {
+    const before = p.step ?? 1;
+    const after = n.step ?? 1;
+    if (before !== after) add("step-changed", `${label}'s step changed from ${before} to ${after}.`);
+    const a = p.anchors ?? [];
+    const b = n.anchors ?? [];
+    const anchorsDiffer =
+      a.length !== b.length ||
+      a.some(
+        (anchor, i) =>
+          anchor.value !== b[i].value ||
+          anchor.label !== b[i].label ||
+          (anchor.description ?? "") !== (b[i].description ?? ""),
+      );
+    if (anchorsDiffer) add("anchors-changed", `${label}'s anchors changed.`);
+  }
+
+  let wording = p.label !== n.label || (p.description ?? "") !== (n.description ?? "");
+  if (p.kind === "boolean" && n.kind === "boolean") {
+    wording =
+      wording ||
+      (["true", "false"] as const).some(
+        (side) =>
+          sideLabel(p, side) !== sideLabel(n, side) ||
+          sideDescription(p, side) !== sideDescription(n, side),
+      );
+  }
+  if (wording) add("wording-changed", `${label}'s wording changed.`);
+  if (p.kind === "categorical" && n.kind === "categorical") {
+    const nextOptions = new Map(n.options.map((o) => [o.value, o]));
+    for (const option of p.options) {
+      const after = nextOptions.get(option.value);
+      if (
+        after !== undefined &&
+        (after.label !== option.label || (after.description ?? "") !== (option.description ?? ""))
+      ) {
+        add(
+          "wording-changed",
+          `The wording of ${label}'s option ${after.label} changed.`,
+          option.value,
+        );
+      }
+    }
+    if (!sameCommonOrder(p.options.map((o) => o.value), n.options.map((o) => o.value))) {
+      add("options-reordered", `${label}'s options are in a new order.`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Compares a revised rubric with the published one, using the scorer's own rules to say which changes
+ * affect saved scores. Pure: reads only the two rubrics.
+ */
+export function compareRubricRevisions(previous: Rubric, next: Rubric): RubricRevisionComparison {
+  const before = validateRubric(previous);
+  if (!before.valid) return { status: "invalid", side: "previous", issues: before.issues };
+  const after = validateRubric(next);
+  if (!after.valid) return { status: "invalid", side: "next", issues: after.issues };
+
+  const changes: RubricRevisionChange[] = [];
+  if (previous.id !== next.id) {
+    changes.push(
+      change("rubric-id-changed", `The rubric id changed from ${previous.id} to ${next.id}.`),
+    );
+  }
+  if ((previous.label ?? "") !== (next.label ?? "")) {
+    changes.push(change("rubric-label-changed", "The rubric's name changed."));
+  }
+
+  const nextById = new Map(next.criteria.map((c) => [c.id, c]));
+  const previousById = new Map(previous.criteria.map((c) => [c.id, c]));
+  for (const was of previous.criteria) {
+    const now = nextById.get(was.id);
+    if (now === undefined) {
+      changes.push(change("criterion-removed", `${was.label} was removed.`, was.id));
+    } else {
+      changes.push(...compareCriterion(was, now));
+    }
+  }
+  for (const now of next.criteria) {
+    if (previousById.has(now.id)) continue;
+    changes.push(
+      canJoinAggregate(now)
+        ? change(
+            "scored-criterion-added",
+            `${now.label} was added, and it counts toward the score.`,
+            now.id,
+          )
+        : change(
+            "criterion-added",
+            `${now.label} was added. It doesn't count toward the score.`,
+            now.id,
+          ),
+    );
+  }
+  if (
+    !sameCommonOrder(
+      previous.criteria.map((c) => c.id),
+      next.criteria.map((c) => c.id),
+    )
+  ) {
+    changes.push(change("criteria-reordered", "The criteria are in a new order."));
+  }
+
+  const breakingChanges = changes.filter((c) => c.scope !== "presentation");
+  const nonBreakingChanges = changes.filter((c) => c.scope === "presentation");
+  return {
+    status: "compared",
+    comparable: breakingChanges.length === 0,
+    breakingChanges,
+    nonBreakingChanges,
+  };
+}
