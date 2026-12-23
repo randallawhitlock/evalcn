@@ -90,24 +90,29 @@ function Scripted({ script, children }: { script: (script: Script) => Promise<vo
     const root = ref.current;
     if (root === null || started.current) return;
     started.current = true;
-    const { scrollX, scrollY } = window;
+    // Kept, because a step can outlast the page, and a test's window with it.
+    const view = window;
+    const { scrollX, scrollY } = view;
 
     const step = async (action: () => void) => {
       if (!alive.current || !root.isConnected) return;
-      const restore = () => window.scrollTo(scrollX, scrollY);
+      // Once the state is gone, the scroll position belongs to the next page.
+      const restore = () => {
+        if (alive.current) view.scrollTo(scrollX, scrollY);
+      };
       // The builder moves focus into a confirmation, and focus() scrolls it
       // into view. Give both back as they happen, before anything is painted.
       const drop = (event: FocusEvent) => {
         if (event.target instanceof HTMLElement) event.target.blur();
       };
       root.addEventListener("focusin", drop);
-      window.addEventListener("scroll", restore);
+      view.addEventListener("scroll", restore);
       try {
         action();
         await new Promise((resolve) => setTimeout(resolve, 50));
       } finally {
         root.removeEventListener("focusin", drop);
-        window.removeEventListener("scroll", restore);
+        view.removeEventListener("scroll", restore);
         restore();
       }
     };
