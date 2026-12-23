@@ -814,3 +814,104 @@ describe("RubricBuilder saving", () => {
     expect(await axe(invalid.container)).toHaveNoViolations();
   });
 });
+
+describe("RubricBuilder changes from the published rubric", () => {
+  const published: Rubric = {
+    id: "helpfulness-v1",
+    criteria: [{ id: "accuracy", label: "Accuracy", kind: "numeric", min: 1, max: 5, direction: "higher-is-better" }],
+  };
+  const heading = "Changes from the published rubric";
+  const section = () => screen.getByRole("region", { name: heading });
+  const summary = () => within(section()).getByRole("status");
+  const listed = () => within(section()).queryAllByRole("listitem").map((li) => li.textContent);
+  const show = (patch: Partial<NumericDraft>, extra: Partial<HarnessProps> = {}) =>
+    render(
+      <Harness onSubmit={vi.fn()} publishedRubric={published} initial={valueOf(numeric(patch))} {...(extra as object)} />,
+    );
+
+  it("renders nothing without a published rubric", () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("sits after the criteria and before Save, under a level 3 heading", () => {
+    show({});
+    const title = screen.getByRole("heading", { level: 3, name: heading });
+    const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(button("Add criterion").compareDocumentPosition(title) & follows).toBeTruthy();
+    expect(title.compareDocumentPosition(save()) & follows).toBeTruthy();
+    expect(summary()).toHaveTextContent(/^No changes from the published rubric\.$/);
+  });
+
+  it("lists breaking changes outside the status, and keeps the status as it was while they change", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    show({ max: "10" }, { onSubmit });
+    const text = "1 change affects scores saved against the published rubric:";
+    expect(summary().textContent).toBe(text);
+    expect(listed()).toEqual(["Accuracy's range changed from 1-5 to 1-10."]);
+    expect(within(summary()).queryByRole("list")).toBeNull();
+    expect(within(section()).queryByRole("alert")).toBeNull();
+    expect(within(section()).queryByText(/other change/)).toBeNull();
+
+    const status = summary();
+    await user.type(box("Highest, criterion 1"), "0");
+    expect(listed()).toEqual(["Accuracy's range changed from 1-5 to 1-100."]);
+    expect(summary()).toBe(status);
+    expect(status.textContent).toBe(text);
+
+    await user.click(save());
+    expect(onSubmit.mock.calls[0][1]).toMatchObject({ status: "compared", comparable: false });
+  });
+
+  it("counts several breaking changes, then the others", () => {
+    show({ max: "10", weight: "2", step: "0.5" });
+    expect(summary().textContent).toBe("2 changes affect scores saved against the published rubric:");
+    expect(listed()).toEqual([
+      "Accuracy's range changed from 1-5 to 1-10.",
+      "Accuracy's weight changed from 1 to 2.",
+    ]);
+    expect(section()).toHaveTextContent("1 other change doesn't affect saved scores.");
+    cleanup();
+    show({ max: "10", step: "0.5", required: false });
+    expect(section()).toHaveTextContent("2 other changes don't affect saved scores.");
+    expect(summary()).not.toHaveTextContent("other");
+  });
+
+  it("says when no change affects saved scores", () => {
+    show({ label: "Factual accuracy" });
+    expect(summary().textContent).toBe("1 change doesn't affect scores saved against the published rubric.");
+    expect(listed()).toEqual([]);
+    cleanup();
+    show({ label: "Factual accuracy", required: false });
+    expect(summary().textContent).toBe("2 changes don't affect scores saved against the published rubric.");
+  });
+
+  it("asks for the problems to be fixed first while the draft is incomplete", () => {
+    show({ max: "" });
+    expect(summary().textContent).toBe("Fix the problems above to compare with the published rubric.");
+    expect(listed()).toEqual([]);
+  });
+
+  it("names the problems of an invalid published rubric, and never blocks saving", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    show({}, { onSubmit, publishedRubric: { id: "", criteria: [] } });
+    expect(summary().textContent).toBe("The published rubric isn't valid, so the changes can't be listed.");
+    expect(listed()).toEqual(["Rubric id must not be empty.", "Rubric needs at least 1 criterion."]);
+    await user.click(save());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][1]).toMatchObject({ status: "invalid", side: "previous" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+  });
+
+  it("shows in embedded mode too, and has no axe violations with breaking changes listed", async () => {
+    const { container } = render(
+      <Harness mode="embedded" publishedRubric={published} initial={valueOf(numeric({ max: "10", step: "0.5" }))} />,
+    );
+    expect(listed()).toHaveLength(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

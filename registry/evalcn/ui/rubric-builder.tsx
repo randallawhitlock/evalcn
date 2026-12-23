@@ -1073,6 +1073,87 @@ function CriterionEditor({
   );
 }
 
+// ── Changes from the published rubric ───────────────────────────────
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** The summary sentence, then the parts that go outside the live region. */
+function describeRevision(comparison: RubricRevisionComparison | null): {
+  summary: string;
+  list: readonly string[];
+  others?: string;
+} {
+  if (comparison === null) {
+    return {
+      summary: "Fix the problems above to compare with the published rubric.",
+      list: [],
+    };
+  }
+  if (comparison.status === "invalid") {
+    // Always the published side: only a complete draft is compared.
+    return {
+      summary:
+        "The published rubric isn't valid, so the changes can't be listed.",
+      list: comparison.issues.map((issue) => issue.message),
+    };
+  }
+
+  const breaking = comparison.breakingChanges;
+  const rest = comparison.nonBreakingChanges.length;
+  if (breaking.length > 0) {
+    const verb = plural(breaking.length, "affects", "affect");
+    return {
+      summary: `${countOf(breaking.length, "change", "changes")} ${verb} scores saved against the published rubric:`,
+      list: breaking.map((change) => change.message),
+      others:
+        rest === 0
+          ? undefined
+          : `${countOf(rest, "other change", "other changes")} ${plural(rest, "doesn't", "don't")} affect saved scores.`,
+    };
+  }
+  return {
+    summary:
+      rest === 0
+        ? "No changes from the published rubric."
+        : `${countOf(rest, "change", "changes")} ${plural(rest, "doesn't", "don't")} affect scores saved against the published rubric.`,
+    list: [],
+  };
+}
+
+function PublishedChanges({
+  id,
+  comparison,
+}: {
+  id: string;
+  /** null while the draft isn't complete. */
+  comparison: RubricRevisionComparison | null;
+}) {
+  const { summary, list, others } = describeRevision(comparison);
+
+  return (
+    <section
+      aria-labelledby={id}
+      data-slot="rubric-builder-changes"
+      className="space-y-2 border-t pt-4 text-sm [overflow-wrap:anywhere]"
+    >
+      <h3 id={id} className="font-semibold">
+        Changes from the published rubric
+      </h3>
+      {/* Only the sentence is live, so typing never re-reads the whole list. */}
+      <p role="status">{summary}</p>
+      {list.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5">
+          {list.map((message, index) => (
+            <li key={index}>{message}</li>
+          ))}
+        </ul>
+      )}
+      {others !== undefined && (
+        <p className="text-muted-foreground">{others}</p>
+      )}
+    </section>
+  );
+}
+
 // ── The builder ─────────────────────────────────────────────────────
 export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   const {
@@ -1109,6 +1190,14 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   >(null);
 
   const completion = useMemo(() => getRubricBuilderCompletion(value), [value]);
+  const comparison = useMemo(() => {
+    // From the decision, never the draft: a draft holds keys and typed text.
+    const next =
+      publishedRubric === undefined ? null : getRubricBuilderDecision(value);
+    return publishedRubric === undefined || next === null
+      ? null
+      : compareRubricRevisions(publishedRubric, next);
+  }, [publishedRubric, value]);
   const shares = useMemo(() => getWeightShares(value), [value]);
 
   const isPending = status === "pending";
@@ -1515,6 +1604,10 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
           Add criterion
         </button>
       </div>
+
+      {publishedRubric !== undefined && (
+        <PublishedChanges id={`${id}-changes`} comparison={comparison} />
+      )}
 
       <div ref={regionRef} aria-live="polite" className="sr-only">
         {announcement.text !== "" && (
