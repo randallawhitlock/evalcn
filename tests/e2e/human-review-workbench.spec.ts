@@ -1,16 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-// Precaution carried over from tests/e2e/review-queue.spec.ts: axe crashes
-// Firefox's content process (signal 11) on some pages. It has not been
-// verified for this page: Firefox was not available when this spec was
-// written. Chromium and WebKit run every axe test; Firefox runs every other
-// test, and skips the axe tests, on the harness and on the docs page, unless
-// EVALCN_E2E_FIREFOX_AXE=1 is set.
-// Setting it in a CI run checks whether the crash still happens on this page.
-// If that run passes in Firefox, remove the skip.
-const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
-
 async function gotoExample(page: Page, params: Record<string, string> = {}) {
   const query = new URLSearchParams(params).toString();
   await page.goto(
@@ -38,10 +28,7 @@ function choice(page: Page, group: RegExp, name: RegExp): Locator {
 
 /**
  * Whether focus is on one of the locator's elements. It counts matches of the
- * locator that also match :focus, instead of evaluating a function over the
- * elements: in Firefox, Playwright's evaluate and evaluateAll on a locator
- * chained from a regex-named region crash the page's content process, and
- * count does not.
+ * locator that also match :focus.
  */
 async function hasFocus(locator: Locator) {
   return (await locator.and(locator.page().locator(":focus")).count()) > 0;
@@ -296,15 +283,7 @@ test.describe("Human Review Workbench", () => {
   const scan = (page: Page) =>
     new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
 
-  test("has no axe violations in light and dark themes", async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(
-      browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1",
-      FIREFOX_AXE_CRASH
-    );
-
+  test("has no axe violations in light and dark themes", async ({ page }) => {
     const cases: Record<string, string>[] = [
       { state: "fresh", theme: "light" },
       { state: "fresh", theme: "dark" },
@@ -321,14 +300,7 @@ test.describe("Human Review Workbench", () => {
 
 test.describe("Human Review Workbench docs page", () => {
   for (const scheme of ["light", "dark"] as const) {
-    test(`has no axe violations in the ${scheme} theme`, async ({
-      page,
-      browserName,
-    }) => {
-      test.skip(
-        browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1",
-        FIREFOX_AXE_CRASH
-      );
+    test(`has no axe violations in the ${scheme} theme`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/docs/human-review-workbench");
       await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();

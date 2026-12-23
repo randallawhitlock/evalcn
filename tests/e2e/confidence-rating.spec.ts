@@ -1,12 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-// Same Firefox axe precaution as tests/e2e/human-review-workbench.spec.ts:
-// axe crashes Firefox's content process on some pages, and Firefox was not
-// available when this spec was written. Chromium and WebKit run every axe
-// test; Firefox skips them unless EVALCN_E2E_FIREFOX_AXE=1 is set.
-const FIREFOX_AXE_CRASH = "axe crashes Firefox's content process on this page";
-
 async function gotoExample(page: Page, params: Record<string, string> = {}) {
   const query = new URLSearchParams(params).toString();
   await page.goto(`/examples/confidence-rating${query ? `?${query}` : ""}`);
@@ -287,12 +281,7 @@ test.describe("Confidence Rating", () => {
   // All axe rules, including color-contrast, scoped to the harness. Each
   // alone case chooses a level on a scale with descriptions, so the muted
   // description text inside the chosen segment is checked too.
-  test("has no axe violations in light and dark themes", async ({ page, browserName }) => {
-    test.skip(
-      browserName === "firefox" && process.env.EVALCN_E2E_FIREFOX_AXE !== "1",
-      FIREFOX_AXE_CRASH
-    );
-
+  test("has no axe violations in light and dark themes", async ({ page }) => {
     const scan = () =>
       new AxeBuilder({ page }).include('[data-testid="example"]').analyze();
 
@@ -333,8 +322,7 @@ test.describe("Confidence Rating docs page", () => {
   });
 
   for (const scheme of ["light", "dark"] as const) {
-    test(`has no axe violations in the ${scheme} theme`, async ({ page, browserName }) => {
-      test.skip(browserName === "firefox", FIREFOX_AXE_CRASH);
+    test(`has no axe violations in the ${scheme} theme`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/docs/confidence-rating");
       await expect(page.getByRole("heading", { name: "Example" })).toBeVisible();
