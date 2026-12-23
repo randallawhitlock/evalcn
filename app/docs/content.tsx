@@ -72,6 +72,7 @@ import {
 } from "@/components/demos/states/confidence-rating-states";
 import { RubricBuilderDemo } from "@/components/demos/rubric-builder-demo";
 import {
+  RubricBuilderCollapsedState,
   RubricBuilderConfirmState,
   RubricBuilderEmptyState,
   RubricBuilderExistingState,
@@ -5080,7 +5081,7 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         description:
-          "Disables every control, and Ctrl+Enter. Nothing is removed from the page.",
+          "Disables every control that edits, tests or saves, and Ctrl+Enter. Criteria still open and close, so the rubric can be read. Nothing is removed from the page.",
       },
       {
         name: "className",
@@ -5095,12 +5096,12 @@ export const componentDocs = {
         {
           keys: [["Tab"], ["Shift", "Tab"]],
           action:
-            "Moves through the fields in reading order. In a criterion, Move up, Move down and Remove come first, then Type, Label, Id and the rest.",
+            "Moves through the fields in reading order. In a criterion, its title comes first, then Move up, Move down and Remove, then Type, Label, Id and the rest. The fields of a closed criterion are skipped.",
         },
         {
           keys: [["Enter"], ["Space"]],
           action:
-            "Presses the focused button: move, remove, add, run a test. Holding Enter does it once, not once per repeat, and holding it in a field submits once. In a multi-line field it still types new lines.",
+            "Presses the focused button: open or close a criterion, move, remove, add, run a test. Holding Enter does it once, not once per repeat, and holding it in a field submits once. In a multi-line field it still types new lines.",
         },
         {
           keys: [["←"], ["→"], ["↑"], ["↓"]],
@@ -5118,7 +5119,7 @@ export const componentDocs = {
             "Saves from anywhere in the form, in form mode. Nothing happens while the builder is disabled or a save is pending. It ignores key repeat and IME composition.",
         },
       ],
-      note: "There are no single-character shortcuts. After a move, focus stays on the same button of the moved item, or on the other move button when it has reached an end. After a removal, focus goes to the next criterion, then the previous one, then Add criterion.",
+      note: "There are no single-character shortcuts. After a move, focus stays on the same button of the moved item, or on the other move button when it has reached an end. Closing a criterion moves focus to its title, so focus is never lost with a hidden field. After a removal, focus goes to the next criterion, then the previous one, then Add criterion.",
     },
     states: [
       {
@@ -5134,6 +5135,13 @@ export const componentDocs = {
         description:
           "Loaded with rubricToBuilderValue. Each criterion's id and each option's value are read-only, with the reason, because saved scores use them.",
         example: <RubricBuilderExistingState />,
+      },
+      {
+        id: "collapsed",
+        title: "Criteria collapsed",
+        description:
+          "After Collapse all. Each closed criterion still says its type, its share of the total and whether it's required. Its title opens it, and it can be moved or removed while closed.",
+        example: <RubricBuilderCollapsedState />,
       },
       {
         id: "invalid",
@@ -5201,8 +5209,9 @@ export const componentDocs = {
         <code>label</code>, and each rubric a test scores its own label too,
         because a test result is a region named by its rubric.
       </>,
+      "Each criterion's title is a button with aria-expanded that opens and closes it. While it is closed, the button's description says its type, its share of the total, whether it's required and how many problems it has. Expand all and Collapse all, shown when there are two criteria or more, say what they did in the live region.",
       "Every repeated control has its own accessible name. It starts with its visible text and adds the item: \"Weight, criterion 2\", \"Score, option 1 of criterion 3\", \"Move up criterion 2, Accuracy\", \"Remove anchor 3 of criterion 2\". A blank label is called \"Untitled\", and a blank anchor or option goes by its position.",
-      "A problem is marked on its field with aria-invalid and aria-describedby, and its message sits under the field. The visible summary is a group named by its count, \"2 problems to fix before saving\", and has one button per criterion that moves focus to that criterion's first invalid field. A visually hidden alert says the count once per attempt to save, and goes on the next edit, so typing doesn't re-announce it. After a failed save, \"Not saved. See the problems at the top.\" sits beside Save.",
+      "A problem is marked on its field with aria-invalid and aria-describedby, and its message sits under the field. The visible summary is a group named by its count, \"2 problems to fix before saving\", and has one button per criterion that moves focus to that criterion's first invalid field, opening the criterion if it is closed. A failed save opens nothing by itself. A visually hidden alert says the count once per attempt to save, and goes on the next edit, so typing doesn't re-announce it. After a failed save, \"Not saved. See the problems at the top.\" sits beside Save.",
       "Removing something, or changing a criterion's type, asks first in a role=\"alertdialog\" inside the criterion. It isn't modal, so the rest of the builder stays usable. Keep is focused when it opens, Escape is Keep, and focus returns to the control that opened it.",
       "A polite live region says \"Moved Accuracy to position 2 of 3.\", \"Removed Accuracy.\" and \"Test finished. Score 82%.\". The same message twice in a row is announced twice. Filling an id from the label doesn't wipe it. The next edit clears it. The weight line under each weight is text, never only a bar.",
       "The \"Changes from the published rubric\" status holds one sentence, so typing in a field never re-reads the list under it. It is polite, never an alert, and never blocks saving.",
@@ -5225,6 +5234,7 @@ export const componentDocs = {
     ],
     limitations: [
       "No drag and drop, no undo history, and one test at a time. Reorder with Move up and Move down.",
+      "Which criteria are closed isn't part of the value. Every criterion starts open, and there is no prop to start them closed. The browser's find in page doesn't search a closed criterion.",
       "The comparison matches criteria by id and options by value, so a changed id reads as a removal and an addition.",
       "A weight change is reported as breaking even on a criterion that can't join the aggregate, and even when every weight is scaled by the same factor, which leaves the aggregate unchanged.",
       "A step change isn't breaking, because the scorer never checks the step. It can change which values Rubric Scorer offers as radios, so a saved off-step answer may have no matching radio when it is reopened. Its score doesn't change.",

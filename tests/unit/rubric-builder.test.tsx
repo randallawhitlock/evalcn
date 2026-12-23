@@ -865,7 +865,7 @@ describe("RubricBuilder saving", () => {
     }
   });
 
-  it("disables every control and removes none", () => {
+  it("disables every control that edits or saves, and removes none", () => {
     const initial = valueOf(numeric({ anchors: [newAnchorDraft()] }), yesNo({ scored: true }), choice({ scored: true }));
     const { container, rerender } = render(
       <RubricBuilder value={initial} onValueChange={vi.fn()} onSubmit={vi.fn()} />,
@@ -874,7 +874,13 @@ describe("RubricBuilder saving", () => {
     const before = controls().length;
     rerender(<RubricBuilder value={initial} onValueChange={vi.fn()} onSubmit={vi.fn()} disabled />);
     expect(controls()).toHaveLength(before);
-    for (const control of controls()) expect(control).toBeDisabled();
+    // Opening and closing only changes what is shown, so a locked rubric can still be read.
+    const views = screen.getAllByRole("button", { name: /^(Criterion \d: |Expand all|Collapse all)/ });
+    expect(views).toHaveLength(5);
+    for (const control of controls()) {
+      if (views.includes(control as HTMLElement)) expect(control).toBeEnabled();
+      else expect(control).toBeDisabled();
+    }
   });
 
   it("submits once for a held Ctrl+Enter, and ignores modified or composing presses", async () => {
@@ -1813,6 +1819,167 @@ describe("RubricBuilder test run", () => {
     expect(await axe(container)).toHaveNoViolations();
     await user.click(run());
     await settle(1, null);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("RubricBuilder collapsing", () => {
+  const toggle = (name: string) => button(name);
+  const three = () => valueOf(numeric({ required: true }), yesNo(), choice());
+
+  it("starts open, and closes and opens a criterion from its title", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onSubmit={vi.fn()} initial={three()} onChange={onChange} />);
+    const title = toggle("Criterion 1: Accuracy");
+    expect(title).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(title.getAttribute("aria-controls") ?? "")).toContainElement(
+      box("Label, criterion 1"),
+    );
+
+    await user.click(title);
+    expect(title).toHaveAttribute("aria-expanded", "false");
+    expect(title).toHaveFocus();
+    expect(screen.queryByRole("textbox", { name: "Label, criterion 1" })).toBeNull();
+    expect(box("Label, criterion 2")).toBeVisible();
+    // Still a group with its name, and still movable and removable.
+    expect(screen.getByRole("group", { name: "Criterion 1: Accuracy" })).toBeInTheDocument();
+    expect(button("Move down criterion 1, Accuracy")).toBeEnabled();
+
+    await user.keyboard("{Enter}");
+    expect(box("Label, criterion 1")).toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("sums up a closed criterion in words", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        onSubmit={vi.fn()}
+        initial={valueOf(numeric({ required: true, weight: "1" }), yesNo({ required: false, scored: false }))}
+      />,
+    );
+    await user.click(toggle("Criterion 1: Accuracy"));
+    await user.click(toggle("Criterion 2: Polite"));
+    expect(toggle("Criterion 1: Accuracy")).toHaveAccessibleDescription(
+      "Number scale · 100% of the total · Required",
+    );
+    expect(toggle("Criterion 2: Polite")).toHaveAccessibleDescription(
+      "Yes / No · Doesn't count toward the score · Optional",
+    );
+  });
+
+  it("closes and opens all, and says so", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness onSubmit={vi.fn()} initial={three()} />);
+    await user.click(button("Collapse all criteria"));
+    expect(screen.queryByRole("textbox", { name: /, criterion \d$/ })).toBeNull();
+    expect(region(container)).toHaveTextContent("Collapsed all 3 criteria.");
+    expect(button("Collapse all criteria")).toHaveFocus();
+    await user.click(button("Expand all criteria"));
+    expect(screen.getAllByRole("textbox", { name: /^Label, criterion \d$/ })).toHaveLength(3);
+    expect(region(container)).toHaveTextContent("Expanded all 3 criteria.");
+  });
+
+  it("offers to close all only when there is more than one", () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /all criteria$/ })).toBeNull();
+  });
+
+  it("counts a closed criterion's problems, and the summary opens it at the first one", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ min: "", weight: "x" }), yesNo())} />);
+    await user.click(button("Collapse all criteria"));
+    await user.click(save());
+    const title = toggle("Criterion 1: Accuracy");
+    expect(title).toHaveAttribute("aria-expanded", "false");
+    expect(title).toHaveAccessibleDescription(/2 problems/);
+
+    await user.click(within(problems()).getByRole("button", { name: "Criterion 1: 2 problems" }));
+    expect(title).toHaveAttribute("aria-expanded", "true");
+    expect(box("Weight, criterion 1")).toHaveFocus();
+    expect(toggle("Criterion 2: Polite")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("fills a blank id when the criterion is closed from inside its Label", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onSubmit={vi.fn()} initial={valueOf(numeric({ id: "", label: "" }))} onChange={onChange} />);
+    await user.type(box("Label, criterion 1"), "Clarity");
+    await user.click(toggle("Criterion 1: Clarity"));
+    expect(last(onChange)).toMatchObject({ criteria: [{ id: "clarity" }] });
+    expect(toggle("Criterion 1: Clarity")).toHaveFocus();
+    expect(toggle("Criterion 1: Clarity")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps a criterion closed through a move, and opens a new one", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={three()} />);
+    await user.click(button("Collapse all criteria"));
+    await user.click(toggle("Criterion 1: Accuracy"));
+    await user.click(button("Move down criterion 1, Accuracy"));
+    expect(toggle("Criterion 2: Accuracy")).toHaveAttribute("aria-expanded", "true");
+    expect(toggle("Criterion 1: Polite")).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(button("Add criterion"));
+    expect(box("Label, criterion 4")).toHaveFocus();
+  });
+
+  it("asks about removing a closed criterion where it can be seen, then focuses the next title", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={three()} />);
+    await user.click(button("Collapse all criteria"));
+    await user.click(button("Remove criterion 1, Accuracy"));
+    const question = screen.getByRole("alertdialog", { name: "Remove Accuracy?" });
+    expect(within(question).getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.click(within(question).getByRole("button", { name: "Remove" }));
+    expect(toggle("Criterion 1: Polite")).toHaveFocus();
+  });
+
+  it("never sends focus into a closed criterion when a type change is answered", async () => {
+    const user = userEvent.setup();
+    for (const answer of ["Keep", "Change type"]) {
+      render(<Harness onSubmit={vi.fn()} initial={three()} />);
+      await user.selectOptions(screen.getByRole("combobox", { name: "Type, criterion 1" }), "Yes / No");
+      await user.click(toggle("Criterion 1: Accuracy"));
+      await user.click(button(answer));
+      expect(toggle("Criterion 1: Accuracy"), answer).toHaveFocus();
+      cleanup();
+    }
+  });
+
+  it("drops a question about an option when closing hides it", async () => {
+    const user = userEvent.setup();
+    const initial = valueOf(numeric({ anchors: [{ ...newAnchorDraft(), value: "1", label: "Low" }] }), yesNo());
+    for (const closer of ["Criterion 1: Accuracy", "Collapse all criteria"]) {
+      render(<Harness onSubmit={vi.fn()} initial={initial} />);
+      await user.click(button("Remove anchor 1 of criterion 1"));
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      await user.click(button(closer));
+      await user.click(button("Expand all criteria"));
+      expect(screen.queryByRole("alertdialog"), closer).toBeNull();
+      expect(box("Label, anchor 1 of criterion 1")).toHaveValue("Low");
+      cleanup();
+    }
+  });
+
+  it("still opens and closes while the builder is disabled", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} initial={three()} disabled />);
+    await user.click(toggle("Criterion 1: Accuracy"));
+    expect(toggle("Criterion 1: Accuracy")).toHaveAttribute("aria-expanded", "false");
+    await user.click(button("Expand all criteria"));
+    expect(box("Label, criterion 1")).toBeDisabled();
+  });
+
+  it("has no axe violations with criteria closed, valid and invalid", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Harness onSubmit={vi.fn()} initial={valueOf(numeric({ min: "" }), yesNo())} />,
+    );
+    await user.click(button("Collapse all criteria"));
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(save());
     expect(await axe(container)).toHaveNoViolations();
   });
 });
