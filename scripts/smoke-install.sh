@@ -17,6 +17,12 @@
 #                                machines that cannot reach ui.shadcn.com; CI
 #                                runs the real `shadcn init`.
 #   EVALCN_SMOKE_PORT=3000       Port of the local registry server.
+#   EVALCN_SMOKE_GITHUB_REF=     A full commit SHA or a tag. Install each item
+#                                from GitHub at that ref, without --overwrite,
+#                                the way the docs tell people to, instead of
+#                                from the local server. Check out the same ref
+#                                first: the installed files are checked against
+#                                the local registry.json.
 #   EVALCN_SMOKE_KEEP=1          Keep the temporary directory for inspection.
 
 set -euo pipefail
@@ -24,6 +30,8 @@ set -euo pipefail
 readonly CREATE_NEXT_APP_VERSION="15.5.29"
 readonly SHADCN_VERSION="4.24.0"
 readonly READY_TIMEOUT_SECONDS=90
+readonly GITHUB_REPO="randallawhitlock/evalcn"
+readonly GITHUB_RETRY_SECONDS=15
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
@@ -36,6 +44,7 @@ readonly STUB_PORT="$((REGISTRY_PORT + 1))"
 readonly SRC_DIR="${EVALCN_SMOKE_SRC_DIR:-0}"
 readonly OFFLINE_INIT="${EVALCN_SMOKE_OFFLINE_INIT:-0}"
 readonly KEEP="${EVALCN_SMOKE_KEEP:-0}"
+readonly GITHUB_REF_TO_TEST="${EVALCN_SMOKE_GITHUB_REF:-}"
 
 export NEXT_TELEMETRY_DISABLED=1
 
@@ -120,6 +129,29 @@ shadcn() {
   pnpm dlx "shadcn@$SHADCN_VERSION" "$@" </dev/null
 }
 
+# Installs one item the way the docs say to, so without --overwrite. The CLI
+# asks before it replaces a file that differs, and exits 0 when nobody answers,
+# so that question counts as a failure here. GitHub serves the files without a
+# login and can refuse a request now and then, so a failed install gets one
+# more try.
+add_from_github() {
+  local address="$1" log="$WORK_DIR/shadcn-add.log" attempt
+  for attempt in 1 2; do
+    printf -- '--- shadcn add %s\n' "$address"
+    if (cd "$APP_DIR" && shadcn add "$address" --yes) 2>&1 | tee "$log"; then
+      if grep -q "Would you like to overwrite" "$log"; then
+        fail "shadcn add $address stopped to ask about a file that differs"
+      fi
+      return 0
+    fi
+    if [ "$attempt" = "1" ]; then
+      printf 'That failed. Trying once more in %ss.\n' "$GITHUB_RETRY_SECONDS"
+      sleep "$GITHUB_RETRY_SECONDS"
+    fi
+  done
+  fail "shadcn add $address failed twice; the item may be missing at that ref, or GitHub refused the request"
+}
+
 if [ "$SRC_DIR" = "1" ]; then
   readonly SRC_ROOT="src/"
   readonly SRC_DIR_FLAG="--src-dir"
@@ -134,6 +166,15 @@ for tool in node pnpm curl awk sed; do
 done
 printf 'node %s, pnpm %s, src dir: %s, offline init: %s\n' \
   "$(node --version)" "$(pnpm --version)" "$SRC_DIR" "$OFFLINE_INIT"
+if [[ "$GITHUB_REF_TO_TEST" =~ [[:space:]] ]]; then
+  fail "EVALCN_SMOKE_GITHUB_REF must not contain whitespace: \"$GITHUB_REF_TO_TEST\""
+fi
+if [ -n "$GITHUB_REF_TO_TEST" ] &&
+  [ "$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$GITHUB_REF_TO_TEST^{commit}")" != \
+    "$(git -C "$REPO_ROOT" rev-parse --verify --quiet HEAD)" ]; then
+  printf '[smoke] Warning: %s is not the commit checked out here, so the file checks may not match.\n' \
+    "$GITHUB_REF_TO_TEST" >&2
+fi
 assert_port_free "$REGISTRY_PORT"
 if [ "$OFFLINE_INIT" = "1" ]; then
   assert_port_free "$STUB_PORT"
@@ -261,8 +302,12 @@ fi
 
 step "4/7 Install every registry item with shadcn add"
 for name in "${ITEMS[@]}"; do
-  printf -- '--- shadcn add %s/%s.json\n' "$REGISTRY_BASE" "$name"
-  (cd "$APP_DIR" && shadcn add "$REGISTRY_BASE/$name.json" --yes --overwrite)
+  if [ -n "$GITHUB_REF_TO_TEST" ]; then
+    add_from_github "$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
+  else
+    printf -- '--- shadcn add %s\n' "$REGISTRY_BASE/$name.json"
+    (cd "$APP_DIR" && shadcn add "$REGISTRY_BASE/$name.json" --yes --overwrite)
+  fi
 done
 if [ "$OFFLINE_INIT" = "1" ]; then
   printf 'Offline registry requests:\n'

@@ -104,12 +104,12 @@ describe("landing page", () => {
     );
   });
 
-  it("keeps the working local install command", () => {
+  it("shows the GitHub install command", () => {
     render(<HomePage />);
 
     expect(
       screen.getByText(
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json"
+        "pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare"
       )
     ).toBeInTheDocument();
   });

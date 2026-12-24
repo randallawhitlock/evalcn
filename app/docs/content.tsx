@@ -109,6 +109,8 @@ import {
   WorkbenchNarrowState,
   WorkbenchRejectedSaveState,
 } from "@/components/demos/states/human-review-workbench-states";
+import { InstallNotes } from "@/components/docs/install-notes";
+import { installCommand } from "@/components/docs/install";
 import { HumanReviewWorkbenchDemo } from "@/components/demos/human-review-workbench-demo";
 import { ReviewQueueDemo } from "@/components/demos/review-queue-demo";
 import { RubricScorerDemo } from "@/components/demos/rubric-scorer-demo";
@@ -1588,15 +1590,13 @@ export const componentDocs = {
       "Show two responses to the same prompt side by side, highlight where they differ, and collect a reviewer's preference, answers to your own questions and an optional rationale. List many pairs on one page under a single submit button.",
     example: <PairwiseCompareDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json",
+      command: installCommand("pairwise-compare"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/pairwise-compare.tsx</code> and adds{" "}
-          <code>diff</code> to your dependencies.
+          <code>diff</code> to your dependencies.{" "}
+          <InstallNotes name="pairwise-compare" />
         </>
       ),
     },
@@ -2094,16 +2094,14 @@ export const componentDocs = {
       "A reviewer completes an existing rubric: anchored numeric, boolean and categorical criteria, N/A and optional answers, a rationale per criterion, and a deterministic weighted aggregate.",
     example: <RubricScorerDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-scorer.json",
+      command: installCommand("rubric-scorer"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/rubric-scorer.tsx</code> and{" "}
           <code>components/evalcn/rubric-scorer-scoring.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="rubric-scorer" />
         </>
       ),
     },
@@ -2353,16 +2351,14 @@ export const componentDocs = {
       "Work through a batch of items one at a time: save each judgment against its own item, skip, flag for a second opinion, undo local moves and keep unsaved drafts safe. Generic over the item, and it renders whatever you give it.",
     example: <ReviewQueueDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/review-queue.json",
+      command: installCommand("review-queue"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/review-queue.tsx</code> and{" "}
           <code>components/evalcn/review-queue-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="review-queue" />
         </>
       ),
     },
@@ -2712,13 +2708,10 @@ export const componentDocs = {
       "A block that puts Review Queue, Pairwise Compare and Rubric Scorer together. One queue holds pairs and rubric items, each is judged in place, and one button saves it.",
     example: <HumanReviewWorkbenchDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/human-review-workbench.json",
+      command: installCommand("human-review-workbench"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes six files into{" "}
+          With the default aliases the command writes six files into{" "}
           <code>components/evalcn/</code>:{" "}
           <code>human-review-workbench.tsx</code>,{" "}
           <code>review-queue.tsx</code>, <code>review-queue-state.ts</code>,{" "}
@@ -2730,7 +2723,8 @@ export const componentDocs = {
           installs. It asks before overwriting a file that differs, such as
           one you&apos;ve edited, and <code>--overwrite</code> replaces it
           without asking. The workbench needs the versions it ships with: if
-          you keep your own copy, the workbench imports that copy instead.
+          you keep your own copy, the workbench imports that copy instead.{" "}
+          <InstallNotes name="human-review-workbench" />
         </>
       ),
     },
@@ -3012,7 +3006,7 @@ export const componentDocs = {
       "It takes pairs and rubrics only. There is no span tagging in the workbench; the Span Annotator is a separate component.",
       "There is no mode prop. The workbench is always the outer component that owns the form, so it can't be embedded inside another form. To put a pair or a rubric inside your own form, use Pairwise Compare or Rubric Scorer in embedded mode directly.",
       "There is no value or onValueChange either. The drafts are internal, so you can't set or read an answer from outside before it is saved.",
-      "The install writes the composed files directly, because there is no public registry host yet for the block to point at. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards skips a shared file that matches, and asks before overwriting one you've edited. The workbench needs the versions it ships with. Once a host exists, the block will name those items by URL, and the files will keep the same paths.",
+      "The install writes the composed files directly, so a pinned install gets one matching set. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards skips a shared file that matches, and asks before overwriting one you've edited. The workbench needs the versions it ships with.",
       "The item region is named with the workbench's label and the position, such as \"Human review: Item 2 of 5\". The label defaults to \"Human review\", so give each workbench its own label when several share a page, or their regions repeat the same name.",
       "No virtualization. A very long list of items renders in full.",
       "Invalid configuration is rejected, not repaired. Duplicate ids, ids or revisions that are empty or only whitespace, invalid criteria and invalid rubrics each show an alert that says why.",
@@ -3027,16 +3021,14 @@ export const componentDocs = {
       "Scores for every model and test case in one native table. Missing results read \"No result\", thresholds are written out, columns can be sorted and cells can be selected from the keyboard. It shows the numbers you give it and computes nothing.",
     example: <EvalMatrixDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/eval-matrix.json",
+      command: installCommand("eval-matrix"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/eval-matrix.tsx</code> and{" "}
           <code>components/evalcn/eval-matrix-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="eval-matrix" />
         </>
       ),
     },
@@ -3303,16 +3295,14 @@ export const componentDocs = {
       "Models listed by the ranks you give them, with each metric, its confidence interval and the number of samples behind it. Ties, rank changes and missing values are written out. It shows your numbers and never ranks anything itself.",
     example: <ModelLeaderboardDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/model-leaderboard.json",
+      command: installCommand("model-leaderboard"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/model-leaderboard.tsx</code> and{" "}
           <code>components/evalcn/model-leaderboard-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="model-leaderboard" />
         </>
       ),
     },
@@ -3567,17 +3557,15 @@ export const componentDocs = {
       "One metric next to its baseline: the value, the change and a verdict in words. Shares show points, numbers show a difference and an optional relative change. A missing value or baseline reads as text. It computes the change and the verdict, and ranks nothing.",
     example: <ScoreDeltaDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/score-delta.json",
+      command: installCommand("score-delta"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/score-delta.tsx</code> and{" "}
           <code>components/evalcn/score-delta-state.ts</code>. It adds no
           dependencies beyond the shadcn <code>utils</code> helper, and it adds
-          the two colors it uses for better and worse to your CSS variables.
+          the two colors it uses for better and worse to your CSS variables.{" "}
+          <InstallNotes name="score-delta" />
         </>
       ),
     },
@@ -3862,16 +3850,14 @@ export const componentDocs = {
       "How sure the reviewer is of their own judgment, picked from a short scale of labeled levels, with an optional or required reason. The decision carries the level, its position and the size of the scale. It collects the rating and ranks nothing.",
     example: <ConfidenceRatingDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/confidence-rating.json",
+      command: installCommand("confidence-rating"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/confidence-rating.tsx</code> and{" "}
           <code>components/evalcn/confidence-rating-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="confidence-rating" />
         </>
       ),
     },
@@ -4147,20 +4133,18 @@ export const componentDocs = {
       "Tag ranges of text inside a plain-text response. Select with the mouse or the keyboard, choose a tag from your own list, and get back spans stored as UTF-16 offsets, each with the exact quote and the revision of the text it was made on.",
     example: <SpanAnnotatorDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/span-annotator.json",
+      command: installCommand("span-annotator"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/span-annotator.tsx</code> and{" "}
           <code>components/evalcn/span-annotator-state.ts</code>. It adds no
           dependencies beyond the shadcn <code>utils</code> helper. It uses{" "}
           <code>Intl.Segmenter</code>, so your TypeScript <code>lib</code>{" "}
           setting needs ES2022 or later. A fresh <code>create-next-app</code>{" "}
           already has that: its <code>lib</code> includes{" "}
-          <code>&quot;esnext&quot;</code>.
+          <code>&quot;esnext&quot;</code>.{" "}
+          <InstallNotes name="span-annotator" />
         </>
       ),
     },
@@ -4595,16 +4579,14 @@ export const componentDocs = {
       "Two JSON values compared field by field, in a native table. Each field reads Match, Different, Missing or Not expected in words, and a summary line counts them. It shows what differs and decides nothing about whether the difference matters.",
     example: <ExpectedActualDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/expected-actual.json",
+      command: installCommand("expected-actual"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/expected-actual.tsx</code> and{" "}
           <code>components/evalcn/expected-actual-state.ts</code>. It adds no
-          dependencies beyond the shadcn <code>utils</code> helper.
+          dependencies beyond the shadcn <code>utils</code> helper.{" "}
+          <InstallNotes name="expected-actual" />
         </>
       ),
     },
@@ -4884,13 +4866,10 @@ export const componentDocs = {
       "Write a rubric, or revise one that reviewers have already scored against. It edits number scales, Yes / No and Choice criteria with anchors and weights, marks every problem on its own field, locks the ids that saved scores use, sorts a revision's changes into those that affect saved scores and those that don't, and can try the rubric on a sample. It builds the rubric and scores nothing itself.",
     example: <RubricBuilderDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/rubric-builder.json",
+      command: installCommand("rubric-builder"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/rubric-builder.tsx</code> and{" "}
           <code>components/evalcn/rubric-builder-state.ts</code>, plus Rubric
           Scorer&apos;s <code>rubric-scorer.tsx</code> and{" "}
@@ -4898,7 +4877,8 @@ export const componentDocs = {
           checks a rubric and scores a test with the scorer&apos;s own code. It
           adds no dependencies beyond the shadcn <code>utils</code> helper. If
           you have already installed Rubric Scorer and edited your copy of
-          those two files, merge them by hand rather than overwriting.
+          those two files, merge them by hand rather than overwriting.{" "}
+          <InstallNotes name="rubric-builder" />
         </>
       ),
     },
@@ -5254,20 +5234,18 @@ export const componentDocs = {
       "One evaluation run against an optional baseline: case counts, a pass rate computed with the formula you choose, and your own metrics, each shown as a Score Delta when the two runs can be compared and with the reason in words when they can't. It computes the pass rate and nothing else.",
     example: <EvalRunSummaryDemo />,
     install: {
-      command:
-        "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/eval-run-summary.json",
+      command: installCommand("eval-run-summary"),
       note: (
         <>
-          The registry runs locally until the first deployment: start it with{" "}
-          <code>pnpm dev</code> in the evalcn repository. With the default
-          aliases the command writes{" "}
+          With the default aliases the command writes{" "}
           <code>components/evalcn/eval-run-summary.tsx</code> and{" "}
           <code>components/evalcn/eval-run-summary-state.ts</code>, plus Score
           Delta&apos;s <code>score-delta.tsx</code> and{" "}
           <code>score-delta-state.ts</code> unchanged, because every comparison
           is drawn by Score Delta. It adds no dependencies beyond the shadcn{" "}
           <code>utils</code> helper, and it adds Score Delta&apos;s two colors
-          for better and worse to your CSS variables.
+          for better and worse to your CSS variables.{" "}
+          <InstallNotes name="eval-run-summary" />
         </>
       ),
     },

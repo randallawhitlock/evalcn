@@ -2,11 +2,11 @@ import Link from "next/link";
 
 import { PairwiseCompareHeroDemo } from "@/components/demos/pairwise-compare-demo";
 import { CopyButton } from "@/components/docs/copy-button";
+import { installCommand } from "@/components/docs/install";
 
 import { frameClass, linkClass } from "./frame";
 
-const installCommand =
-  "pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json";
+const command = installCommand("pairwise-compare");
 
 const facts: ReadonlyArray<[string, string]> = [
   [
@@ -60,12 +60,12 @@ export function Hero() {
             </Link>
           </div>
           <pre className="rounded-md border bg-muted/60 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-            <code>{installCommand}</code>
+            <code>{command}</code>
           </pre>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CopyButton text={installCommand} label="Copy command" />
+            <CopyButton text={command} label="Copy command" />
             <p className="text-xs text-muted-foreground">
-              Run <code>pnpm dev</code> locally first · adds <code>diff</code>
+              Adds <code>diff</code>
             </p>
           </div>
         </div>
