@@ -1585,7 +1585,7 @@ export const componentDocs = {
   "pairwise-compare": {
     title: "Pairwise Compare",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "Show two responses to the same prompt side by side, highlight where they differ, and collect a reviewer's preference, answers to your own questions and an optional rationale. List many pairs on one page under a single submit button.",
     example: <PairwiseCompareDemo />,
@@ -2089,7 +2089,7 @@ export const componentDocs = {
   "rubric-scorer": {
     title: "Rubric Scorer",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "A reviewer completes an existing rubric: anchored numeric, boolean and categorical criteria, N/A and optional answers, a rationale per criterion, and a deterministic weighted aggregate.",
     example: <RubricScorerDemo />,
@@ -2346,7 +2346,7 @@ export const componentDocs = {
   "review-queue": {
     title: "Review Queue",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "Work through a batch of items one at a time: save each judgment against its own item, skip, flag for a second opinion, undo local moves and keep unsaved drafts safe. Generic over the item, and it renders whatever you give it.",
     example: <ReviewQueueDemo />,
@@ -2703,7 +2703,7 @@ export const componentDocs = {
   "human-review-workbench": {
     title: "Human Review Workbench",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "A block that puts Review Queue, Pairwise Compare and Rubric Scorer together. One queue holds pairs and rubric items, each is judged in place, and one button saves it.",
     example: <HumanReviewWorkbenchDemo />,
@@ -3016,7 +3016,7 @@ export const componentDocs = {
   "eval-matrix": {
     title: "Eval Matrix",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "Scores for every model and test case in one native table. Missing results read \"No result\", thresholds are written out, columns can be sorted and cells can be selected from the keyboard. It shows the numbers you give it and computes nothing.",
     example: <EvalMatrixDemo />,
@@ -3290,7 +3290,7 @@ export const componentDocs = {
   "model-leaderboard": {
     title: "Model Leaderboard",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "Models listed by the ranks you give them, with each metric, its confidence interval and the number of samples behind it. Ties, rank changes and missing values are written out. It shows your numbers and never ranks anything itself.",
     example: <ModelLeaderboardDemo />,
@@ -3552,7 +3552,7 @@ export const componentDocs = {
   "score-delta": {
     title: "Score Delta",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "One metric next to its baseline: the value, the change and a verdict in words. Shares show points, numbers show a difference and an optional relative change. A missing value or baseline reads as text. It computes the change and the verdict, and ranks nothing.",
     example: <ScoreDeltaDemo />,
@@ -3845,7 +3845,7 @@ export const componentDocs = {
   "confidence-rating": {
     title: "Confidence Rating",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "How sure the reviewer is of their own judgment, picked from a short scale of labeled levels, with an optional or required reason. The decision carries the level, its position and the size of the scale. It collects the rating and ranks nothing.",
     example: <ConfidenceRatingDemo />,
@@ -4128,7 +4128,7 @@ export const componentDocs = {
   "span-annotator": {
     title: "Span Annotator",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "Tag ranges of text inside a plain-text response. Select with the mouse or the keyboard, choose a tag from your own list, and get back spans stored as UTF-16 offsets, each with the exact quote and the revision of the text it was made on.",
     example: <SpanAnnotatorDemo />,
@@ -4574,7 +4574,7 @@ export const componentDocs = {
   "expected-actual": {
     title: "Expected / Actual",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "Two JSON values compared field by field, in a native table. Each field reads Match, Different, Missing or Not expected in words, and a summary line counts them. It shows what differs and decides nothing about whether the difference matters.",
     example: <ExpectedActualDemo />,
@@ -4861,7 +4861,7 @@ export const componentDocs = {
   "rubric-builder": {
     title: "Rubric Builder",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "Write a rubric, or revise one that reviewers have already scored against. It edits number scales, Yes / No and Choice criteria with anchors and weights, marks every problem on its own field, locks the ids that saved scores use, sorts a revision's changes into those that affect saved scores and those that don't, and can try the rubric on a sample. It builds the rubric and scores nothing itself.",
     example: <RubricBuilderDemo />,
@@ -5229,7 +5229,7 @@ export const componentDocs = {
   "eval-run-summary": {
     title: "Eval Run Summary",
     status:
-      "Preview. The API may still change before the first public release.",
+      "Preview. The API may still change before 1.0.",
     summary:
       "One evaluation run against an optional baseline: case counts, a pass rate computed with the formula you choose, and your own metrics, each shown as a Score Delta when the two runs can be compared and with the reason in words when they can't. It computes the pass rate and nothing else.",
     example: <EvalRunSummaryDemo />,

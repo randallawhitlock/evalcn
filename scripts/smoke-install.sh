@@ -28,6 +28,7 @@
 set -euo pipefail
 
 readonly CREATE_NEXT_APP_VERSION="15.5.29"
+# When you change this, check that the CLI still asks "Would you like to overwrite": add_from_github looks for that text.
 readonly SHADCN_VERSION="4.24.0"
 readonly READY_TIMEOUT_SECONDS=90
 readonly GITHUB_REPO="randallawhitlock/evalcn"
