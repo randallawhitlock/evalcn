@@ -4,7 +4,7 @@
 
 Only the latest release gets security fixes. The top of the [changelog](CHANGELOG.md) shows which one that is.
 
-The components are copied into your project, so a fix doesn't reach you by itself. To get it, run the install command from the [README](README.md) again. The CLI asks before it replaces each file that differs, even one you never edited. Answer yes to get the fix. That overwrites any edits you made to the file, so commit them first and add them back afterwards.
+The components are copied into your project, so a fix doesn't reach you by itself. To get it, run the install command from the [README](README.md) again. The CLI asks before it replaces each file that differs, even one you never edited. Answer yes for the files in `components/evalcn/` to get the fix. That overwrites any edits you made to them, so commit first and add your edits back afterwards. You can answer no for files of your own, such as `lib/utils.ts`.
 
 ## Report a problem
 
