@@ -4,15 +4,14 @@
 
 Only the latest release gets security fixes. The top of the [changelog](CHANGELOG.md) shows which one that is.
 
-The components are copied into your project, so a fix doesn't reach you by itself. To get it, run the install command from the [README](README.md) again. The CLI asks before it replaces a file you've edited.
+The components are copied into your project, so a fix doesn't reach you by itself. To get it, run the install command from the [README](README.md) again. The CLI asks before it replaces each file that differs, even one you never edited. Answer yes to get the fix. That overwrites any edits you made to the file, so commit them first and add them back afterwards.
 
 ## Report a problem
 
 Please don't open a public issue. Report it privately on GitHub instead:
 
-1. Open the [evalcn repository](https://github.com/randallawhitlock/evalcn) and go to its **Security** tab.
-2. Click **Report a vulnerability**.
-3. Say which component and version you're using, what goes wrong and how to make it happen.
+1. Open the [private report form](https://github.com/randallawhitlock/evalcn/security/advisories/new). You can also get there from the repository's security tab, with **Report a vulnerability**.
+2. Say which component and version you're using, what goes wrong and how to make it happen.
 
 ## What counts
 

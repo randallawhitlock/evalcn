@@ -1,6 +1,6 @@
 # Changelog
 
-0.8.0 is the first tagged release. Versions before it were never tagged, so their numbers only mark when each component was added. Smaller fixes from that time aren't listed here, but they're in the git history.
+0.8.0 is the first tagged release. Versions before it were never tagged, so their numbers only mark when each component was added. Most fixes from that time are only in the git history. The ones that could have affected saved data are listed under 0.8.0.
 
 ## 0.8.0
 
@@ -23,8 +23,13 @@
 
 ### If you copied a component before 0.8.0
 
+- **Check saved Rubric Scorer results.** This also covers Human Review Workbench and Rubric Builder, which include Rubric Scorer.
+  - Copies from before 0.6.0 could save the wrong score when a reviewer typed a decimal or a negative number: typing 1.05 saved 15, and typing -0.5 saved 0.5. Only criteria answered in a number box were affected.
+  - Before 0.8.0, a number criterion with an unknown `direction`, such as a typo, was scored as if higher were better.
 - Data that used to slip through is now rejected with a reason. Rubric Scorer, Eval Matrix and Model Leaderboard reject an unknown `direction`. Rubric Scorer also rejects an unknown `kind` and an option value that's only spaces. Model Leaderboard also rejects missing or malformed metrics and sample counts.
-- `RubricIssueCode` gains `invalid-direction` and `invalid-kind`, and `RubricIssueField` gains `direction` and `kind`. If your code handles every value of either type, add the new ones.
+- `RubricIssueCode` gains `invalid-direction` and `invalid-kind`, and `RubricIssueField` gains `direction` and `kind`. `EvalMatrixConfigError` gains `invalid-direction`. `LeaderboardConfigError` gains `invalid-direction`, `invalid-entry-metrics` and `invalid-metric-value`. `SpanConfigIssue` gains `invalid-text`. If your code handles every value of one of these types, add the new ones.
+- An Eval Matrix column's `threshold` can now also be `null`, which means no threshold.
+- If you pass your own `submitting`, Rubric Scorer and Span Annotator no longer say the judgment was submitted. Return the promise from `onSubmit` to get that message.
 - The questions in Pairwise Compare and Confidence Rating now have the role `radiogroup` instead of `group`. In form mode, Confidence Rating's outer element is now a `div` with the form inside it. Update any tests or styles that look for the old ones.
 
 ## 0.7.0

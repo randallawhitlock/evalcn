@@ -9,7 +9,7 @@ It's still in preview, and a component's API may change before 1.0. The [changel
 You need:
 
 - A project with a shadcn `components.json`.
-- React 19 and Tailwind CSS v4. CI installs every component into a new Next.js 15.5 app with React 19.1 and builds it. It also typechecks them without Next.js. React 18, Tailwind CSS v3 and running them in other frameworks haven't been tested.
+- React 19 and Tailwind CSS v4. CI installs every component into a new Next.js 15.5 app with React 19.1 and builds it. It also typechecks them without Next.js. We haven't tested React 18, Tailwind CSS v3 or running the components in other frameworks.
 - Git, because the CLI uses it to find the code on GitHub.
 
 Then run this in your project:
@@ -174,7 +174,7 @@ export function TicketReview({
 
 - Flags and skipping are off until you pass `flagged` with `onFlaggedChange`, and `onSkip`. A flag is separate from an item's status.
 - If `onComplete` rejects, the draft and the active item stay put so the reviewer can try again.
-- Keyboard shortcuts are off unless you set `shortcuts`.
+- Ctrl+Enter or Cmd+Enter saves the item. Single-key shortcuts are off unless you set `shortcuts`.
 
 The docs page at `/docs/review-queue` covers every prop.
 

@@ -54,7 +54,7 @@ Then, in a project that has a shadcn `components.json`:
 pnpm dlx shadcn@4.24.0 add http://localhost:3000/r/pairwise-compare.json
 ```
 
-Run `pnpm registry:build` again after each change. Don't edit or commit the files in `public/r`, because they're generated.
+After each change, run `pnpm registry:build` and the `add` command again, and answer yes when the CLI asks to overwrite. Don't edit or commit the files in `public/r`, because they're generated.
 
 ## Where things are
 
