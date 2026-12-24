@@ -58,3 +58,41 @@ describe("install commands", () => {
     }
   );
 });
+
+describe("README", () => {
+  const readme = readFileSync("README.md", "utf8");
+
+  it("has the install command of every registry item", () => {
+    const missing = registry.items
+      .map(({ name }) => name)
+      .filter((name) => !readme.includes(`\`${installCommand(name)}\``));
+    expect(missing).toEqual([]);
+  });
+
+  it("shows the install command, and how to pin the current release", () => {
+    const command = installCommand("pairwise-compare");
+    expect(readme).toContain(`\n${command}\n`);
+    expect(readme).toContain(`\n${command}#${RELEASE_TAG}\n`);
+  });
+
+  it("has no localhost registry address", () => {
+    expect(readme).not.toContain("localhost:3000/r");
+  });
+});
+
+describe("release version", () => {
+  it("is the same in package.json as in the pinned tag", () => {
+    expect(packageJson.version).toBe(RELEASE_TAG.replace(/^v/, ""));
+  });
+
+  it("is at the top of the changelog", () => {
+    const [, newest] = /^## (\S+)/m.exec(readFileSync("CHANGELOG.md", "utf8")) ?? [];
+    expect(newest).toBe(packageJson.version);
+  });
+});
+
+describe("CONTRIBUTING", () => {
+  it("uses the shadcn version that the docs name", () => {
+    expect(readFileSync("CONTRIBUTING.md", "utf8")).toContain(`shadcn@${SHADCN_VERSION} add`);
+  });
+});

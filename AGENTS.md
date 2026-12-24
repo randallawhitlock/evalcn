@@ -50,9 +50,9 @@ Matrix and Leaderboard constitute the second release wave.
 
 Span Annotator constitutes the third release wave.
 
-Releases: v0.1 preview (Pairwise Compare), v0.2 Rubric Scorer, v0.3 public launch (Review Queue and a Human Review Workbench block), v0.4 Eval Matrix and Model Leaderboard, v0.5 Span Annotator.
+Releases: v0.1 preview (Pairwise Compare), v0.2 Rubric Scorer, v0.3 public launch (Review Queue and a Human Review Workbench block), v0.4 Eval Matrix and Model Leaderboard, v0.5 Span Annotator, v0.6 Score Delta and Expected / Actual, v0.7 Confidence Rating and Rubric Builder, v0.8 Eval Run Summary and the first tagged release (install from GitHub), v0.9 Next.js 16 and the docs site, v0.10 screen reader pass and known gaps closed, v1.0 stable API. The details are in `docs/superpowers/plans/2026-12-23-roadmap-to-v1.md`.
 
-Backlog wave, approved 2026-12-12: 7. score-delta, 8. expected-actual, 9. rubric-builder (block), 10. confidence-rating, 11. eval-run-summary (block). Releases: v0.6 Score Delta and Expected / Actual, v0.7 Rubric Builder and Confidence Rating, v0.8 Eval Run Summary.
+Backlog wave, approved 2026-12-12: 7. score-delta, 8. expected-actual, 9. rubric-builder (block), 10. confidence-rating, 11. eval-run-summary (block).
 
 Do not implement future components prematurely. Backlog components (Response Feedback, Multi-response Compare and others in the project packet) are not started without the owner's go-ahead.
 
