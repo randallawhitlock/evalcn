@@ -21,7 +21,7 @@ pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare
 That installs the current code on `main`. To pin a release, add its tag:
 
 ```bash
-pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare#v0.8.0
+pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare#v0.9.0
 ```
 
 What to expect:
