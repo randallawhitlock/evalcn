@@ -1868,7 +1868,8 @@ export const componentDocs = {
         type: "boolean",
         required: false,
         defaultValue: "false",
-        description: "Highlights the text that differs between the responses.",
+        description:
+          "Highlights the text that differs between the responses and gives it a dotted underline. A note above the responses says that differences do not indicate correctness.",
       },
       {
         name: "requireRationale",
