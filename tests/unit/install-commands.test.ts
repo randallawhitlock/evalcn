@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { componentDocs } from "@/app/docs/content";
 import {
   installCommand,
+  NAMESPACE,
+  namespaceCommand,
   RELEASE_TAG,
   REPOSITORY,
   SHADCN_VERSION,
@@ -45,9 +47,10 @@ describe("install commands", () => {
     expect(packageJson.devDependencies.shadcn).toBe(`^${SHADCN_VERSION}`);
   });
 
-  it("smoke-tests the same repository and shadcn version that the docs name", () => {
+  it("smoke-tests the same addresses and shadcn version that the docs name", () => {
     const script = readFileSync("scripts/smoke-install.sh", "utf8");
     expect(script).toContain(`readonly GITHUB_REPO="${REPOSITORY}"`);
+    expect(script).toContain(`readonly NAMESPACE="${NAMESPACE}"`);
     expect(script).toContain(`readonly SHADCN_VERSION="${SHADCN_VERSION}"`);
   });
 
@@ -73,6 +76,16 @@ describe("README", () => {
     const command = installCommand("pairwise-compare");
     expect(readme).toContain(`\n${command}\n`);
     expect(readme).toContain(`\n${command}#${RELEASE_TAG}\n`);
+  });
+
+  it("shows how to set up the short name, and how to install with it", () => {
+    expect(namespaceCommand()).toBe(
+      'pnpm dlx shadcn@4.24.0 registry add "@evalcn=https://evalcn.vercel.app/r/{name}.json"'
+    );
+    expect(readme).toContain(`\n${namespaceCommand()}\n`);
+    expect(readme).toContain(
+      `\npnpm dlx shadcn@${SHADCN_VERSION} add ${NAMESPACE}/pairwise-compare\n`
+    );
   });
 
   it("has no localhost registry address", () => {

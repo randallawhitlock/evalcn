@@ -34,6 +34,22 @@ What to expect:
 - Score Delta and Eval Run Summary add two colors, for better and worse, to your CSS variables.
 - Span Annotator needs `lib` set to ES2022 or later in your `tsconfig.json`.
 
+### Use a shorter name
+
+You can set up `@evalcn` once per project:
+
+```bash
+pnpm dlx shadcn@4.24.0 registry add "@evalcn=https://evalcn.vercel.app/r/{name}.json"
+```
+
+That adds a line to your `components.json`. After that, a component's name is enough:
+
+```bash
+pnpm dlx shadcn@4.24.0 add @evalcn/pairwise-compare
+```
+
+This way you don't need Git. It installs what's on the docs site, which is the current code on `main`, so to pin a release, use the GitHub address with a tag.
+
 ## Components
 
 | Component | What it's for | Install |
