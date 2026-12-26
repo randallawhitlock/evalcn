@@ -36,6 +36,8 @@ readonly CREATE_NEXT_APP_VERSION="16.5.3"
 # When you change this, check that the CLI still asks "Would you like to overwrite": add_as_documented looks for that text.
 readonly SHADCN_VERSION="4.24.0"
 readonly READY_TIMEOUT_SECONDS=90
+# How long the live site gets to finish deploying a change that just merged.
+readonly DEPLOY_TIMEOUT_SECONDS=300
 readonly GITHUB_REPO="randallawhitlock/evalcn"
 readonly RETRY_SECONDS=15
 
@@ -45,7 +47,8 @@ readonly TEMPLATE_DIR="$REPO_ROOT/scripts/smoke"
 readonly BUILT_REGISTRY="$REPO_ROOT/public/r/registry.json"
 
 readonly REGISTRY_PORT="${EVALCN_SMOKE_PORT:-3000}"
-readonly LIVE_SITE="${EVALCN_SMOKE_SITE:-}"
+LIVE_SITE="${EVALCN_SMOKE_SITE:-}"
+readonly LIVE_SITE="${LIVE_SITE%/}"
 readonly REGISTRY_BASE="${LIVE_SITE:-http://localhost:${REGISTRY_PORT}}/r"
 readonly STUB_PORT="$((REGISTRY_PORT + 1))"
 readonly SRC_DIR="${EVALCN_SMOKE_SRC_DIR:-0}"
@@ -228,11 +231,15 @@ for name in "${ITEMS[@]}"; do
 done
 
 if [ -n "$LIVE_SITE" ]; then
+  deadline=$((SECONDS + DEPLOY_TIMEOUT_SECONDS))
   for name in registry "${ITEMS[@]}"; do
-    curl -fsS --retry 3 -o "$WORK_DIR/live.json" "$REGISTRY_BASE/$name.json" ||
-      fail "$REGISTRY_BASE/$name.json did not load"
-    cmp -s "$WORK_DIR/live.json" "$REPO_ROOT/public/r/$name.json" ||
-      fail "$REGISTRY_BASE/$name.json differs from this checkout; the site may not have deployed the newest main"
+    until curl -fsSL --retry 3 -o "$WORK_DIR/live.json" "$REGISTRY_BASE/$name.json" &&
+      cmp -s "$WORK_DIR/live.json" "$REPO_ROOT/public/r/$name.json"; do
+      [ "$SECONDS" -lt "$deadline" ] ||
+        fail "$REGISTRY_BASE/$name.json did not load, or differs from this checkout; the site may not have deployed it"
+      printf '%s.json does not match yet. Trying again in %ss.\n' "$name" "$RETRY_SECONDS"
+      sleep "$RETRY_SECONDS"
+    done
   done
   printf 'The live registry matches this checkout.\n'
 fi

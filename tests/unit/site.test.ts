@@ -1,11 +1,25 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { generateMetadata } from "../../app/docs/[slug]/page";
+import { metadata as layoutMetadata } from "../../app/layout";
+import { metadata as homeMetadata } from "../../app/page";
 import robots from "../../app/robots";
 import sitemap from "../../app/sitemap";
 import { SITE_URL } from "../../components/docs/site";
 import registry from "../../registry.json";
+
+// The layout loads its styles and fonts through build steps that tests don't have.
+vi.mock("../../app/globals.css", () => ({}));
+vi.mock("next/font/google", () => {
+  const font = () => ({ variable: "" });
+  return {
+    Archivo: font,
+    Atkinson_Hyperlegible_Mono: font,
+    Atkinson_Hyperlegible_Next: font,
+  };
+});
 
 const names = registry.items.map(({ name }) => name);
 
@@ -36,7 +50,17 @@ describe("what search engines get", () => {
     );
   });
 
-  it("points to the sitemap", () => {
+  it("gives each page its own canonical address", async () => {
+    // One in the layout would be passed down to every page without its own.
+    expect(layoutMetadata.alternates).toBeUndefined();
+    expect(String(layoutMetadata.metadataBase)).toBe(`${SITE_URL}/`);
+    expect(homeMetadata.alternates?.canonical).toBe("/");
+    const docs = await generateMetadata({ params: Promise.resolve({ slug: "score-delta" }) });
+    expect(docs.alternates?.canonical).toBe("/docs/score-delta");
+  });
+
+  it("lets every page be read, and points to the sitemap", () => {
+    expect(robots().rules).toEqual({ userAgent: "*", allow: "/" });
     expect(robots().sitemap).toBe(`${SITE_URL}/sitemap.xml`);
   });
 });

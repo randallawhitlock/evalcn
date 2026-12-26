@@ -2,7 +2,9 @@ import { ImageResponse } from "next/og";
 
 import { SITE_DESCRIPTION } from "@/components/docs/site";
 
-export const alt = `evalcn. ${SITE_DESCRIPTION}`;
+const HEADLINE = "Which answer is better?";
+
+export const alt = `evalcn. ${HEADLINE} ${SITE_DESCRIPTION}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -67,7 +69,7 @@ export default function OpenGraphImage() {
         </div>
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", fontSize: 92, letterSpacing: -3 }}>
-            Which answer is better?
+            {HEADLINE}
           </div>
           <div style={{ display: "flex", marginTop: 28, fontSize: 38, color: colors.muted }}>
             {SITE_DESCRIPTION}
