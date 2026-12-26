@@ -1197,7 +1197,9 @@ interface RubricBuilderValue {
 }
 
 type CriterionDraft = {
-  key: string; // the draft's own identity, never saved
+  // The draft's own identity, never saved. On the server it is a count that starts over in each
+  // process, so don't combine criteria made in different server processes into one draft.
+  key: string;
   origin: "existing" | "new";
   id: string;
   idLocked: boolean; // set when an existing rubric is loaded

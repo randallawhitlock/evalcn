@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- Rubric Builder no longer breaks the build of a new Next.js 16 app. Those apps turn Cache Components on, and Next.js then refuses the random keys the builder made while a page was prerendered. If you're on 0.8.0, copy the builder again, or put your page's client component inside `<Suspense>`.
+- Rubric Builder no longer breaks the build of a new Next.js 16 app. Those apps turn Cache Components on, and Next.js then refuses the random keys the builder made while a page was prerendered. If you're on 0.8.0, copy the builder again. Putting the client component inside `<Suspense>` also works, unless you create the draft in a Server Component.
 - The installed files pass the ESLint rules that a new Next.js 16 app comes with. Human Review Workbench, Pairwise Compare, Review Queue and Rubric Builder had errors.
 
 ### Changed

@@ -318,6 +318,8 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const lastControlRef = useRef<HTMLElement | null>(null);
   const keepEditingRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  /** The dropped confirmation whose focus has been dealt with. */
+  const droppedHandledRef = useRef<PendingNavigation | null>(null);
   const previousActiveIdRef = useRef(activeId);
   const needsFocusCheckRef = useRef(false);
   const callbacksRef = useRef({
@@ -379,8 +381,12 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     setDropped(pending);
   }
 
-  // Focus that a dropped confirmation took goes back to its opener.
+  // Focus that a dropped confirmation took goes back to its opener, once. React
+  // runs effects again when a hidden page is shown again, and focus must not
+  // jump then.
   useEffect(() => {
+    if (droppedHandledRef.current === dropped) return;
+    droppedHandledRef.current = dropped;
     if (dropped !== null && isFocusLost()) {
       focusOpener(dropped.opener, itemRegionRef.current);
     }

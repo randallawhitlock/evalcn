@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { Activity, useLayoutEffect, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -1391,6 +1391,25 @@ describe("ReviewQueue draft protection", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(onDraftDiscard).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
+  });
+
+  // Next.js keeps a visited page hidden, and React runs its effects again when it is shown again.
+  it("doesn't take focus again when its page is hidden and shown after a confirmation was dropped", async () => {
+    const user = userEvent.setup();
+    const recorder = createRecorder();
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <Harness initialActiveId="a" isDirty={() => true} recorder={recorder} />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    act(() => recorder.setActiveId("b"));
+    expect(screen.getByRole("button", { name: "Next item" })).toHaveFocus();
+    act(() => (document.activeElement as HTMLElement).blur());
+    rerender(page("hidden"));
+    rerender(page("visible"));
+    expect(document.body).toHaveFocus();
   });
 
   it("leaves focus alone when a confirmation is dropped while focus is outside the queue", async () => {

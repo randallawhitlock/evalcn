@@ -1308,6 +1308,20 @@ describe("RubricBuilder confirmations", () => {
     noDialog();
   });
 
+  it("doesn't take focus when a question goes after focus had left it for the page", async () => {
+    const user = userEvent.setup();
+    const props = { onValueChange: vi.fn(), onSubmit: vi.fn() };
+    const a = numeric();
+    const b = numeric({ id: "b", label: "B" });
+    const { rerender } = render(<RubricBuilder {...props} value={valueOf(a, b)} />);
+    await user.click(button("Remove criterion 1, Accuracy"));
+    await user.click(box("Label, criterion 2"));
+    act(() => (document.activeElement as HTMLElement).blur());
+    rerender(<RubricBuilder {...props} value={valueOf(b)} />);
+    noDialog();
+    expect(document.body).toHaveFocus();
+  });
+
   it("leaves focus alone when a question goes while focus is elsewhere", async () => {
     const user = userEvent.setup();
     const props = { onValueChange: vi.fn(), onSubmit: vi.fn() };

@@ -248,7 +248,7 @@ This publishes things, so it waits for the owner's go-ahead. It runs after WP-14
 - [ ] **Step 2: Create the GitHub release** `v0.8.0` on main's head commit, as a pre-release, with the 0.8.0 changelog section as its notes.
 - [ ] **Step 3: Install from the tag.** From a checkout of the tag, run `EVALCN_SMOKE_GITHUB_REF=v0.8.0 pnpm smoke`. Expected: exit 0.
 
-**Every later release repeats this:** one pull request that updates `RELEASE_TAG`, `package.json`'s version, the README's pin example and `CHANGELOG.md`, then Steps 2 and 3 with the new tag. v0.9.0 follows WP-16, and doesn't wait if hosting isn't settled; if WP-16 had to go out in v0.8.0, it follows WP-17. v0.10.0 follows Phase 3, and v1.0.0 follows WP-27.
+**Every later release repeats this:** one pull request that updates `RELEASE_TAG`, `package.json`'s version, the README's pin example and `CHANGELOG.md` (rename "Unreleased" to the version, leaving no "Unreleased" section), then Steps 2 and 3 with the new tag. v0.9.0 follows WP-16, and doesn't wait if hosting isn't settled; if WP-16 had to go out in v0.8.0, it follows WP-17. v0.10.0 follows Phase 3, and v1.0.0 follows WP-27.
 
 **Phase 1 is done when** a person with a shadcn project, with or without Next.js, and no copy of this repo can install any component from the README's command. On every push to main, CI installs all of them into a new Next.js app and typechecks them without Next.js.
 
