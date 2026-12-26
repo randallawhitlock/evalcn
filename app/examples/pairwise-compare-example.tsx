@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   PairwiseCompare,
@@ -9,6 +9,7 @@ import {
   type PairwiseDecision,
   type Preference,
 } from "../../registry/evalcn/ui/pairwise-compare";
+import { useHydrated } from "./use-hydrated";
 
 export interface ExamplePair {
   id: string;
@@ -62,8 +63,7 @@ export function PairwiseCompareExample({
   const idOf = (id: string) => (round === 0 ? id : `${id}-${round}`);
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   return (
     <>

@@ -3,7 +3,8 @@
 # Registry smoke test.
 #
 # Builds this registry, serves it locally, installs every registry item into a
-# fresh Next.js app with the shadcn CLI, then typechecks and builds that app.
+# fresh Next.js app with the shadcn CLI, then typechecks and builds that app and
+# lints the installed files with the rules the app came with.
 #
 # Usage: pnpm smoke
 #
@@ -27,7 +28,7 @@
 
 set -euo pipefail
 
-readonly CREATE_NEXT_APP_VERSION="15.5.29"
+readonly CREATE_NEXT_APP_VERSION="16.5.3"
 # When you change this, check that the CLI still asks "Would you like to overwrite": add_from_github looks for that text.
 readonly SHADCN_VERSION="4.24.0"
 readonly READY_TIMEOUT_SECONDS=90
@@ -508,11 +509,14 @@ if (failures.length > 0) {
 }
 EOF
 
-step "7/7 Typecheck and build the app"
+step "7/7 Typecheck, lint and build the app"
 (cd "$APP_DIR" && pnpm exec tsc --noEmit)
 printf 'tsc --noEmit passed\n'
+# Only the installed files: the rest of the app isn't ours to keep clean.
+(cd "$APP_DIR" && pnpm exec eslint --max-warnings=0 "${SRC_ROOT}components/evalcn")
+printf 'eslint passed on %scomponents/evalcn\n' "$SRC_ROOT"
 (cd "$APP_DIR" && pnpm build)
 
 CURRENT_STEP="done"
-printf '\n[smoke] PASS: installed %s into a fresh Next.js app (%s); tsc and next build passed.\n' \
+printf '\n[smoke] PASS: installed %s into a fresh Next.js app (%s); tsc, eslint and next build passed.\n' \
   "${ITEMS[*]}" "$SRC_DIR_FLAG"

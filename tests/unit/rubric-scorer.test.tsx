@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -750,7 +750,9 @@ describe("RubricScorer with a consumer's own submitting state", () => {
     let finish: () => void = () => {};
     function Driven() {
       const [submitting, setSubmitting] = useState(false);
-      finish = () => setSubmitting(false);
+      useLayoutEffect(() => {
+        finish = () => setSubmitting(false);
+      }, []);
       return (
         <Harness
           initial={complete}

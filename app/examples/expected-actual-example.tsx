@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
 import { ExpectedActual } from "../../registry/evalcn/ui/expected-actual";
 import type { ExpectedActualFixture } from "../../fixtures/types";
 import { expectedActualMetadata } from "../../fixtures/expected-actual";
+import { useHydrated } from "./use-hydrated";
 
 export interface ExpectedActualExampleProps {
   fixture: ExpectedActualFixture;
@@ -21,8 +20,7 @@ export function ExpectedActualExample({
   showMatches,
 }: ExpectedActualExampleProps) {
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   return (
     <>

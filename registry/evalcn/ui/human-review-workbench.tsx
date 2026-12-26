@@ -302,6 +302,13 @@ function draftIdentity(item: WorkbenchItem): string | null {
   return null;
 }
 
+/** Each item's id, with the identity a draft for it must have. */
+function identitiesOf(
+  items: readonly WorkbenchItem[],
+): ReadonlyMap<string, string | null> {
+  return new Map(items.map((item) => [item.id, draftIdentity(item)] as const));
+}
+
 /**
  * The entries whose item is still in `identities` with the same identity, or
  * the same map when every entry is current.
@@ -401,22 +408,26 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
   }, [items]);
 
   // A draft lasts only while its item stays in `items` with the same identity.
-  // After each commit that changed `items`, every record of an item that left
-  // or changed identity is dropped for good, so it can't come back with the
-  // old revision or the item. Until this runs, matchingRecord already keeps
-  // the render from showing or sending a stale record. If `items` goes from A
-  // to B and back to A within one render batch, this never sees B, and the
-  // draft made for A stays.
-  useEffect(() => {
-    const identities = new Map(
-      items.map((item) => [item.id, draftIdentity(item)] as const),
-    );
+  // Whenever `items` changes, every record of an item that left or changed
+  // identity is dropped for good, so it can't come back with the old revision
+  // or the item. State is dropped here, during the render that brings the new
+  // items, and the refs in the effect below, once that render is committed. If
+  // `items` goes from A to B and back to A within one render batch, this never
+  // sees B, and the draft made for A stays.
+  const [checkedItems, setCheckedItems] = useState(items);
+  if (items !== checkedItems) {
+    setCheckedItems(items);
+    const identities = identitiesOf(items);
     setDrafts((current) =>
       keepCurrent(current, identities, (record) => record.identity),
     );
     setChanged((current) =>
       keepCurrent(current, identities, (identity) => identity),
     );
+  }
+
+  useEffect(() => {
+    const identities = identitiesOf(items);
     for (const records of [savedRef.current, savingRef.current]) {
       for (const [id, record] of records) {
         if (identities.get(id) !== record.identity) records.delete(id);

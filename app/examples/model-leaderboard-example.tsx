@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   ModelLeaderboard,
@@ -11,6 +11,7 @@ import {
   leaderboardMetadata,
   leaderboardMetrics,
 } from "../../fixtures/leaderboard";
+import { useHydrated } from "./use-hydrated";
 
 export interface ModelLeaderboardExampleProps {
   /** Container width in pixels, or null to fill the available width. */
@@ -33,8 +34,7 @@ export function ModelLeaderboardExample({
   const [sortState, setSortState] = useState<LeaderboardSort | null>(null);
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   const sortProps = sort
     ? { sort: sortState, onSortChange: setSortState }

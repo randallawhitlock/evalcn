@@ -9,7 +9,7 @@ It's still in preview, and a component's API may change before 1.0. The [changel
 You need:
 
 - A project with a shadcn `components.json`.
-- React 19 and Tailwind CSS v4. CI installs every component into a new Next.js 15.5 app with React 19.1 and builds it. It also typechecks them without Next.js. We haven't tested React 18, Tailwind CSS v3 or running the components in other frameworks.
+- React 19 and Tailwind CSS v4. CI installs every component into a new Next.js 16.5 app with React 19.3, lints them and builds it. It also typechecks them without Next.js. We haven't tested React 18, Tailwind CSS v3 or running the components in other frameworks.
 - Git, because the CLI uses it to find the code on GitHub.
 
 Then run this in your project:

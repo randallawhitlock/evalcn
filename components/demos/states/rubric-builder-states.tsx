@@ -298,7 +298,7 @@ export function RubricBuilderStaleTestState() {
   const [samples, setSamples] = useState<readonly RubricTestSample[]>(rubricTestSamples);
 
   // Run the test, then do all three things that make its result out of date.
-  const script = useRef(async ({ root, step, until, alive }: Script) => {
+  const [script] = useState(() => async ({ root, step, until, alive }: Script) => {
     await step(() => buttonNamed(root, "Run test")?.click());
     await until(() => sees(root, "Tested on: Refund reply"));
     if (!alive()) return;
@@ -322,7 +322,7 @@ export function RubricBuilderStaleTestState() {
       picker.value = "terse-reply";
       picker.dispatchEvent(new Event("change", { bubbles: true }));
     });
-  }).current;
+  });
 
   return (
     <Scripted script={script}>

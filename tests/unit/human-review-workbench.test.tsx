@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { StrictMode, useState } from "react";
+import { StrictMode, useLayoutEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -228,6 +228,8 @@ interface Recorder {
   saves: WorkbenchJudgment[];
   setItems: (items: readonly WorkbenchItem[]) => void;
   setActiveId: (id: string | null) => void;
+  /** Called by the harness, to hand over its state setters. */
+  connect: (setters: Pick<Recorder, "setItems" | "setActiveId">) => void;
 }
 
 function Harness({
@@ -245,10 +247,7 @@ function Harness({
   const [activeId, setActiveId] = useState<string | null>(initialItems[0]?.id ?? null);
   const [statuses, setStatuses] = useState<ReviewStatuses>({});
   const [flagged, setFlagged] = useState<readonly string[]>([]);
-  if (recorder) {
-    recorder.setItems = setItems;
-    recorder.setActiveId = setActiveId;
-  }
+  useLayoutEffect(() => recorder?.connect({ setItems, setActiveId }), [recorder]);
 
   return (
     <HumanReviewWorkbench
@@ -272,7 +271,13 @@ function Harness({
 }
 
 function newRecorder(): Recorder {
-  return { saves: [], setItems: () => undefined, setActiveId: () => undefined };
+  const recorder: Recorder = {
+    saves: [],
+    setItems: () => undefined,
+    setActiveId: () => undefined,
+    connect: (setters) => void Object.assign(recorder, setters),
+  };
+  return recorder;
 }
 
 async function answerPair(user: ReturnType<typeof userEvent.setup>) {

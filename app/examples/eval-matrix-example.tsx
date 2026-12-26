@@ -14,6 +14,7 @@ import {
   matrixMetadata,
   matrixRows,
 } from "../../fixtures/matrix";
+import { useHydrated } from "./use-hydrated";
 
 declare global {
   interface Window {
@@ -48,8 +49,7 @@ export function EvalMatrixExample({
   const [selected, setSelected] = useState<EvalMatrixCellRef | null>(null);
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   useEffect(() => {
     if (!recover) return;

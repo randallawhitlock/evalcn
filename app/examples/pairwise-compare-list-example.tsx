@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -13,6 +13,7 @@ import {
   type PairwiseMissingField,
   type Preference,
 } from "../../registry/evalcn/ui/pairwise-compare";
+import { useHydrated } from "./use-hydrated";
 
 export interface ExampleListPair {
   id: string;
@@ -73,8 +74,7 @@ export function PairwiseCompareListExample({
   const items = useRef(new Map<string, HTMLElement>());
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   const answersFor = (pair: ExampleListPair) => answers[pair.id] ?? noAnswers;
 

@@ -124,7 +124,17 @@ export type RubricBuilderCompletion =
 // ── Keys and new drafts ─────────────────────────────────────────────
 let draftCounter = 0;
 
+/**
+ * A key that is unique in a draft. In the browser it is random, so a draft
+ * that was saved and opened again never meets the same key twice. On the
+ * server it is a count, because Next.js fails a build that reads a random
+ * value while it prerenders a page.
+ */
 export function createDraftKey(): string {
+  if (typeof window === "undefined") {
+    draftCounter += 1;
+    return `server-draft-${draftCounter}`;
+  }
   const uuid = globalThis.crypto?.randomUUID?.();
   if (typeof uuid === "string" && uuid.length > 0) return uuid;
   draftCounter += 1;

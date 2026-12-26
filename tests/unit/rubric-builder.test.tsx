@@ -1393,7 +1393,8 @@ describe("RubricBuilder markup", () => {
     // Two drafts of the same rubric differ only in their keys. Server rendering makes one and the client another.
     const first = render(<Harness onSubmit={vi.fn()} initial={rubricToBuilderValue(existingRubricFixture)} />);
     // useId counts up across renders, so only the keys can differ once those are masked.
-    const mask = (html: string) => html.replace(/«r[0-9a-z]*»/g, "ID");
+    // React writes them as «r1» or _r_1_, depending on the version.
+    const mask = (html: string) => html.replace(/«r[0-9a-z]*»|_r_[0-9a-z]*_/g, "ID");
     const markup = mask(first.container.innerHTML);
     first.unmount();
     const second = render(<Harness onSubmit={vi.fn()} initial={rubricToBuilderValue(existingRubricFixture)} />);

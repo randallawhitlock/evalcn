@@ -9,6 +9,7 @@ import {
   type RubricScorerValue,
 } from "../../registry/evalcn/ui/rubric-scorer";
 import type { RubricFixture } from "../../fixtures/rubrics";
+import { useHydrated } from "./use-hydrated";
 
 /** "keep" and "next" take 60ms. "slow" takes 600ms, then keeps the answers. */
 type AfterSubmit = "keep" | "next" | "slow";
@@ -61,8 +62,7 @@ export function RubricScorerExample({
   }
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   const response = {
     id: round === 0 ? fixture.response.id : `${fixture.response.id}-${round}`,
