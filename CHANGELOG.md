@@ -7,6 +7,7 @@
 ### Added
 
 - The docs are online at [evalcn.vercel.app](https://evalcn.vercel.app), with a live example of every component.
+- You can install with a shorter name, such as `@evalcn/pairwise-compare`, after [setting it up once](README.md#use-a-shorter-name) in your project.
 
 ## 0.9.0
 
