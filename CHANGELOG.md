@@ -6,12 +6,13 @@
 
 ### Fixed
 
-- Rubric Builder no longer breaks the build of a new Next.js 16 app. Those apps turn Cache Components on, and Next.js then refuses the random keys the builder made while a page was prerendered. If you're on 0.8.0, copy the builder again. Putting the client component inside `<Suspense>` also works, unless you create the draft in a Server Component.
+- Rubric Builder no longer breaks the build of a new Next.js 16 app. Those apps turn Cache Components on, and Next.js then refuses the random keys the builder made while a page was prerendered. If you copied the builder before 0.9.0, copy it again. Putting the client component inside `<Suspense>` also works, unless you create the draft in a Server Component.
 - The installed files pass the ESLint rules that a new Next.js 16 app comes with. Human Review Workbench, Pairwise Compare, Review Queue and Rubric Builder had errors.
 
 ### Changed
 
-- evalcn is now built and tested with Next.js 16.5 and React 19.3. It used to be Next.js 15.5 and React 19.1.
+- evalcn is now built and tested with Next.js 16.5 and React 19.3. It used to be Next.js 15.5 and React 19.1, which are no longer tested.
+- Rubric Builder's draft keys made outside the browser are now `server-draft-1`, `server-draft-2` and so on, where they used to be random. The count starts over in each server process, so don't combine parts made in different processes into one draft. Keys made in the browser are still random.
 
 ## 0.8.0
 
