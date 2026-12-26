@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   HumanReviewWorkbench,
@@ -12,6 +12,7 @@ import type {
   ReviewUndoEntry,
 } from "../../registry/evalcn/ui/review-queue";
 import { createFakeReviewBackend } from "../../fixtures/fake-review-backend";
+import { useHydrated } from "./use-hydrated";
 
 export interface HumanReviewWorkbenchExampleProps {
   items: readonly WorkbenchItem[];
@@ -48,8 +49,7 @@ export function HumanReviewWorkbenchExample({
   const [saves, setSaves] = useState(0);
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   const backend = useMemo(
     () =>

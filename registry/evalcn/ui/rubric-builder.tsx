@@ -1555,9 +1555,15 @@ function RubricTest({
 
   const decision = useMemo(() => getRubricBuilderDecision(value), [value]);
   const picked = samples.find((s) => s.id === pickedId) ?? samples[0];
+  /** The latest committed decision, for a test that resolves later to check. */
   const latestDecision = useRef<Rubric | null>(null);
-  latestDecision.current = decision;
   const isRunning = test.status === "running";
+
+  // A layout effect, so there is no gap after a commit in which a resolving
+  // test could still read the previous decision.
+  useLayoutEffect(() => {
+    latestDecision.current = decision;
+  }, [decision]);
 
   useEffect(() => {
     mounted.current = true;
@@ -1893,12 +1899,16 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   // Only for a render that nothing else would cause.
   const [, renderAgain] = useState(0);
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
+  /** How many questions were dropped because they no longer applied. */
+  const [droppedQuestions, setDroppedQuestions] = useState(0);
   /** The keys of the closed criteria. A new criterion starts open. */
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
 
   const regionRef = useRef<HTMLDivElement>(null);
   // Whether focus was last inside a question. A question that vanishes takes focus with it, silently.
   const focusInQuestion = useRef(false);
+  // The dropped questions whose focus has been dealt with.
+  const droppedHandled = useRef(0);
   const submitRef = useRef<HTMLButtonElement>(null);
   const submitLock = useRef(false);
   // Where focus was when the submit started, and whether its end has been dealt with.
@@ -1967,14 +1977,21 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   // The app can remove the criterion a question is about, or change it so the
   // question no longer applies. The question goes, and so does the request:
   // it must not come back if the criterion is restored later.
-  useEffect(() => {
-    if (pendingEdit === null) return;
+  if (pendingEdit !== null) {
     const criterion = criteria.find((c) => c.key === pendingEdit.criterionKey);
     const stillAsks =
       criterion !== undefined &&
       describePendingEdit(pendingEdit, criterion, criteria.indexOf(criterion)) !== null;
-    if (stillAsks) return;
-    setPendingEdit(null);
+    if (!stillAsks) {
+      setPendingEdit(null);
+      setDroppedQuestions((count) => count + 1);
+    }
+  }
+
+  // A dropped question takes focus with it if focus was inside.
+  useEffect(() => {
+    if (droppedHandled.current === droppedQuestions) return;
+    droppedHandled.current = droppedQuestions;
     const doc = regionRef.current?.ownerDocument;
     if (!doc || !focusInQuestion.current) return;
     focusInQuestion.current = false;
@@ -1983,7 +2000,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     // Something that survives: the first criterion, or Add criterion.
     const first = criterionDomId(id, 0);
     firstEnabled(doc, [`${first}-type`, `${first}-title`, `${id}-add`])?.focus();
-  }, [pendingEdit, criteria, id]);
+  }, [droppedQuestions, id]);
 
   // Saving disables every control, which drops focus to the body. Once the
   // controls are enabled again, after a save that worked or one that didn't,

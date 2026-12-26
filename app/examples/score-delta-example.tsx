@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
 import { ScoreDelta } from "../../registry/evalcn/ui/score-delta";
 import { scoreDeltaFixtures, scoreDeltaMetadata } from "../../fixtures/score-deltas";
+import { useHydrated } from "./use-hydrated";
 
 export interface ScoreDeltaExampleProps {
   /** Container width in pixels, or null to fill the available width. */
@@ -14,8 +13,7 @@ export interface ScoreDeltaExampleProps {
 /** Renders every Score Delta fixture in the end-to-end test harness. */
 export function ScoreDeltaExample({ width, layout }: ScoreDeltaExampleProps) {
   // Lets tests wait for hydration before they read the page.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   return (
     <>

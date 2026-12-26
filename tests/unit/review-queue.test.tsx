@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { useState, type ReactNode } from "react";
+import { Activity, useLayoutEffect, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -80,10 +80,12 @@ interface Recorder {
   setItems: (items: readonly TestItem[]) => void;
   setActiveId: (id: string | null) => void;
   setStatuses: (statuses: ReviewStatuses) => void;
+  /** Called by the harness, to hand over its state setters. */
+  connect: (setters: Pick<Recorder, "setItems" | "setActiveId" | "setStatuses">) => void;
 }
 
 function createRecorder(): Recorder {
-  return {
+  const recorder: Recorder = {
     calls: [],
     skips: [],
     flagChanges: [],
@@ -92,7 +94,9 @@ function createRecorder(): Recorder {
     setItems: () => undefined,
     setActiveId: () => undefined,
     setStatuses: () => undefined,
+    connect: (setters) => void Object.assign(recorder, setters),
   };
+  return recorder;
 }
 
 function Harness({
@@ -118,9 +122,7 @@ function Harness({
   const [activeId, setActiveId] = useState(initialActiveId);
   const [statuses, setStatuses] = useState(initialStatuses);
   const [flagged, setFlagged] = useState(initialFlagged);
-  recorder.setItems = setItems;
-  recorder.setActiveId = setActiveId;
-  recorder.setStatuses = setStatuses;
+  useLayoutEffect(() => recorder.connect({ setItems, setActiveId, setStatuses }), [recorder]);
 
   const common = {
     label: "Review queue",
@@ -1389,6 +1391,37 @@ describe("ReviewQueue draft protection", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(onDraftDiscard).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
+  });
+
+  // Next.js keeps a visited page hidden, and React runs its effects again when it is shown again.
+  it("doesn't take focus again when its page is hidden and shown after a confirmation was dropped", async () => {
+    const user = userEvent.setup();
+    const recorder = createRecorder();
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <Harness initialActiveId="a" isDirty={() => true} recorder={recorder} />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    act(() => recorder.setActiveId("b"));
+    expect(screen.getByRole("button", { name: "Next item" })).toHaveFocus();
+    act(() => (document.activeElement as HTMLElement).blur());
+    rerender(page("hidden"));
+    rerender(page("visible"));
+    expect(document.body).toHaveFocus();
+  });
+
+  it("leaves focus alone when a confirmation is dropped while focus is outside the queue", async () => {
+    const { user, setActiveId } = renderHarness({ initialActiveId: "a", isDirty: () => true });
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    act(() => outside.focus());
+    act(() => setActiveId("b"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(outside).toHaveFocus();
+    outside.remove();
   });
 
   it("works out where to go when the reviewer decides, so a list change while asking is respected", async () => {

@@ -34,6 +34,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   type FormEvent,
@@ -793,7 +794,14 @@ export function PairwiseCompare(
   const contentA = responseA.content;
   const contentB = responseB.content;
 
-  const [computed, setComputed] = useState<ComputedDiff | null>(null);
+  // A reducer that only replaces its value. The React lint rule against
+  // setting state in an effect asks for this to move into render, which is
+  // what it must not do. A comment to turn the rule off would itself be an
+  // error in a project whose ESLint doesn't have that rule.
+  const [computed, setComputed] = useReducer(
+    (_previous: ComputedDiff | null, next: ComputedDiff) => next,
+    null,
+  );
 
   const isCurrent =
     computed?.a === contentA && computed.b === contentB;

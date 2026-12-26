@@ -1308,6 +1308,20 @@ describe("RubricBuilder confirmations", () => {
     noDialog();
   });
 
+  it("doesn't take focus when a question goes after focus had left it for the page", async () => {
+    const user = userEvent.setup();
+    const props = { onValueChange: vi.fn(), onSubmit: vi.fn() };
+    const a = numeric();
+    const b = numeric({ id: "b", label: "B" });
+    const { rerender } = render(<RubricBuilder {...props} value={valueOf(a, b)} />);
+    await user.click(button("Remove criterion 1, Accuracy"));
+    await user.click(box("Label, criterion 2"));
+    act(() => (document.activeElement as HTMLElement).blur());
+    rerender(<RubricBuilder {...props} value={valueOf(b)} />);
+    noDialog();
+    expect(document.body).toHaveFocus();
+  });
+
   it("leaves focus alone when a question goes while focus is elsewhere", async () => {
     const user = userEvent.setup();
     const props = { onValueChange: vi.fn(), onSubmit: vi.fn() };
@@ -1393,7 +1407,8 @@ describe("RubricBuilder markup", () => {
     // Two drafts of the same rubric differ only in their keys. Server rendering makes one and the client another.
     const first = render(<Harness onSubmit={vi.fn()} initial={rubricToBuilderValue(existingRubricFixture)} />);
     // useId counts up across renders, so only the keys can differ once those are masked.
-    const mask = (html: string) => html.replace(/«r[0-9a-z]*»/g, "ID");
+    // React writes them as «r1» or _r_1_, depending on the version.
+    const mask = (html: string) => html.replace(/«r[0-9a-z]*»|_r_[0-9a-z]*_/g, "ID");
     const markup = mask(first.container.innerHTML);
     first.unmount();
     const second = render(<Harness onSubmit={vi.fn()} initial={rubricToBuilderValue(existingRubricFixture)} />);

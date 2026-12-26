@@ -364,7 +364,7 @@ Do not claim that tests passed unless they were executed.
 
 Each component has one Playwright spec: keyboard-only completion, a 320px container, dark theme and axe.
 
-`pnpm smoke` installs every registry item into a fresh Next.js app, then runs `tsc --noEmit` and `next build`. CI runs it.
+`pnpm smoke` installs every registry item into a fresh Next.js app, then runs `tsc --noEmit`, ESLint on the installed files and `next build`. CI runs it. Installed files carry no ESLint disable comments: a comment that names a rule the consumer's ESLint doesn't have is itself an error.
 
 ## Registry Distribution
 

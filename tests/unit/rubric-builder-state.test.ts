@@ -894,6 +894,19 @@ describe("createDraftKey", () => {
     expect(b).toMatch(/^draft-\d+$/);
     expect(a).not.toBe(b);
   });
+  // Next.js fails a build that reads a random value while it prerenders a page.
+  it("never asks for a random value on the server, and marks the keys it makes there", () => {
+    const randomUUID = vi.fn(() => "fixed-uuid");
+    vi.stubGlobal("crypto", { randomUUID });
+    vi.stubGlobal("window", undefined);
+    const keys = [createDraftKey(), createDraftKey()];
+    emptyRubricBuilderValue();
+    expect(randomUUID).not.toHaveBeenCalled();
+    expect(new Set(keys).size).toBe(2);
+    // A browser without randomUUID counts too, so the two can't share a prefix.
+    for (const key of keys) expect(key).toMatch(/^server-draft-\d+$/);
+  });
+
   it("uses randomUUID when there is one", () => {
     vi.stubGlobal("crypto", { randomUUID: () => "fixed-uuid" });
     expect(createDraftKey()).toBe("fixed-uuid");

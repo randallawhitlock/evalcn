@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useLayoutEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -2105,7 +2105,9 @@ describe("SpanAnnotator with a consumer's own submitting state", () => {
     let finish: () => void = () => {};
     function Driven() {
       const [submitting, setSubmitting] = useState(false);
-      finish = () => setSubmitting(false);
+      useLayoutEffect(() => {
+        finish = () => setSubmitting(false);
+      }, []);
       return (
         <Harness
           initial={[]}

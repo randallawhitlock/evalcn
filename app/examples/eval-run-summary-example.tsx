@@ -1,7 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
 import {
   EvalRunSummary,
   type ErroredCasePolicy,
@@ -13,6 +11,7 @@ import {
   evalRunMetadata,
   evalRunNoBaselineFixture,
 } from "../../fixtures/eval-runs";
+import { useHydrated } from "./use-hydrated";
 
 export interface EvalRunSummaryExampleProps {
   /** Container width in pixels, or null to fill the available width. */
@@ -34,8 +33,7 @@ function withDataset(baseline: EvalRun, dataset: EvalRunSummaryExampleProps["dat
 /** Renders the Eval Run Summary in the end-to-end test harness. */
 export function EvalRunSummaryExample({ width, baseline, errored, dataset }: EvalRunSummaryExampleProps) {
   // Lets tests wait for hydration before they read the page.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   const run = baseline ? evalRunFixture : evalRunNoBaselineFixture;
 

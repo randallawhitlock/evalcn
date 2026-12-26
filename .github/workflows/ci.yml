@@ -107,7 +107,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       # Installs every registry item into a fresh Next.js app, then runs
-      # tsc --noEmit and next build there.
+      # tsc --noEmit, eslint on the installed files and next build there.
       - run: pnpm smoke
       - name: pnpm smoke (src directory)
         run: pnpm smoke

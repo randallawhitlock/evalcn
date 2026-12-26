@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   getPairwiseCompletion,
@@ -16,6 +16,7 @@ import {
 } from "../../registry/evalcn/ui/review-queue";
 import { createFakeReviewBackend } from "../../fixtures/fake-review-backend";
 import type { ReviewFixtureItem } from "../../fixtures/types";
+import { useHydrated } from "./use-hydrated";
 
 export interface ReviewQueueExampleProps {
   items: readonly ReviewFixtureItem[];
@@ -70,8 +71,7 @@ export function ReviewQueueExample({
   const [presses, setPresses] = useState(0);
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   const backend = useMemo(
     () =>

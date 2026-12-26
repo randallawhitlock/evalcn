@@ -10,6 +10,7 @@ import {
   type SpanTag,
 } from "../../registry/evalcn/ui/span-annotator";
 import { spanMetadata } from "../../fixtures/spans";
+import { useHydrated } from "./use-hydrated";
 
 export interface SpanAnnotatorExampleProps {
   /** Container width in pixels, or null to fill the available width. */
@@ -72,8 +73,7 @@ export function SpanAnnotatorExample({
   }, [revise]);
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   async function handleSubmit(decision: SpanAnnotatorDecision) {
     setSubmits((current) => current + 1);

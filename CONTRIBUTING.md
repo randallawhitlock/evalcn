@@ -32,7 +32,7 @@ The site is then at `http://localhost:3000`.
 | `pnpm test` | Run the Vitest unit tests. |
 | `pnpm e2e` | Run the Playwright browser tests, one spec per component. |
 | `pnpm registry:build` | Generate the registry JSON in `public/r` with the shadcn CLI. |
-| `pnpm smoke` | Install every component into a new Next.js app, then typecheck and build it. |
+| `pnpm smoke` | Install every component into a new Next.js app, then typecheck the app, lint the components and build it. |
 
 Before you open a pull request, run `pnpm check` and the browser tests for what you changed, such as `pnpm e2e pairwise-compare`. If you changed what gets installed, run `pnpm smoke` too.
 

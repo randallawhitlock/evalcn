@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   RubricBuilder,
@@ -18,6 +18,7 @@ import {
   rubricBuilderMetadata,
   rubricTestSamples,
 } from "../../fixtures/rubric-builder";
+import { useHydrated } from "./use-hydrated";
 
 export interface RubricBuilderExampleProps {
   /** Container width in pixels, or null to fill the available width. */
@@ -50,8 +51,7 @@ export function RubricBuilderExample({
   const [saves, setSaves] = useState(0);
 
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   // onTest and testSamples go together, so they are one object.
   const testing:

@@ -171,6 +171,16 @@ function isFocusLost(): boolean {
   return !active.isConnected || active.matches(":disabled");
 }
 
+/** Focuses the control that opened something, or the item when that control is gone or disabled. */
+function focusOpener(opener: HTMLElement | null, item: HTMLElement | null) {
+  if (opener === null) return;
+  if (opener.isConnected && !opener.matches(":disabled")) {
+    opener.focus();
+  } else {
+    item?.focus();
+  }
+}
+
 // Keyed by item id in a Map or Set, never a plain object, so an id such as
 // "constructor" or "__proto__" can't collide with an inherited property.
 function withEntry<V>(
@@ -285,6 +295,8 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const [announcement, setAnnouncement] = useState<Announcement>({ text: "", key: 0 });
   const [undoRecords, setUndoRecords] = useState<readonly UndoRecord[]>([]);
   const [pending, setPending] = useState<PendingNavigation | null>(null);
+  /** The last confirmation dropped because its item stopped being active. */
+  const [dropped, setDropped] = useState<PendingNavigation | null>(null);
 
   // Async save callbacks read these, so they must see the latest commit.
   const mountedRef = useRef(false);
@@ -306,6 +318,8 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   const lastControlRef = useRef<HTMLElement | null>(null);
   const keepEditingRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  /** The dropped confirmation whose focus has been dealt with. */
+  const droppedHandledRef = useRef<PendingNavigation | null>(null);
   const previousActiveIdRef = useRef(activeId);
   const needsFocusCheckRef = useRef(false);
   const callbacksRef = useRef({
@@ -361,15 +375,25 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   // A confirmation belongs to the item it was opened on. When the active item
   // changes under it, it is dropped for good, so it can never come back later
-  // with a stale answer. Focus that it took goes back to its opener.
-  useEffect(() => {
-    if (pending === null || pending.itemId === activeId) return;
-    restoreFocusRef.current = isFocusLost() ? pending.opener : null;
+  // with a stale answer.
+  if (pending !== null && pending.itemId !== activeId) {
     setPending(null);
-  }, [pending, activeId]);
+    setDropped(pending);
+  }
+
+  // Focus that a dropped confirmation took goes back to its opener, once. React
+  // runs effects again when a hidden page is shown again, and focus must not
+  // jump then.
+  useEffect(() => {
+    if (droppedHandledRef.current === dropped) return;
+    droppedHandledRef.current = dropped;
+    if (dropped !== null && isFocusLost()) {
+      focusOpener(dropped.opener, itemRegionRef.current);
+    }
+  }, [dropped]);
 
   // The confirmation takes focus, and gives it back to the control that opened
-  // it once it closes (or to the item when that control is gone or disabled).
+  // it once it closes.
   useEffect(() => {
     if (pending !== null) {
       keepEditingRef.current?.focus();
@@ -377,12 +401,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     }
     const opener = restoreFocusRef.current;
     restoreFocusRef.current = null;
-    if (opener === null) return;
-    if (opener.isConnected && !opener.matches(":disabled")) {
-      opener.focus();
-    } else {
-      itemRegionRef.current?.focus();
-    }
+    focusOpener(opener, itemRegionRef.current);
   }, [pending]);
 
   // A toolbar button can disable itself: Next on reaching the last item, Undo

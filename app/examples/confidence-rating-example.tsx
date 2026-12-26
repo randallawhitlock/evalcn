@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   ConfidenceRating,
@@ -27,6 +27,7 @@ import {
 } from "../../fixtures/confidence";
 import type { ConfidenceQueueItem } from "../../fixtures/types";
 import { createFakeReviewBackend } from "../../fixtures/fake-review-backend";
+import { useHydrated } from "./use-hydrated";
 
 /**
  * "described" has levels with descriptions, "long" has long unbroken labels,
@@ -84,8 +85,7 @@ export function ConfidenceRatingExample({
   slow,
 }: ConfidenceRatingExampleProps) {
   // Lets tests wait for hydration before they interact with the controls.
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  const hydrated = useHydrated();
 
   return (
     <>

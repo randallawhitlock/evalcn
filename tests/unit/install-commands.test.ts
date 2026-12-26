@@ -85,8 +85,8 @@ describe("release version", () => {
     expect(packageJson.version).toBe(RELEASE_TAG.replace(/^v/, ""));
   });
 
-  it("is at the top of the changelog", () => {
-    const [, newest] = /^## (\S+)/m.exec(readFileSync("CHANGELOG.md", "utf8")) ?? [];
+  it("is the newest version in the changelog", () => {
+    const [, newest] = /^## (\d\S*)/m.exec(readFileSync("CHANGELOG.md", "utf8")) ?? [];
     expect(newest).toBe(packageJson.version);
   });
 });
