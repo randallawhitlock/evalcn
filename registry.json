@@ -1,7 +1,7 @@
 {
   "$schema": "https://ui.shadcn.com/schema/registry.json",
   "name": "evalcn",
-  "homepage": "https://github.com/randallawhitlock/evalcn",
+  "homepage": "https://evalcn.vercel.app",
   "items": [
     {
       "name": "pairwise-compare",
