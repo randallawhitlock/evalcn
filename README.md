@@ -2,6 +2,8 @@
 
 evalcn is a set of accessible React components for LLM evaluation and human review: comparing responses, scoring them against a rubric, tagging text and showing results. You install them with the shadcn CLI, which copies the source into your project, so the code is yours to edit.
 
+See them working at **[evalcn.vercel.app](https://evalcn.vercel.app)**.
+
 It's still in preview, and a component's API may change before 1.0. The [changelog](CHANGELOG.md) says what changed.
 
 ## Install
@@ -36,24 +38,24 @@ What to expect:
 
 | Component | What it's for | Install |
 | --- | --- | --- |
-| Pairwise Compare | Pick the better of two responses, with differences highlighted, your own questions and a rationale. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare` |
-| Rubric Scorer | Score a response against a rubric, with a weighted overall score. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/rubric-scorer` |
-| Review Queue | Work through a list of items one at a time, with skip, flags and undo. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/review-queue` |
-| Human Review Workbench | Review pairs and rubric items in one queue. Includes Review Queue, Pairwise Compare and Rubric Scorer. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/human-review-workbench` |
-| Eval Matrix | Show scores for every model and test case in a table. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/eval-matrix` |
-| Model Leaderboard | List models by the ranks you give them, with confidence intervals and sample counts. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/model-leaderboard` |
-| Span Annotator | Tag parts of a response, such as an unsupported claim. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/span-annotator` |
-| Score Delta | Show how a metric changed from its baseline, in words. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/score-delta` |
-| Expected / Actual | Compare an expected JSON value with the actual one, field by field. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/expected-actual` |
-| Confidence Rating | Ask reviewers how sure they are of their own judgment. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/confidence-rating` |
-| Rubric Builder | Write or revise a rubric, and see which changes affect saved scores. Includes Rubric Scorer. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/rubric-builder` |
-| Eval Run Summary | Sum up one evaluation run, with an optional baseline to compare it with. Includes Score Delta. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/eval-run-summary` |
+| [Pairwise Compare](https://evalcn.vercel.app/docs/pairwise-compare) | Pick the better of two responses, with differences highlighted, your own questions and a rationale. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare` |
+| [Rubric Scorer](https://evalcn.vercel.app/docs/rubric-scorer) | Score a response against a rubric, with a weighted overall score. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/rubric-scorer` |
+| [Review Queue](https://evalcn.vercel.app/docs/review-queue) | Work through a list of items one at a time, with skip, flags and undo. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/review-queue` |
+| [Human Review Workbench](https://evalcn.vercel.app/docs/human-review-workbench) | Review pairs and rubric items in one queue. Includes Review Queue, Pairwise Compare and Rubric Scorer. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/human-review-workbench` |
+| [Eval Matrix](https://evalcn.vercel.app/docs/eval-matrix) | Show scores for every model and test case in a table. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/eval-matrix` |
+| [Model Leaderboard](https://evalcn.vercel.app/docs/model-leaderboard) | List models by the ranks you give them, with confidence intervals and sample counts. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/model-leaderboard` |
+| [Span Annotator](https://evalcn.vercel.app/docs/span-annotator) | Tag parts of a response, such as an unsupported claim. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/span-annotator` |
+| [Score Delta](https://evalcn.vercel.app/docs/score-delta) | Show how a metric changed from its baseline, in words. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/score-delta` |
+| [Expected / Actual](https://evalcn.vercel.app/docs/expected-actual) | Compare an expected JSON value with the actual one, field by field. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/expected-actual` |
+| [Confidence Rating](https://evalcn.vercel.app/docs/confidence-rating) | Ask reviewers how sure they are of their own judgment. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/confidence-rating` |
+| [Rubric Builder](https://evalcn.vercel.app/docs/rubric-builder) | Write or revise a rubric, and see which changes affect saved scores. Includes Rubric Scorer. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/rubric-builder` |
+| [Eval Run Summary](https://evalcn.vercel.app/docs/eval-run-summary) | Sum up one evaluation run, with an optional baseline to compare it with. Includes Score Delta. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/eval-run-summary` |
 
-The full docs have a live example, every prop and the known limitations of each component. They aren't online yet. Until they are, clone this repository, run `pnpm install` and `pnpm dev`, and open `http://localhost:3000`.
+Each name links to its docs page, with a live example, every prop, the keyboard keys and the known limitations.
 
 ## Example
 
-Your app holds the reviewer's answers and saves the decision. Pairwise Compare shows the pair and tells you what the reviewer did.
+Your app holds the reviewer's answers and saves the decision. Pairwise Compare shows the pair and tells you what the reviewer did. The other components' examples are on their docs pages.
 
 ```tsx
 "use client";
@@ -111,72 +113,6 @@ export function ReviewScreen({ pair, saveDecision }: ReviewProps) {
 - **Key components by item id.** When a new item takes the place of the last one, reset the answers you hold and give the component, or whatever holds its state, the item's id as its `key`. Otherwise answers can carry over.
 - **Don't nest forms.** Pairwise Compare, Rubric Scorer, Confidence Rating, Span Annotator and Rubric Builder each render their own `<form>` by default. To put one inside a form of yours, set `mode="embedded"`. Review Queue and Human Review Workbench always render the form, so they can't go inside another one.
 - **Treat model output as untrusted.** The components show it as plain text and never parse it as HTML. Do the same in anything you render yourself, such as Review Queue's `renderItem`.
-
-## More about Pairwise Compare
-
-- The preference is `a`, `b`, `tie` or `neither`, and `null` before the reviewer chooses.
-- The rationale is optional unless you set `requireRationale`.
-- `criteria` adds your own questions about the pair, answered with the same four choices.
-- `mode="embedded"` leaves out the form and the submit button, so you can list many pairs under one button of yours. `getPairwiseCompletion` and `getPairwiseDecision` tell you what's missing and build each decision.
-- `showDiff` highlights the text that differs and gives it a dotted underline, with a note that differences do not indicate correctness.
-  - Up to 20,000 characters in both responses together (`DIFF_WORD_LIMIT`), it compares word by word.
-  - Up to 200,000 characters (`DIFF_LINE_LIMIT`), it compares line by line and says so.
-  - Above that, it doesn't compare. Each comparison also has a limit of 50 ms (`DIFF_TIMEOUT_MS`). When differences aren't shown, the reviewer sees the original text and a notice.
-- `onSubmit` may return a promise. While it's pending, more submits are ignored. If it rejects, an error appears and the reviewer can try again.
-- Ctrl+Enter or Cmd+Enter submits from inside the form.
-- Each decision carries the ids of both responses, as `responseAId` and `responseBId`.
-
-## More about Review Queue
-
-Review Queue takes a reviewer through a list of items. You pass the items, the active id, the status of each item and the flagged ids, and the queue calls you back when something changes. It draws each item with your `renderItem`, so it works with any kind of item, including Pairwise Compare or Rubric Scorer in embedded mode.
-
-The queue has no `mode` prop, because it always owns the one `<form>` and the save button. Use the embedded mode of any component you put inside it.
-
-```tsx
-"use client";
-
-import { useState } from "react";
-
-import { ReviewQueue, type ReviewStatuses } from "@/components/evalcn/review-queue";
-
-interface Ticket {
-  id: string;
-  summary: string;
-}
-
-export function TicketReview({
-  tickets,
-  saveReview,
-}: {
-  tickets: readonly Ticket[];
-  saveReview: (ticketId: string) => Promise<void>;
-}) {
-  const [activeId, setActiveId] = useState<string | null>(tickets[0]?.id ?? null);
-  const [statuses, setStatuses] = useState<ReviewStatuses>({});
-
-  return (
-    <ReviewQueue
-      label="Ticket review"
-      items={tickets}
-      activeId={activeId}
-      onActiveIdChange={(id) => setActiveId(id)}
-      statuses={statuses}
-      renderItem={(ticket) => <p>{ticket.summary}</p>}
-      getCompletion={() => ({ complete: true })}
-      onComplete={async (ticket) => {
-        await saveReview(ticket.id);
-        setStatuses((current) => ({ ...current, [ticket.id]: "completed" }));
-      }}
-    />
-  );
-}
-```
-
-- Flags and skipping are off until you pass `flagged` with `onFlaggedChange`, and `onSkip`. A flag is separate from an item's status.
-- If `onComplete` rejects, the draft and the active item stay put so the reviewer can try again.
-- Ctrl+Enter or Cmd+Enter saves the item. Single-key shortcuts are off unless you set `shortcuts`.
-
-The docs page at `/docs/review-queue` covers every prop.
 
 ## Data
 
