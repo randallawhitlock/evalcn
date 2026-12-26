@@ -27,7 +27,8 @@
 #   EVALCN_SMOKE_SITE=           The address of the live site, such as
 #                                https://evalcn.vercel.app. Check that it serves
 #                                the registry checked out here, then install
-#                                each item from it, without --overwrite.
+#                                each item from it as @evalcn/<name>, without
+#                                --overwrite, the way the README describes.
 #   EVALCN_SMOKE_KEEP=1          Keep the temporary directory for inspection.
 
 set -euo pipefail
@@ -39,6 +40,7 @@ readonly READY_TIMEOUT_SECONDS=90
 # How long the live site gets to finish deploying a change that just merged.
 readonly DEPLOY_TIMEOUT_SECONDS=300
 readonly GITHUB_REPO="randallawhitlock/evalcn"
+readonly NAMESPACE="@evalcn"
 readonly RETRY_SECONDS=15
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -334,11 +336,14 @@ fi
 [ -f "$APP_DIR/components.json" ] || fail "components.json is missing"
 
 step "4/7 Install every registry item with shadcn add"
+if [ -n "$LIVE_SITE" ]; then
+  (cd "$APP_DIR" && shadcn registry add "$NAMESPACE=$REGISTRY_BASE/{name}.json")
+fi
 for name in "${ITEMS[@]}"; do
   if [ -n "$GITHUB_REF_TO_TEST" ]; then
     add_as_documented "$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
   elif [ -n "$LIVE_SITE" ]; then
-    add_as_documented "$REGISTRY_BASE/$name.json"
+    add_as_documented "$NAMESPACE/$name"
   else
     printf -- '--- shadcn add %s\n' "$REGISTRY_BASE/$name.json"
     (cd "$APP_DIR" && shadcn add "$REGISTRY_BASE/$name.json" --yes --overwrite)
