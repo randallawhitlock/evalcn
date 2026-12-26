@@ -35,7 +35,13 @@ export async function generateMetadata({
   const { slug } = await params;
   const doc = getComponentDoc(slug);
 
-  return doc ? { title: doc.title, description: doc.summary } : {};
+  return doc
+    ? {
+        title: doc.title,
+        description: doc.summary,
+        alternates: { canonical: `/docs/${slug}` },
+      }
+    : {};
 }
 
 const sections = [

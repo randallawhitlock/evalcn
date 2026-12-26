@@ -4,6 +4,8 @@ import {
   Atkinson_Hyperlegible_Mono,
   Atkinson_Hyperlegible_Next,
 } from "next/font/google";
+import { SITE_DESCRIPTION, SITE_URL } from "@/components/docs/site";
+
 import "./globals.css";
 
 // Next.js has no fallback metrics for these families, so it cannot generate
@@ -34,12 +36,15 @@ const archivo = Archivo({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "evalcn",
     template: "%s | evalcn",
   },
-  description:
-    "Accessible React components for LLM evaluation and human review.",
+  description: SITE_DESCRIPTION,
+  // Next.js fills in each page's own title and description.
+  openGraph: { siteName: "evalcn", type: "website" },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

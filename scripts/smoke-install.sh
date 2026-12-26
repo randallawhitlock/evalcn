@@ -24,16 +24,20 @@
 #                                from the local server. Check out the same ref
 #                                first: the installed files are checked against
 #                                the local registry.json.
+#   EVALCN_SMOKE_SITE=           The address of the live site, such as
+#                                https://evalcn.vercel.app. Check that it serves
+#                                the registry checked out here, then install
+#                                each item from it, without --overwrite.
 #   EVALCN_SMOKE_KEEP=1          Keep the temporary directory for inspection.
 
 set -euo pipefail
 
 readonly CREATE_NEXT_APP_VERSION="16.5.3"
-# When you change this, check that the CLI still asks "Would you like to overwrite": add_from_github looks for that text.
+# When you change this, check that the CLI still asks "Would you like to overwrite": add_as_documented looks for that text.
 readonly SHADCN_VERSION="4.24.0"
 readonly READY_TIMEOUT_SECONDS=90
 readonly GITHUB_REPO="randallawhitlock/evalcn"
-readonly GITHUB_RETRY_SECONDS=15
+readonly RETRY_SECONDS=15
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
@@ -41,7 +45,8 @@ readonly TEMPLATE_DIR="$REPO_ROOT/scripts/smoke"
 readonly BUILT_REGISTRY="$REPO_ROOT/public/r/registry.json"
 
 readonly REGISTRY_PORT="${EVALCN_SMOKE_PORT:-3000}"
-readonly REGISTRY_BASE="http://localhost:${REGISTRY_PORT}/r"
+readonly LIVE_SITE="${EVALCN_SMOKE_SITE:-}"
+readonly REGISTRY_BASE="${LIVE_SITE:-http://localhost:${REGISTRY_PORT}}/r"
 readonly STUB_PORT="$((REGISTRY_PORT + 1))"
 readonly SRC_DIR="${EVALCN_SMOKE_SRC_DIR:-0}"
 readonly OFFLINE_INIT="${EVALCN_SMOKE_OFFLINE_INIT:-0}"
@@ -133,10 +138,9 @@ shadcn() {
 
 # Installs one item the way the docs say to, so without --overwrite. The CLI
 # asks before it replaces a file that differs, and exits 0 when nobody answers,
-# so that question counts as a failure here. GitHub serves the files without a
-# login and can refuse a request now and then, so a failed install gets one
-# more try.
-add_from_github() {
+# so that question counts as a failure here. The files come over the internet and
+# GitHub can refuse a request now and then, so a failed install gets one more try.
+add_as_documented() {
   local address="$1" log="$WORK_DIR/shadcn-add.log" attempt
   for attempt in 1 2; do
     printf -- '--- shadcn add %s\n' "$address"
@@ -147,11 +151,11 @@ add_from_github() {
       return 0
     fi
     if [ "$attempt" = "1" ]; then
-      printf 'That failed. Trying once more in %ss.\n' "$GITHUB_RETRY_SECONDS"
-      sleep "$GITHUB_RETRY_SECONDS"
+      printf 'That failed. Trying once more in %ss.\n' "$RETRY_SECONDS"
+      sleep "$RETRY_SECONDS"
     fi
   done
-  fail "shadcn add $address failed twice; the item may be missing at that ref, or GitHub refused the request"
+  fail "shadcn add $address failed twice; the item may be missing there, or the server refused the request"
 }
 
 if [ "$SRC_DIR" = "1" ]; then
@@ -177,7 +181,10 @@ if [ -n "$GITHUB_REF_TO_TEST" ] &&
   printf '[smoke] Warning: %s is not the commit checked out here, so the file checks may not match.\n' \
     "$GITHUB_REF_TO_TEST" >&2
 fi
-assert_port_free "$REGISTRY_PORT"
+if [ -n "$LIVE_SITE" ] && [ -n "$GITHUB_REF_TO_TEST" ]; then
+  fail "set EVALCN_SMOKE_SITE or EVALCN_SMOKE_GITHUB_REF, not both"
+fi
+[ -n "$LIVE_SITE" ] || assert_port_free "$REGISTRY_PORT"
 if [ "$OFFLINE_INIT" = "1" ]; then
   assert_port_free "$STUB_PORT"
 fi
@@ -185,17 +192,24 @@ WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/evalcn-smoke.XXXXXX")"
 readonly APP_DIR="$WORK_DIR/smoke-app"
 printf 'Working directory: %s\n' "$WORK_DIR"
 
-step "1/7 Build the registry and site, then serve them on port $REGISTRY_PORT"
-(cd "$REPO_ROOT" && pnpm build)
+if [ -n "$LIVE_SITE" ]; then
+  step "1/7 Build the registry, to compare with the live site"
+  (cd "$REPO_ROOT" && pnpm registry:build)
+else
+  step "1/7 Build the registry and site, then serve them on port $REGISTRY_PORT"
+  (cd "$REPO_ROOT" && pnpm build)
+fi
 [ -f "$BUILT_REGISTRY" ] || fail "$BUILT_REGISTRY was not generated"
 
-set -m
-(cd "$REPO_ROOT" && PORT="$REGISTRY_PORT" exec pnpm start) \
-  >"$WORK_DIR/registry-server.log" 2>&1 &
-SERVER_PID=$!
-set +m
-wait_for_url "$REGISTRY_BASE/registry.json" "$SERVER_PID"
-printf 'Registry is up at %s/registry.json\n' "$REGISTRY_BASE"
+if [ -z "$LIVE_SITE" ]; then
+  set -m
+  (cd "$REPO_ROOT" && PORT="$REGISTRY_PORT" exec pnpm start) \
+    >"$WORK_DIR/registry-server.log" 2>&1 &
+  SERVER_PID=$!
+  set +m
+  wait_for_url "$REGISTRY_BASE/registry.json" "$SERVER_PID"
+  printf 'Registry is up at %s/registry.json\n' "$REGISTRY_BASE"
+fi
 
 ITEMS_TEXT="$(node -e '
   const registry = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
@@ -212,6 +226,16 @@ for name in "${ITEMS[@]}"; do
   [ -f "$TEMPLATE_DIR/$name.tsx" ] ||
     fail "registry item \"$name\" has no smoke template at scripts/smoke/$name.tsx"
 done
+
+if [ -n "$LIVE_SITE" ]; then
+  for name in registry "${ITEMS[@]}"; do
+    curl -fsS --retry 3 -o "$WORK_DIR/live.json" "$REGISTRY_BASE/$name.json" ||
+      fail "$REGISTRY_BASE/$name.json did not load"
+    cmp -s "$WORK_DIR/live.json" "$REPO_ROOT/public/r/$name.json" ||
+      fail "$REGISTRY_BASE/$name.json differs from this checkout; the site may not have deployed the newest main"
+  done
+  printf 'The live registry matches this checkout.\n'
+fi
 
 step "2/7 Create a Next.js $CREATE_NEXT_APP_VERSION app ($SRC_DIR_FLAG)"
 (
@@ -305,7 +329,9 @@ fi
 step "4/7 Install every registry item with shadcn add"
 for name in "${ITEMS[@]}"; do
   if [ -n "$GITHUB_REF_TO_TEST" ]; then
-    add_from_github "$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
+    add_as_documented "$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
+  elif [ -n "$LIVE_SITE" ]; then
+    add_as_documented "$REGISTRY_BASE/$name.json"
   else
     printf -- '--- shadcn add %s\n' "$REGISTRY_BASE/$name.json"
     (cd "$APP_DIR" && shadcn add "$REGISTRY_BASE/$name.json" --yes --overwrite)

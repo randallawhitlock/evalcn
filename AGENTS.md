@@ -366,6 +366,8 @@ Each component has one Playwright spec: keyboard-only completion, a 320px contai
 
 `pnpm smoke` installs every registry item into a fresh Next.js app, then runs `tsc --noEmit`, ESLint on the installed files and `next build`. CI runs it. Installed files carry no ESLint disable comments: a comment that names a rule the consumer's ESLint doesn't have is itself an error.
 
+The docs site is `https://evalcn.vercel.app`. Vercel deploys `main` to it. `SITE_URL` in `components/docs/site.ts` holds the address. Once a week, `.github/workflows/live-site.yml` checks that the site serves the registry on `main` and that every item installs from it.
+
 ## Registry Distribution
 
 Every published component must have a corresponding registry.json entry.
