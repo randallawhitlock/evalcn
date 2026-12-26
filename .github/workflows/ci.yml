@@ -1,129 +1,28 @@
-name: CI
-
+name: CI diag
 on:
-  pull_request:
   push:
-    branches: [main]
-  workflow_dispatch:
-
+    branches: ["claude/ci-diag-webkit-scroll-1798262354"]
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
-    name: Typecheck, lint, test and build
+  webkit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      # Installs the pnpm version pinned by "packageManager" in package.json.
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-      # Builds the shadcn registry (public/r) and then the Next.js site.
-      - run: pnpm build
-
-  audit:
-    name: Dependency audit
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-
-      # Fails on any high or critical advisory, dev tooling included, so a
-      # cleared audit stays cleared. Reads only the lockfile; no install.
-      - run: pnpm audit --audit-level=high
-
-  e2e:
-    name: End-to-end tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
     env:
-      # Runs every spec in Chromium, Firefox and WebKit.
       PLAYWRIGHT_ALL_BROWSERS: "1"
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: pnpm/action-setup@v6
-
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      # With CI set, playwright.config.ts builds the site and serves the
-      # production build.
-      - run: pnpm e2e
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 14
-
-  smoke:
-    name: Registry install smoke test
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      # Installs every registry item into a fresh Next.js app, then runs
-      # tsc --noEmit, eslint on the installed files and next build there.
-      - run: pnpm smoke
-      - name: pnpm smoke (src directory)
-        run: pnpm smoke
-        env:
-          EVALCN_SMOKE_SRC_DIR: "1"
-      # The documented install, straight from GitHub at the commit being built.
-      # On main only, so a pull request doesn't fail when GitHub refuses a
-      # download.
-      - name: pnpm smoke (install from GitHub)
-        if: github.event_name == 'push'
-        run: pnpm smoke
-        env:
-          EVALCN_SMOKE_GITHUB_REF: ${{ github.sha }}
-      - name: pnpm smoke (install from GitHub, src directory)
-        if: github.event_name == 'push'
-        run: pnpm smoke
-        env:
-          EVALCN_SMOKE_GITHUB_REF: ${{ github.sha }}
-          EVALCN_SMOKE_SRC_DIR: "1"
+      - run: pnpm exec playwright install --with-deps webkit
+      - run: pnpm e2e tests/e2e/zz-diag.spec.ts --project=webkit --retries=0 --repeat-each=80 --workers=6 --reporter=list --trace off > /tmp/o.log 2>&1 || true
+      - run: |
+          grep -oE "DIAG .*" /tmp/o.log | sed -E 's/after=([0-9]+)ms/\1/' | sort | uniq -c | sort -rn | head -40
+          for t in measure before after; do echo "RESULT $t ok=$(grep -cE "✓.*› $t" /tmp/o.log) bad=$(grep -cE "✘.*› $t" /tmp/o.log)"; done
+          tail -4 /tmp/o.log
