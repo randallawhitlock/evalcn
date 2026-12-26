@@ -36,19 +36,19 @@ What to expect:
 
 ### Use a shorter name
 
-You can set up `@evalcn` once per project:
+You can set up `@evalcn` once per project. Run this in the folder that has your `components.json`:
 
 ```bash
 pnpm dlx shadcn@4.24.0 registry add "@evalcn=https://evalcn.vercel.app/r/{name}.json"
 ```
 
-That adds a line to your `components.json`. After that, a component's name is enough:
+That adds the address to your `components.json`. If `@evalcn` is already set there, the command leaves it as it is, so change an old address by hand. After that, a component's name is enough:
 
 ```bash
 pnpm dlx shadcn@4.24.0 add @evalcn/pairwise-compare
 ```
 
-This way you don't need Git. It installs what's on the docs site, which is the current code on `main`, so to pin a release, use the GitHub address with a tag.
+This way you don't need Git. It installs what's on the docs site, which is the current code on `main`. The short name can't be pinned, and a tag added to the address in `components.json` is ignored. To pin a release, use the GitHub address with a tag.
 
 ## Components
 
