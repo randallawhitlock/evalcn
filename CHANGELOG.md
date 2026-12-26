@@ -2,7 +2,7 @@
 
 0.8.0 is the first tagged release. Versions before it were never tagged, so their numbers only mark when each component was added. Most fixes from that time are only in the git history. The main ones that could have affected saved data are listed under 0.8.0.
 
-## Unreleased
+## 0.9.0
 
 ### Fixed
 
