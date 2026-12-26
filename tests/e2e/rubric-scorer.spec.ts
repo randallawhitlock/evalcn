@@ -360,7 +360,8 @@ test.describe("Rubric Scorer", () => {
     await gotoExample(page, { fixture: "optional-number", after: "slow" });
     const submit = page.getByRole("button", { name: "Submit scores" });
     await submit.focus();
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    // WebKit scrolls to a focused control a few milliseconds later.
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await page.keyboard.press("Enter");
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByTestId("submitted")).not.toHaveText("null");
