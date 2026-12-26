@@ -54,7 +54,9 @@ Releases: v0.1 preview (Pairwise Compare), v0.2 Rubric Scorer, v0.3 public launc
 
 Backlog wave, approved 2026-12-12: 7. score-delta, 8. expected-actual, 9. rubric-builder (block), 10. confidence-rating, 11. eval-run-summary (block).
 
-Do not implement future components prematurely. Backlog components (Response Feedback, Multi-response Compare and others in the project packet) are not started without the owner's go-ahead.
+Approved 2026-12-26: 12. response-feedback, for v0.10.
+
+Do not implement future components prematurely. Backlog components (Multi-response Compare and others in the project packet) are not started without the owner's go-ahead.
 
 ### Shared API conventions
 
@@ -200,6 +202,15 @@ Missing data is `null`, never `0`, `""` or `NaN`, in every component. Missing va
 - When the total cases differ between run and baseline, a visible note says the figures cover different cases.
 - Verdict words describe direction only. The block makes no significance claim.
 
+**Response Feedback.** A judgment component for a reviewer's thumbs up or down on one response, with reasons after a thumbs down.
+
+- The verdict is `"good"`, `"bad"`, or `null` while nothing is picked. Native radios with visible words, no single-key shortcuts. It never saves on the first click.
+- The consumer supplies the reasons, each with a unique, non-empty `id` and a non-empty `label`. The reason rule is `"off"`, `"optional"` (default) or `"required"`. Required means at least one picked reason, never only a comment. A required rule without a `reasons` prop must fail to compile.
+- Reasons and the comment show only after a thumbs down. Changing the verdict keeps them in the value. A `"good"` decision never carries them.
+- The decision is `{ responseId, verdict: "good" }` or `{ responseId, verdict: "bad", reasonIds?, comment? }`. `reasonIds` follows the order of the consumer's list. It is absent when reasons weren't asked for (rule `"off"`, or no list), and `[]` when they were and none was picked. The comment is trimmed, and present only when non-empty and the rule isn't `"off"`.
+- A new `responseId` resets the component's own state. A save that settles late never shows its result on another response.
+- Reject: a blank `responseId`, an unknown rule or verdict, a `reasons` that isn't an array, a required rule with no reasons, blank or duplicate reason ids, blank labels, a malformed value, a picked id that isn't in the list.
+
 ## Architecture
 
 Installable component source belongs in registry/evalcn/.
@@ -241,6 +252,7 @@ Approved additional component dependencies:
 - Rubric Builder: none
 - Confidence Rating: none
 - Eval Run Summary: none
+- Response Feedback: none
 
 Use native HTML tables before introducing TanStack Table.
 
