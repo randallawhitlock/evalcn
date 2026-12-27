@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19, strict TypeScript, Next.js 15 App Router, Tailwind CSS v4 with shadcn tokens, Vitest with Testing Library and jest-axe, Playwright with @axe-core/playwright, shadcn CLI 4.24, pnpm.
 
-**Spec:** `AGENTS.md` ("Eval Matrix" and "Model Leaderboard" under Fixed requirements) and WP-4 and WP-5 in Part A of `docs/superpowers/plans/2026-12-09-chatcn-informed-roadmap.md`. AGENTS.md wins any disagreement.
+**Spec:** `AGENTS.md` ("Eval Matrix" and "Model Leaderboard" under Fixed requirements) and WP-4 and WP-5 in Part A of `docs/superpowers/plans/2026-12-09-roadmap.md`. AGENTS.md wins any disagreement.
 
 ## Global Constraints
 
@@ -26,7 +26,7 @@
 - Each component has one Playwright spec: keyboard-only use, a 320px container, dark theme and axe. `pnpm smoke` needs `scripts/smoke/<item>.tsx` importing `@/registry/evalcn/ui/<item>`.
 - Synthetic fixtures say plainly that the scores are invented and are not benchmark results.
 - Registry JSON is generated with `shadcn build`; `public/r/` is never edited or committed.
-- Clean room: no chatcn source, prose, demo content or fixtures.
+- No third-party source, prose, demo content or fixtures.
 - Written copy reads like a person talking: plain words, no stock phrases.
 
 ## Review Focus

@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19, strict TypeScript, Next.js 15 App Router, Tailwind CSS v4 with shadcn tokens, Vitest with Testing Library and jest-axe, Playwright with @axe-core/playwright, shadcn CLI 4.24, pnpm.
 
-**Spec:** `AGENTS.md` (binding) and Part A of `docs/superpowers/plans/2026-12-09-chatcn-informed-roadmap.md` (WP-2 and WP-3). AGENTS.md wins any disagreement.
+**Spec:** `AGENTS.md` (binding) and Part A of `docs/superpowers/plans/2026-12-09-roadmap.md` (WP-2 and WP-3). AGENTS.md wins any disagreement.
 
 ## Global Constraints
 
@@ -25,7 +25,7 @@
 - `pnpm smoke` installs every registry item into a fresh Next.js app and needs a template at `scripts/smoke/<item>.tsx` that imports `@/registry/evalcn/ui/<item>`.
 - Registry JSON is generated with `shadcn build`. `public/r/` is never edited or committed.
 - Synthetic fixtures say they are synthetic. No fabricated benchmark results.
-- Clean room: no chatcn source, prose, demo content or fixtures.
+- No third-party source, prose, demo content or fixtures.
 - Written copy in docs and UI reads like a person talking: plain words, no stock phrases.
 
 ## Review Focus
@@ -52,7 +52,7 @@
 | --- | --- |
 | `registry/evalcn/ui/review-queue.tsx` (modify) | Undo target recheck, consumer-move epoch, re-announced messages. |
 | `tests/unit/review-queue.test.tsx` (modify) | Tests for the three fixes. |
-| `docs/superpowers/plans/2026-12-09-chatcn-informed-roadmap.md` (modify) | Advance rule and draft protection lines in "Decisions this plan fixes". |
+| `docs/superpowers/plans/2026-12-09-roadmap.md` (modify) | Advance rule and draft protection lines in "Decisions this plan fixes". |
 | `registry/evalcn/ui/human-review-workbench.tsx` (create) | The block: types, pure helpers, component. |
 | `tests/unit/human-review-workbench.test.tsx` (create) | Helper and behavior tests. |
 | `tests/unit/human-review-workbench.types.test.tsx` (create) | Compile-time prop contract. |
@@ -77,7 +77,7 @@
 
 **Files:**
 - Modify: `registry/evalcn/ui/review-queue.tsx` (the `useLayoutEffect` that syncs refs near line 277; `resolveIntent` case `"undo"` near line 449; `undoLast` near line 562; the `announcement` state and the polite live region near line 928)
-- Modify: `docs/superpowers/plans/2026-12-09-chatcn-informed-roadmap.md` ("Decisions this plan fixes")
+- Modify: `docs/superpowers/plans/2026-12-09-roadmap.md` ("Decisions this plan fixes")
 - Modify: `app/docs/content.tsx` (the Review Queue usage note that begins "`onComplete` receives the item it was started for")
 - Test: `tests/unit/review-queue.test.tsx`
 
@@ -202,7 +202,7 @@ Run: `pnpm check`
 Expected: typecheck, lint, all unit tests and the registry build pass.
 
 ```bash
-git add registry/evalcn/ui/review-queue.tsx tests/unit/review-queue.test.tsx docs/superpowers/plans/2026-12-09-chatcn-informed-roadmap.md app/docs/content.tsx
+git add registry/evalcn/ui/review-queue.tsx tests/unit/review-queue.test.tsx docs/superpowers/plans/2026-12-09-roadmap.md app/docs/content.tsx
 git commit -m "fix(review-queue): stop advance after consumer moves, recheck undo target, re-announce repeats"
 ```
 

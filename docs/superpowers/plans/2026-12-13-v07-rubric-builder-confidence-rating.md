@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Everything in the v0.6 plan's Global Constraints applies here too (`docs/superpowers/plans/2026-12-13-v06-score-delta-expected-actual.md`): file headers, no dependencies, `null` for missing, explicit rejection, visible words, `@container`, Playwright rules, smoke, generated registry JSON, synthetic fixtures, en-US number grouping in copy, docs navigation, clean room, copy.
+- Everything in the v0.6 plan's Global Constraints applies here too (`docs/superpowers/plans/2026-12-13-v06-score-delta-expected-actual.md`): file headers, no dependencies, `null` for missing, explicit rejection, visible words, `@container`, Playwright rules, smoke, generated registry JSON, synthetic fixtures, en-US number grouping in copy, docs navigation, no third-party content, copy.
 - Shared judgment props are exactly `mode?: "form" | "embedded"`, `value`, `onValueChange`, `disabled`, `submitting` (form), `showValidation` (embedded), `onSubmit` (form), `onError` (form). Mode-only props are `never` in the other mode. Model the union on `RubricScorerFormProps` / `RubricScorerEmbeddedProps` in `registry/evalcn/ui/rubric-scorer.tsx`.
 - Decision helpers return `null` when the value isn't complete, as `getRubricScorerDecision` does.
 - `onError` is called after the component has settled its own submit state. If it throws, report with `globalThis.reportError` (falling back to `console.error`), as Rubric Scorer does.
