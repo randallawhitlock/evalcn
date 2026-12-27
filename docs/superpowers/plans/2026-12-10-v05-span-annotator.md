@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19, strict TypeScript, Next.js 15 App Router, Tailwind CSS v4 with shadcn tokens, `Intl.Segmenter` (native), Vitest with Testing Library and jest-axe, Playwright with @axe-core/playwright, shadcn CLI 4.24, pnpm.
 
-**Spec:** `AGENTS.md` ("Span Annotator" under Fixed requirements, the shared API conventions, Accessibility and Security) and WP-6 in Part A of `docs/superpowers/plans/2026-12-09-chatcn-informed-roadmap.md`. AGENTS.md wins any disagreement.
+**Spec:** `AGENTS.md` ("Span Annotator" under Fixed requirements, the shared API conventions, Accessibility and Security) and WP-6 in Part A of `docs/superpowers/plans/2026-12-09-roadmap.md`. AGENTS.md wins any disagreement.
 
 ## Global Constraints
 
@@ -27,7 +27,7 @@
 - One Playwright spec: keyboard-only completion, a 320px container, dark theme and axe. `pnpm smoke` needs `scripts/smoke/span-annotator.tsx`.
 - Synthetic fixtures say plainly that the responses and tags are invented.
 - Registry JSON is generated with `shadcn build`. `public/r/` is never edited or committed.
-- Clean room: no chatcn source, prose, demo content or fixtures.
+- No third-party source, prose, demo content or fixtures.
 - Written copy reads like a person talking: plain words, no stock phrases.
 
 ## Review Focus

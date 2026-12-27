@@ -14,7 +14,7 @@ Also on 2026-12-13, the owner ruled on findings 6 to 18 of the first external re
 
 All six roadmap components (Pairwise Compare, Rubric Scorer, Review Queue, Eval Matrix, Model Leaderboard, Span Annotator) and the Human Review Workbench block are built and merged, and main is green. AGENTS.md says backlog components aren't started without the owner's go-ahead. This document is that go-ahead for five of them. It also specifies each one well enough that every component can go to an implementer as one work package and one pull request.
 
-The five, in build order, come from WP-7 in `docs/superpowers/plans/2026-12-09-chatcn-informed-roadmap.md`:
+The five, in build order, come from WP-7 in `docs/superpowers/plans/2026-12-09-roadmap.md`:
 
 | Order | Item | Registry name | Type | Release |
 | --- | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Response Feedback (thumbs up or down with reasons) was the alternative to Eval R
 ## Goals
 
 - Five independently installable registry items, each through the 10-point release checklist in AGENTS.md.
-- Each one follows evalcn's integrity rules more strictly than the commercial kit it was inspired by (see `docs/research/2026-12-09-chatcn-teardown.md`, clean room).
+- Each one follows evalcn's integrity rules.
 - AGENTS.md gains fixed requirements and a dependency line for each of the five before implementation starts, so implementers build against binding rules, not this document alone.
 
 ## Non-goals
@@ -38,7 +38,7 @@ Response Feedback (thumbs up or down with reasons) was the alternative to Eval R
 - Adding Confidence Rating to the Human Review Workbench. The Workbench's item kinds are fixed (pair, rubric). Adding confidence is a follow-up for the owner to pick.
 - History sparklines, charts or trend lines (no charting library, and AGENTS.md rules out charting dependencies).
 - Order-insensitive array matching in Expected / Actual (first release compares arrays by index; see its section).
-- Live run progress (chatcn's eval-run-progress) and per-case improved/regressed splits (experiment-summary). Both need case-level data and are separate backlog items.
+- Live run progress (eval-run-progress) and per-case improved/regressed splits (experiment-summary). Both need case-level data and are separate backlog items.
 - Response Feedback, Multi-response Compare, confusion matrix, calibration chart, run diff.
 
 ## Anti-goals (a failure even if it works)
@@ -334,7 +334,7 @@ A weight change counts as breaking even on a criterion with no mapping, which ca
 
 ## 4. Confidence Rating (`confidence-rating`)
 
-**What it is.** A small judgment component for a reviewer's confidence in their **own** judgment, with an optional reason. It's built mainly to sit in embedded mode beside Pairwise Compare or Rubric Scorer inside a Review Queue item. It does not mark a model's uncertainty, which is chatcn's "low confidence" and a different job.
+**What it is.** A small judgment component for a reviewer's confidence in their **own** judgment, with an optional reason. It's built mainly to sit in embedded mode beside Pairwise Compare or Rubric Scorer inside a Review Queue item. It does not mark a model's uncertainty, which is a different job.
 
 **Files.** `confidence-rating-state.ts`, `confidence-rating.tsx`.
 

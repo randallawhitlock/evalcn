@@ -138,6 +138,10 @@ All fixtures in `fixtures/` are synthetic and labeled as such. The repository co
 
 evalcn targets WCAG 2.2 AA. It makes no conformance claim until manual testing has been carried out and logged.
 
+## How it's built
+
+I decided what to build and how each component should work. Claude Code wrote most of the code under my direction. I wrote some of it myself, reviewed changes before merging them and tested the components by hand in the browser.
+
 ## More
 
 - [Changelog](CHANGELOG.md): what each version added and fixed.

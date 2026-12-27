@@ -28,7 +28,7 @@
 - Numbers in copy use en-US digit grouping ("10,000", "2,340"). Format them with `Intl.NumberFormat("en-US")`, never the reader's locale, so tests are deterministic.
 - Docs navigation: if PR #25 (site redesign) has merged, add the slug to `componentGroups` in `components/docs/component-nav.tsx` (Measure group, after Model Leaderboard) and a blurb in `components/docs/landing/component-index.tsx`. Otherwise add a `status: "preview"` entry to `app/page.tsx`'s roadmap. Either way, add the README line.
 - After adding docs states, run `tests/unit/docs-page.test.tsx` and the `/docs/<slug>` block of the component's own Playwright spec (each docs task, Tasks 5 and 9, adds it with the page). Duplicate landmark names and duplicate React keys have broken docs pages before.
-- Clean room: no chatcn source, prose, demo content or fixtures.
+- No third-party source, prose, demo content or fixtures.
 - Copy reads like a person talking.
 
 **Lessons from the 2026-12-13 review of shipped components.** That review found these bugs in components that have already shipped. Their fixes are on separate PRs, and this plan's components must not repeat them.
