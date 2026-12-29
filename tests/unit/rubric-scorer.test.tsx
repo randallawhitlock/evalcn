@@ -543,6 +543,25 @@ describe("RubricScorer when the criteria change order", () => {
       expect(radio).toBeChecked();
     }
   });
+
+  // React 18 finds the radio to check again by its name, and misses a name that
+  // holds a control character.
+  it.each(["new\nline", "tab\t", "\u0001"])("keeps the answer the app holds, with the id %j", async (id) => {
+    const user = userEvent.setup();
+    render(
+      <RubricScorer
+        mode="embedded"
+        rubric={{
+          id: "odd",
+          criteria: [{ id, label: "Cites", kind: "boolean", scores: { true: 1, false: 0 } }],
+        }}
+        value={{ [id]: { answer: { status: "scored", value: true }, rationale: "" } }}
+        onValueChange={() => {}}
+      />,
+    );
+    await user.click(screen.getByRole("radio", { name: "No" }));
+    expect(screen.getByRole("radio", { name: "Yes" })).toBeChecked();
+  });
 });
 
 describe("RubricScorerResult", () => {

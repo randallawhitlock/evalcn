@@ -791,7 +791,6 @@ function Confirmation({
 // ── One criterion ───────────────────────────────────────────────────
 interface CriterionEditorProps {
   id: string;
-  /** Radio groups are named by position, so server and client markup agree. A draft's key is random. */
   /** The builder's own id, which changes when hydration finds a mismatch. */
   builderId: string;
   criterion: CriterionDraft;

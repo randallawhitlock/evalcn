@@ -1192,8 +1192,9 @@ export function PairwiseCompare(
             // characters that are not safe in an id reference list.
             const groupId = `${id}-criterion-${index}`;
             // Not by index: React 18 loses the checked radio when two groups
-            // swap names.
-            const radioName = `${id}-answer-${criterion.id}`;
+            // swap names. JSON, because it also can't find a name that holds a
+            // line break or another control character.
+            const radioName = `${id}-answer-${JSON.stringify(criterion.id)}`;
             const descriptionId = `${groupId}-description`;
             const errorId = `${groupId}-error`;
             const required = isRequired(criterion);

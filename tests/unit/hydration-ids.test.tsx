@@ -427,6 +427,30 @@ describe.each<Mismatch>(["none", "prefix", "shift"])("ids after hydration, misma
     const { target } = await hydrate(render, mismatch);
     expect(checkedRadios(target)).toEqual([answers, answers]);
   });
+
+  // React 18 leaves the server's names in the page. A choice drawn again gets
+  // the browser's name, which must not be one the other builder still has.
+  it("Rubric Builder keeps each choice in a group of its own", async () => {
+    // Without showValidation, whose first render on the server shifts the ids
+    // again, so that the two builders' names would no longer meet.
+    const withSecond = (kind: "numeric" | "boolean") => {
+      const value = builderValue("one", "two", "three");
+      const criteria = value.criteria.map((criterion) =>
+        criterion.id === "two"
+          ? { ...newCriterionDraft(kind), key: "two", id: "two", label: "two" }
+          : criterion,
+      );
+      return <RubricBuilder mode="embedded" value={{ ...value, criteria }} onValueChange={noop} />;
+    };
+    const { target, update } = await hydrate(() => withSecond("numeric"), mismatch);
+    await update((name) => withSecond(name === "First" ? "boolean" : "numeric"));
+    await update(() => withSecond("numeric"));
+    const sizes = new Map<string, number>();
+    for (const { name } of target.querySelectorAll<HTMLInputElement>("input[type=radio]")) {
+      sizes.set(name, (sizes.get(name) ?? 0) + 1);
+    }
+    expect([...sizes.values()]).toEqual([2, 2, 2, 2, 2, 2]);
+  });
 });
 
 describe("ids changed by a script before hydration", () => {

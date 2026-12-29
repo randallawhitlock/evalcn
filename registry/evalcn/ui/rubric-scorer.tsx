@@ -1095,7 +1095,9 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
             // Criterion ids can contain spaces, which would split an
             // aria-labelledby reference, so DOM ids use the index.
             groupId={`${id}-criterion-${index}`}
-            radioName={`${id}-answer-${criterion.id}`}
+            // JSON, because React 18 can't find a radio whose name holds a line
+            // break or another control character.
+            radioName={`${id}-answer-${JSON.stringify(criterion.id)}`}
             generation={generation}
             onChange={(next) => {
               clearError();
