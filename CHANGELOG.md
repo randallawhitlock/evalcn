@@ -7,7 +7,7 @@
 ### Added
 
 - The docs are online at [evalcn.vercel.app](https://evalcn.vercel.app), with a live example of every component.
-- You can install with a shorter name, such as `@evalcn/pairwise-compare`, after [setting it up once](README.md#use-a-shorter-name) in your project.
+- evalcn is in shadcn's public registry directory, so you can install with a short name such as `@evalcn/pairwise-compare`. The docs now use it. The GitHub address still works, and it's the one to use for pinning a release.
 
 ## 0.9.0
 

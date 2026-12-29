@@ -7,7 +7,7 @@ import { componentDocs } from "@/app/docs/content";
 import {
   installCommand,
   NAMESPACE,
-  namespaceCommand,
+  pinnedAddress,
   RELEASE_TAG,
   REPOSITORY,
   SHADCN_VERSION,
@@ -32,15 +32,21 @@ describe("install commands", () => {
       const note = renderToStaticMarkup(
         createElement(Fragment, null, doc.install.note)
       );
-      expect(note).toContain(`${REPOSITORY}/${slug}#${RELEASE_TAG}`);
+      expect(note).toContain(pinnedAddress(slug));
     }
   );
 
-  it("installs from GitHub and never overwrites without asking", () => {
+  it("installs by the short name and never overwrites without asking", () => {
     expect(installCommand("score-delta")).toBe(
-      "pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/score-delta"
+      "pnpm dlx shadcn@4.24.0 add @evalcn/score-delta"
     );
     expect(installCommand("score-delta")).not.toContain("--overwrite");
+  });
+
+  it("pins a release by its GitHub address and tag", () => {
+    expect(pinnedAddress("score-delta")).toBe(
+      `randallawhitlock/evalcn/score-delta#${RELEASE_TAG}`
+    );
   });
 
   it("uses the shadcn version this repository builds with", () => {
@@ -73,18 +79,9 @@ describe("README", () => {
   });
 
   it("shows the install command, and how to pin the current release", () => {
-    const command = installCommand("pairwise-compare");
-    expect(readme).toContain(`\n${command}\n`);
-    expect(readme).toContain(`\n${command}#${RELEASE_TAG}\n`);
-  });
-
-  it("shows how to set up the short name, and how to install with it", () => {
-    expect(namespaceCommand()).toBe(
-      'pnpm dlx shadcn@4.24.0 registry add "@evalcn=https://evalcn.vercel.app/r/{name}.json"'
-    );
-    expect(readme).toContain(`\n${namespaceCommand()}\n`);
+    expect(readme).toContain(`\n${installCommand("pairwise-compare")}\n`);
     expect(readme).toContain(
-      `\npnpm dlx shadcn@${SHADCN_VERSION} add ${NAMESPACE}/pairwise-compare\n`
+      `\npnpm dlx shadcn@${SHADCN_VERSION} add ${pinnedAddress("pairwise-compare")}\n`
     );
   });
 

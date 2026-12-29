@@ -283,6 +283,7 @@ I tried the upgrade in a throwaway copy (Next.js 16.5.3, React 19.3.1). The type
 
 - Document `"@evalcn": "https://<address>/r/{name}.json"` for `components.json`. Until the directory lists us, everyone needs that line first, so the GitHub command stays the main one.
 - Once we're listed, lead with `@evalcn/<name>` and keep the GitHub address for pinning, since `#v0.8.0` only works there. That changes `installCommand`, the exact-command tests, the README commands and the pin notes.
+- **Done: `@evalcn` is listed, and the docs lead with it.**
 - Submit evalcn to shadcn's public registry directory, so the name works without setup. No entry in the directory starts with `@eval` today, and our built `registry.json` already meets the published rules (flat, open source, no file contents in the index). It's a pull request to another project, so the owner sends it or approves it.
 
 ---
