@@ -102,11 +102,11 @@ type ReviewQueueFlagProps =
       flagged: readonly string[];
       onFlaggedChange: (id: string, flagged: boolean) => void;
     }
-  | { flagged?: never; onFlaggedChange?: never };
+  | { flagged?: undefined; onFlaggedChange?: undefined };
 
 type ReviewQueueSkipProps =
   | { onSkip: (id: string) => void }
-  | { onSkip?: never };
+  | { onSkip?: undefined };
 
 export type ReviewQueueProps<T extends ReviewQueueItem> =
   ReviewQueueBaseProps<T> & ReviewQueueFlagProps & ReviewQueueSkipProps;

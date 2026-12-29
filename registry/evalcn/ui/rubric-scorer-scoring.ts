@@ -163,10 +163,10 @@ export interface RubricIssue {
   criterionId: string | null;
   message: string;
   /** Zero-based position in rubric.criteria. Present on every criterion-level issue. */
-  criterionIndex?: number | undefined;
-  field?: RubricIssueField | undefined;
+  criterionIndex?: number;
+  field?: RubricIssueField;
   /** Zero-based position of the anchor or option the issue is about. */
-  index?: number | undefined;
+  index?: number;
 }
 
 export type AnswerIssueCode =
@@ -221,7 +221,7 @@ export interface RubricScorerDecision {
     criterionId: string;
     answer: CriterionAnswer;
     normalized: number | null;
-    rationale?: string | undefined;
+    rationale?: string;
   }[];
   aggregate: number | null;
 }
@@ -247,10 +247,7 @@ function isObject(entry: unknown): boolean {
   return typeof entry === "object" && entry !== null;
 }
 
-interface IssueLocation {
-  field?: RubricIssueField | undefined;
-  index?: number | undefined;
-}
+type IssueLocation = Pick<RubricIssue, "field" | "index">;
 
 type Report = (
   code: RubricIssueCode,

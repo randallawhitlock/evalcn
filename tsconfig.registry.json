@@ -18,5 +18,5 @@
     "types": [],
     "paths": { "@/*": ["./*"] }
   },
-  "include": ["registry/evalcn/ui"]
+  "include": ["registry/evalcn/ui", "tests/unit/*.types.test.tsx"]
 }

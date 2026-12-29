@@ -22,6 +22,7 @@ describe("ConfidenceRating prop contract", () => {
         scaleId="confidence-5@1"
       />;
 
+      <ConfidenceRating mode="embedded" value={value} onValueChange={noop} onSubmit={undefined} />;
       // @ts-expect-error embedded mode has no onSubmit
       <ConfidenceRating mode="embedded" value={value} onValueChange={noop} onSubmit={noop} />;
       // @ts-expect-error embedded mode has no onError

@@ -108,15 +108,15 @@ export interface RubricScorerFormProps extends RubricScorerBaseProps {
    */
   onError?: ((error: unknown) => void) | undefined;
   submitting?: boolean | undefined;
-  showValidation?: never;
+  showValidation?: undefined;
 }
 
 export interface RubricScorerEmbeddedProps extends RubricScorerBaseProps {
   mode: "embedded";
   showValidation?: boolean | undefined;
-  onSubmit?: never;
-  onError?: never;
-  submitting?: never;
+  onSubmit?: undefined;
+  onError?: undefined;
+  submitting?: undefined;
 }
 
 export type RubricScorerProps =

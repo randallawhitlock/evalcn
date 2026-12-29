@@ -52,11 +52,11 @@ export type EvalRunMetric = {
   /** Any kind. Non-empty when given, e.g. "rubric:helpfulness@3". */
   methodId?: string | undefined;
 } & (
-  | { kind: "share"; precision?: number | undefined; format?: ((value: number) => string) | undefined; unit?: never }
+  | { kind: "share"; precision?: number | undefined; format?: ((value: number) => string) | undefined; unit?: undefined }
   | {
       kind: "number";
       format: (value: number) => string;
-      precision?: never;
+      precision?: undefined;
       /** Non-empty, e.g. "ms", "s", "USD". Compared exactly as given. */
       unit: string;
     }

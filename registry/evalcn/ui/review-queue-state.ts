@@ -49,7 +49,7 @@ export interface ReviewUndoEntry {
 export type ReviewShortcutAction = "next" | "previous" | "skip" | "flag" | "undo";
 
 /** Overrides per action. `null` turns one action off. */
-export type ReviewShortcuts = Readonly<Partial<Record<ReviewShortcutAction, string | null>>>;
+export type ReviewShortcuts = Readonly<Partial<Record<ReviewShortcutAction, string | null | undefined>>>;
 
 export type ResolvedReviewShortcuts = Readonly<Record<ReviewShortcutAction, string | null>>;
 

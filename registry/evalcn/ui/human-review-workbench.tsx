@@ -359,9 +359,9 @@ export type HumanReviewWorkbenchProps = {
       flagged: readonly string[];
       onFlaggedChange: (id: string, flagged: boolean) => void;
     }
-  | { flagged?: never; onFlaggedChange?: never }
+  | { flagged?: undefined; onFlaggedChange?: undefined }
 ) &
-  ({ onSkip: (id: string) => void } | { onSkip?: never });
+  ({ onSkip: (id: string) => void } | { onSkip?: undefined });
 
 /**
  * Review Queue as the one form, with Pairwise Compare or Rubric Scorer in

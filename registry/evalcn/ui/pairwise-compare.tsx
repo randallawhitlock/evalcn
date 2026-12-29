@@ -98,7 +98,7 @@ export interface PairwiseDecision {
    * One entry per criterion, in criteria order, with null for an optional
    * criterion left unanswered. Present only when criteria were given.
    */
-  criteria?: readonly PairwiseCriterionDecision[] | undefined;
+  criteria?: readonly PairwiseCriterionDecision[];
 }
 
 /**
@@ -136,9 +136,9 @@ export interface PairwiseCompareBaseProps {
 
 /** No criteria: only the overall preference is asked. */
 export interface PairwiseCompareWithoutCriteriaProps {
-  criteria?: never;
-  criteriaValues?: never;
-  onCriteriaValuesChange?: never;
+  criteria?: undefined;
+  criteriaValues?: undefined;
+  onCriteriaValuesChange?: undefined;
 }
 
 /** Criteria, with the answers and change handler they need. */
@@ -201,7 +201,7 @@ export interface PairwiseCompareFormModeProps
    */
   submitting?: boolean | undefined;
 
-  showValidation?: never;
+  showValidation?: undefined;
 }
 
 /**
@@ -219,9 +219,9 @@ export interface PairwiseCompareEmbeddedModeProps
    */
   showValidation?: boolean | undefined;
 
-  onSubmit?: never;
-  onError?: never;
-  submitting?: never;
+  onSubmit?: undefined;
+  onError?: undefined;
+  submitting?: undefined;
 }
 
 /** Props of form mode, the default. */

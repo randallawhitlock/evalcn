@@ -59,7 +59,7 @@ export type ModelLeaderboardProps = {
   className?: string | undefined;
 } & (
   | { sort: LeaderboardSort | null; onSortChange: (sort: LeaderboardSort | null) => void }
-  | { sort?: never; onSortChange?: never }
+  | { sort?: undefined; onSortChange?: undefined }
 );
 
 const focusRing =

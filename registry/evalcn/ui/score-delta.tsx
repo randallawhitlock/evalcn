@@ -66,8 +66,8 @@ export type ScoreDeltaProps = ScoreDeltaCommonProps &
         /** An integer from 0 to 4. Default 1. */
         precision?: number | undefined;
         format?: ((value: number) => string) | undefined;
-        formatChange?: never;
-        showRelative?: never;
+        formatChange?: undefined;
+        showRelative?: undefined;
       }
     | {
         kind: "number";
@@ -75,7 +75,7 @@ export type ScoreDeltaProps = ScoreDeltaCommonProps &
         formatChange?: ((delta: number) => string) | undefined;
         /** Display only: the relative change is always computed. */
         showRelative?: boolean | undefined;
-        precision?: never;
+        precision?: undefined;
       }
   );
 

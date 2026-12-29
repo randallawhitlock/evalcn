@@ -124,7 +124,7 @@ type RubricBuilderTestProps =
       ) => Promise<RubricTestResult>;
       testSamples: readonly RubricTestSample[];
     }
-  | { onTest?: never; testSamples?: never };
+  | { onTest?: undefined; testSamples?: undefined };
 
 export type RubricBuilderFormProps = RubricBuilderBaseProps &
   RubricBuilderTestProps & {
@@ -142,16 +142,16 @@ export type RubricBuilderFormProps = RubricBuilderBaseProps &
      */
     onError?: ((error: unknown) => void) | undefined;
     submitting?: boolean | undefined;
-    showValidation?: never;
+    showValidation?: undefined;
   };
 
 export type RubricBuilderEmbeddedProps = RubricBuilderBaseProps &
   RubricBuilderTestProps & {
     mode: "embedded";
     showValidation?: boolean | undefined;
-    onSubmit?: never;
-    onError?: never;
-    submitting?: never;
+    onSubmit?: undefined;
+    onError?: undefined;
+    submitting?: undefined;
   };
 
 export type RubricBuilderProps =

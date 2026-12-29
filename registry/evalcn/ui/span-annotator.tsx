@@ -92,15 +92,15 @@ export interface SpanAnnotatorFormProps extends SpanAnnotatorBaseProps {
    */
   onError?: ((error: unknown) => void) | undefined;
   submitting?: boolean | undefined;
-  showValidation?: never;
+  showValidation?: undefined;
 }
 
 export interface SpanAnnotatorEmbeddedProps extends SpanAnnotatorBaseProps {
   mode: "embedded";
   showValidation?: boolean | undefined;
-  onSubmit?: never;
-  onError?: never;
-  submitting?: never;
+  onSubmit?: undefined;
+  onError?: undefined;
+  submitting?: undefined;
 }
 
 export type SpanAnnotatorProps = SpanAnnotatorFormProps | SpanAnnotatorEmbeddedProps;

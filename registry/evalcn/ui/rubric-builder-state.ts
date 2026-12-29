@@ -692,9 +692,9 @@ export type RubricRevisionChangeCode =
 export interface RubricRevisionChange {
   code: RubricRevisionChangeCode;
   /** Absent for rubric-level changes and for criteria-reordered. */
-  criterionId?: string | undefined;
+  criterionId?: string;
   /** The categorical option's value, or "true" / "false" for a boolean criterion's side. */
-  optionValue?: string | undefined;
+  optionValue?: string;
   scope: RubricRevisionScope;
   message: string;
 }

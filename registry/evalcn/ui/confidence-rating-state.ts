@@ -102,8 +102,8 @@ export type ConfidenceRatingCompletion =
   | { status: "invalid"; issues: readonly ConfidenceConfigIssue[] };
 
 export type ConfidenceRatingDecision =
-  | { level: string; position: number; size: number; scaleId?: string | undefined; reason?: string | undefined }
-  | { level: null; scaleId?: string | undefined };
+  | { level: string; position: number; size: number; scaleId?: string; reason?: string }
+  | { level: null; scaleId?: string };
 
 // ── Helpers ─────────────────────────────────────────────────────────
 /** Any non-string counts as blank, so an untyped caller gets an issue, not a TypeError. */

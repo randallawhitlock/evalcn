@@ -84,15 +84,15 @@ export interface ConfidenceRatingFormProps extends ConfidenceRatingBaseProps {
    */
   onError?: ((error: unknown) => void) | undefined;
   submitting?: boolean | undefined;
-  showValidation?: never;
+  showValidation?: undefined;
 }
 
 export interface ConfidenceRatingEmbeddedProps extends ConfidenceRatingBaseProps {
   mode: "embedded";
   showValidation?: boolean | undefined;
-  onSubmit?: never;
-  onError?: never;
-  submitting?: never;
+  onSubmit?: undefined;
+  onError?: undefined;
+  submitting?: undefined;
 }
 
 export type ConfidenceRatingProps =
