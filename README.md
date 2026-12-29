@@ -32,7 +32,7 @@ What to expect:
 - The CLI asks before it replaces a file you already have, such as `lib/utils.ts`. In a script, check that the files arrived: if nobody answers that question, the CLI stops without an error.
 - Every component uses shadcn's `utils` helper. Pairwise Compare and Human Review Workbench also add the `diff` package. No other component adds a package of its own.
 - Score Delta and Eval Run Summary add two colors, for better and worse, to your CSS variables.
-- Span Annotator needs `lib` set to ES2022 or later in your `tsconfig.json`. The other components need ES2020 or later.
+- Span Annotator needs `lib` set to ES2022 or later in your `tsconfig.json`. The others compile with ES2020, which CI checks.
 
 ### Use a shorter name
 
