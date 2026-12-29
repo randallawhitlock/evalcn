@@ -525,6 +525,26 @@ describe("RubricScorer review regressions", () => {
   });
 });
 
+describe("RubricScorer when the criteria change order", () => {
+  // React 18 loses a checked radio when two groups swap names.
+  it("keeps showing each criterion's answer", () => {
+    const initial: RubricScorerValue = {
+      ...complete,
+      cites: { answer: { status: "scored", value: false }, rationale: "" },
+    };
+    const { rerender } = render(<Harness initial={initial} />);
+    const answered = ["3: Correct", "Warm", "No"].map((name) => screen.getByRole("radio", { name }));
+    for (const radio of answered) expect(radio).toBeChecked();
+    rerender(
+      <Harness initial={initial} rubric={{ ...rubric, criteria: rubric.criteria.toReversed() }} />,
+    );
+    for (const radio of answered) {
+      expect(radio).toBeInTheDocument();
+      expect(radio).toBeChecked();
+    }
+  });
+});
+
 describe("RubricScorerResult", () => {
   it("renders text only, with no inputs", async () => {
     const { container } = render(

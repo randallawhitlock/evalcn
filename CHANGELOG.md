@@ -8,6 +8,11 @@
 
 - The docs are online at [evalcn.vercel.app](https://evalcn.vercel.app), with a live example of every component.
 - You can install with a shorter name, such as `@evalcn/pairwise-compare`, after [setting it up once](README.md#use-a-shorter-name) in your project.
+- The components work on React 18.3, and CI checks it.
+
+### Fixed
+
+- On React 18, a selected answer could disappear from the screen when criteria changed order. Rubric Builder did this when you moved a criterion. Rubric Scorer and Pairwise Compare did it when your app passed the same criteria in another order. The value your app held was still right. If you copied any of these and use React 18, copy them again.
 
 ## 0.9.0
 

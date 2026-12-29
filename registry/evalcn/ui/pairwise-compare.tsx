@@ -799,7 +799,7 @@ export function PairwiseCompare(
   // what it must not do. A comment to turn the rule off would itself be an
   // error in a project whose ESLint doesn't have that rule.
   const [computed, setComputed] = useReducer(
-    (_previous: ComputedDiff | null, next: ComputedDiff) => next,
+    (_previous: ComputedDiff | null, next: ComputedDiff | null) => next,
     null,
   );
 
@@ -1191,6 +1191,9 @@ export function PairwiseCompare(
             // Index-based ids: a criterion id may hold spaces or other
             // characters that are not safe in an id reference list.
             const groupId = `${id}-criterion-${index}`;
+            // Not by index: React 18 loses the checked radio when two groups
+            // swap names.
+            const radioName = `${id}-answer-${criterion.id}`;
             const descriptionId = `${groupId}-description`;
             const errorId = `${groupId}-error`;
             const required = isRequired(criterion);
@@ -1248,7 +1251,7 @@ export function PairwiseCompare(
                   </p>
                 )}
 
-                {renderChoices(groupId, selected, required, (preference) =>
+                {renderChoices(radioName, selected, required, (preference) =>
                   handleCriterionChange(criterion.id, preference)
                 )}
 

@@ -1394,7 +1394,8 @@ describe("ReviewQueue draft protection", () => {
   });
 
   // Next.js keeps a visited page hidden, and React runs its effects again when it is shown again.
-  it("doesn't take focus again when its page is hidden and shown after a confirmation was dropped", async () => {
+  // React 18 has no Activity, so there this can't happen.
+  it.skipIf(Activity === undefined)("doesn't take focus again when its page is hidden and shown after a confirmation was dropped", async () => {
     const user = userEvent.setup();
     const recorder = createRecorder();
     const page = (mode: "visible" | "hidden") => (

@@ -792,7 +792,8 @@ function Confirmation({
 interface CriterionEditorProps {
   id: string;
   /** Radio groups are named by position, so server and client markup agree. A draft's key is random. */
-  radioName: string;
+  /** The builder's own id, which changes when hydration finds a mismatch. */
+  builderId: string;
   criterion: CriterionDraft;
   index: number;
   total: number;
@@ -819,7 +820,7 @@ interface CriterionEditorProps {
 
 function CriterionEditor({
   id,
-  radioName,
+  builderId,
   criterion,
   index,
   total,
@@ -839,6 +840,9 @@ function CriterionEditor({
   onMoveItem,
   onRemoveItem,
 }: CriterionEditorProps) {
+  // Stays with the criterion through a move. React 18 loses the checked radio
+  // when two groups swap names, as names by index would.
+  const radioName = `${builderId}-direction-${useId()}`;
   const n = index + 1;
   const suffix = `, criterion ${n}`;
   const name = labelOr(criterion.label, "Untitled");
@@ -2552,7 +2556,7 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
         <CriterionEditor
           key={criterion.key}
           id={criterionDomId(id, index)}
-          radioName={`${criterionDomId(id, index)}-direction`}
+          builderId={id}
           criterion={criterion}
           index={index}
           total={criteria.length}

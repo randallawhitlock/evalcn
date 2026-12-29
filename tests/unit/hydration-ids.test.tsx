@@ -88,10 +88,16 @@ async function hydrate(
 
 afterEach(async () => {
   await act(async () => root?.unmount());
-  // The mismatch itself is the only thing React may complain about.
+  // The mismatch itself is the only thing React may complain about. React 18
+  // words it differently, and also warns about any useLayoutEffect on the server.
+  const expected = [
+    "A tree hydrated but some attributes",
+    "Warning: Prop `%s` did not match.",
+    "Warning: useLayoutEffect does nothing on the server",
+  ];
   const unexpected = (consoleError?.mock.calls ?? [])
     .map(([message]) => String(message))
-    .filter((message) => !message.includes("A tree hydrated but some attributes"));
+    .filter((message) => !expected.some((text) => message.includes(text)));
   container?.remove();
   root = null;
   container = null;

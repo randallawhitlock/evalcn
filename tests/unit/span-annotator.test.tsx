@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { Suspense, use, useLayoutEffect, useState } from "react";
+import { Suspense, useLayoutEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -1813,23 +1813,25 @@ describe("SpanAnnotator when the source changes", () => {
   });
 
   it("doesn't finish a change again when a Suspense boundary hides the annotator and shows it again", async () => {
-    function Blocker({ promise }: { promise: Promise<void> | null }) {
-      if (promise !== null) use(promise);
+    // Suspends by throwing its promise, because React 18 has no `use`.
+    let blocked: Promise<void> | null = null;
+    function Blocker() {
+      if (blocked !== null) throw blocked;
       return null;
     }
-    function Host({ current, promise }: { current: SpanSource; promise: Promise<void> | null }) {
+    function Host({ current }: { current: SpanSource }) {
       return (
         <Suspense fallback={<p>Loading</p>}>
           <PerSource current={current} />
-          <Blocker promise={promise} />
+          <Blocker />
         </Suspense>
       );
     }
 
     // A committed change of revision, then a new selection in the text.
     const revised = { ...source, revision: "r3" };
-    const { container, rerender } = render(<Host current={source} promise={null} />);
-    rerender(<Host current={revised} promise={null} />);
+    const { container, rerender } = render(<Host current={source} />);
+    rerender(<Host current={revised} />);
     await selectMuseum(container);
     expect(document.getSelection()?.toString()).toBe("museum");
 
@@ -1838,11 +1840,13 @@ describe("SpanAnnotator when the source changes", () => {
     // when it shows the content again.
     let resolve: () => void = () => {};
     const promise = new Promise<void>((done) => (resolve = done));
+    blocked = promise;
     await act(async () => {
-      rerender(<Host current={revised} promise={promise} />);
+      rerender(<Host current={revised} />);
     });
     expect(screen.getByText("Loading")).toBeInTheDocument();
     await act(async () => {
+      blocked = null;
       resolve();
       await promise;
     });
