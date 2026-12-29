@@ -34,7 +34,7 @@ export interface ConfidenceLevel {
   value: string;
   /** Non-empty. */
   label: string;
-  description?: string;
+  description?: string | undefined;
 }
 
 export interface ConfidenceRatingValue {
@@ -76,14 +76,14 @@ const MAX_LEVELS = 7;
 // ── Input, issues, results ──────────────────────────────────────────
 export interface ConfidenceRatingInput {
   /** 2 to 7 levels, lowest confidence first. Default DEFAULT_CONFIDENCE_SCALE. */
-  scale?: readonly ConfidenceLevel[];
+  scale?: readonly ConfidenceLevel[] | undefined;
   value: ConfidenceRatingValue;
   /** Default true. */
-  required?: boolean;
+  required?: boolean | undefined;
   /** Default "optional". */
-  reason?: ConfidenceReasonRule;
+  reason?: ConfidenceReasonRule | undefined;
   /** Names the scale's configuration. Non-empty when given. Copied into every decision. */
-  scaleId?: string;
+  scaleId?: string | undefined;
 }
 
 export type ConfidenceConfigIssue =
@@ -102,8 +102,8 @@ export type ConfidenceRatingCompletion =
   | { status: "invalid"; issues: readonly ConfidenceConfigIssue[] };
 
 export type ConfidenceRatingDecision =
-  | { level: string; position: number; size: number; scaleId?: string; reason?: string }
-  | { level: null; scaleId?: string };
+  | { level: string; position: number; size: number; scaleId?: string | undefined; reason?: string | undefined }
+  | { level: null; scaleId?: string | undefined };
 
 // ── Helpers ─────────────────────────────────────────────────────────
 /** Any non-string counts as blank, so an untyped caller gets an issue, not a TypeError. */

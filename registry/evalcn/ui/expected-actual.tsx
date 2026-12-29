@@ -52,12 +52,12 @@ export interface ExpectedActualProps {
   expected: JsonValue;
   actual: JsonValue;
   /** How far apart two numbers can be and still match. A finite number of 0 or more. Defaults to 0. */
-  tolerance?: number;
+  tolerance?: number | undefined;
   /** Whether matching fields start out shown. Defaults to false. */
-  defaultShowMatches?: boolean;
+  defaultShowMatches?: boolean | undefined;
   /** Each a positive safe integer. Defaults: DEFAULT_EXPECTED_ACTUAL_LIMITS. */
-  limits?: ExpectedActualLimits;
-  className?: string;
+  limits?: ExpectedActualLimits | undefined;
+  className?: string | undefined;
 }
 
 const numberFormat = new Intl.NumberFormat("en-US");
@@ -95,7 +95,8 @@ function cutText(text: string, maxLength: number): { shown: string; hidden: numb
   let cut = maxLength;
   // Never end on half of a \uXXXX escape (or a lone backslash): that would show a different character than the data holds.
   const partial = /(\\+)(?:u[0-9a-fA-F]{0,3})?$/.exec(text.slice(0, cut));
-  if (partial && partial[1].length % 2 === 1) cut = partial.index + partial[1].length - 1;
+  const slashes = partial?.[1]?.length ?? 0;
+  if (partial && slashes % 2 === 1) cut = partial.index + slashes - 1;
   const before = text.charCodeAt(cut - 1);
   const after = text.charCodeAt(cut);
   if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) cut -= 1;

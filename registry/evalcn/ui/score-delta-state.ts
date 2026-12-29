@@ -41,9 +41,9 @@ export interface ScoreDeltaInput {
   kind: ScoreDeltaKind;
   direction: ScoreDeltaDirection;
   /** In the value's own units (a fraction for shares). Default 0. */
-  tolerance?: number;
+  tolerance?: number | undefined;
   /** Share only: an integer from 0 to 4. Default 1. */
-  precision?: number;
+  precision?: number | undefined;
 }
 
 export type ScoreDeltaError =

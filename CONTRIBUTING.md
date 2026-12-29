@@ -27,7 +27,7 @@ The site is then at `http://localhost:3000`.
 | `pnpm build` | Build the registry into `public/r`, then the Next.js site. |
 | `pnpm start` | Serve the production build. |
 | `pnpm check` | Run `typecheck`, `lint`, `test` and `registry:build`, in that order. |
-| `pnpm typecheck` | Typecheck the project, then the installable files on their own, without Next.js's types. |
+| `pnpm typecheck` | Typecheck the project, then the installable files on their own, without Next.js's types and with stricter settings. Optional properties there need `\| undefined` in their type. |
 | `pnpm lint` | Lint the whole repository with ESLint. Any warning fails. |
 | `pnpm test` | Run the Vitest unit tests. |
 | `pnpm e2e` | Run the Playwright browser tests, one spec per component. |

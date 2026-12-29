@@ -52,14 +52,14 @@ import { cn } from "@/lib/utils";
 // Declared here so this file typechecks without Node's or Next.js's types. It
 // stays a plain declaration so bundlers can still replace the literal text
 // `process.env.NODE_ENV`.
-declare const process: { env: { NODE_ENV?: string } };
+declare const process: { env: { NODE_ENV?: string | undefined } };
 
 export type Preference = "a" | "b" | "tie" | "neither";
 
 export interface CompareResponse {
   id: string;
   content: string;
-  label?: string;
+  label?: string | undefined;
 }
 
 /**
@@ -70,9 +70,9 @@ export interface PairwiseCriterion {
   /** Stable identifier, unique within the list. Returned as `criterionId`. */
   id: string;
   label: string;
-  description?: string;
+  description?: string | undefined;
   /** Whether a choice is needed before the evaluation is complete. Defaults to true. */
-  required?: boolean;
+  required?: boolean | undefined;
 }
 
 /**
@@ -93,12 +93,12 @@ export interface PairwiseDecision {
   responseBId: string;
   /** The overall preference. */
   preference: Preference;
-  rationale?: string;
+  rationale?: string | undefined;
   /**
    * One entry per criterion, in criteria order, with null for an optional
    * criterion left unanswered. Present only when criteria were given.
    */
-  criteria?: readonly PairwiseCriterionDecision[];
+  criteria?: readonly PairwiseCriterionDecision[] | undefined;
 }
 
 /**
@@ -111,8 +111,8 @@ export interface PairwiseCompareBaseProps {
    * "Compare responses". When set, it is added to the names of the
    * response panels too, so give each comparison on a page its own title.
    */
-  title?: string;
-  prompt?: string;
+  title?: string | undefined;
+  prompt?: string | undefined;
 
   responseA: CompareResponse;
   responseB: CompareResponse;
@@ -124,14 +124,14 @@ export interface PairwiseCompareBaseProps {
   rationale: string;
   onRationaleChange: (value: string) => void;
 
-  blind?: boolean;
-  showDiff?: boolean;
-  requireRationale?: boolean;
+  blind?: boolean | undefined;
+  showDiff?: boolean | undefined;
+  requireRationale?: boolean | undefined;
 
-  layout?: "side-by-side" | "stacked" | "auto";
+  layout?: "side-by-side" | "stacked" | "auto" | undefined;
 
-  disabled?: boolean;
-  className?: string;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 /** No criteria: only the overall preference is asked. */
@@ -176,7 +176,7 @@ export type PairwiseCompareCriteriaProps =
  */
 export interface PairwiseCompareFormModeProps
   extends PairwiseCompareBaseProps {
-  mode?: "form";
+  mode?: "form" | undefined;
 
   onSubmit: (
     decision: PairwiseDecision
@@ -193,13 +193,13 @@ export interface PairwiseCompareFormModeProps
    * It is not rethrown, never becomes an unhandled rejection and does not
    * change the component's state.
    */
-  onError?: (error: unknown) => void;
+  onError?: ((error: unknown) => void) | undefined;
 
   /**
    * Shows the pending state from outside. While it is true the controls are
    * disabled, and a submission error stays hidden until it clears.
    */
-  submitting?: boolean;
+  submitting?: boolean | undefined;
 
   showValidation?: never;
 }
@@ -217,7 +217,7 @@ export interface PairwiseCompareEmbeddedModeProps
    * Marks each unanswered required question as invalid, with a visible
    * message. Set it after a submit attempt finds the pair incomplete.
    */
-  showValidation?: boolean;
+  showValidation?: boolean | undefined;
 
   onSubmit?: never;
   onError?: never;
@@ -251,10 +251,10 @@ export type PairwiseConfigError =
 
 export interface PairwiseCompletionInput {
   value: Preference | null;
-  rationale?: string;
-  requireRationale?: boolean;
-  criteria?: readonly PairwiseCriterion[];
-  criteriaValues?: PairwiseCriteriaValues;
+  rationale?: string | undefined;
+  requireRationale?: boolean | undefined;
+  criteria?: readonly PairwiseCriterion[] | undefined;
+  criteriaValues?: PairwiseCriteriaValues | undefined;
 }
 
 export interface PairwiseCompletion {

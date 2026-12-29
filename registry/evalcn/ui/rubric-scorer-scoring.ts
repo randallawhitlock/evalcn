@@ -39,19 +39,19 @@ interface CriterionBase {
   /** Unique in the rubric, non-empty. */
   id: string;
   label: string;
-  description?: string;
+  description?: string | undefined;
   /** Finite, >= 0. Default DEFAULT_WEIGHT. */
-  weight?: number;
+  weight?: number | undefined;
   /** Default true. */
-  required?: boolean;
+  required?: boolean | undefined;
   /** Default false. */
-  allowNotApplicable?: boolean;
+  allowNotApplicable?: boolean | undefined;
 }
 
 export interface NumericAnchor {
   value: number;
   label: string;
-  description?: string;
+  description?: string | undefined;
 }
 
 export interface NumericCriterion extends CriterionBase {
@@ -62,18 +62,18 @@ export interface NumericCriterion extends CriterionBase {
   max: number;
   direction: "higher-is-better" | "lower-is-better";
   /** Finite, > 0, default 1. UI only, never validates an answer. */
-  step?: number;
+  step?: number | undefined;
   /** Each value finite, within [min, max], unique. */
-  anchors?: readonly NumericAnchor[];
+  anchors?: readonly NumericAnchor[] | undefined;
 }
 
 export interface BooleanCriterion extends CriterionBase {
   kind: "boolean";
   /** Anchors. Default "Yes" / "No". */
-  labels?: { true: string; false: string };
-  descriptions?: { true?: string; false?: string };
+  labels?: { true: string; false: string } | undefined;
+  descriptions?: { true?: string | undefined; false?: string | undefined } | undefined;
   /** The mapping to the aggregate. Each in [0, 1]. */
-  scores?: { true: number; false: number };
+  scores?: { true: number; false: number } | undefined;
 }
 
 export interface CategoricalOption {
@@ -81,9 +81,9 @@ export interface CategoricalOption {
   value: string;
   label: string;
   /** The anchor. */
-  description?: string;
+  description?: string | undefined;
   /** The mapping, in [0, 1]. On every option or on none. */
-  score?: number;
+  score?: number | undefined;
 }
 
 export interface CategoricalCriterion extends CriterionBase {
@@ -100,7 +100,7 @@ export type RubricCriterion =
 export interface Rubric {
   /** Non-empty. Carried into the decision. */
   id: string;
-  label?: string;
+  label?: string | undefined;
   /** At least 1. */
   criteria: readonly RubricCriterion[];
 }
@@ -163,10 +163,10 @@ export interface RubricIssue {
   criterionId: string | null;
   message: string;
   /** Zero-based position in rubric.criteria. Present on every criterion-level issue. */
-  criterionIndex?: number;
-  field?: RubricIssueField;
+  criterionIndex?: number | undefined;
+  field?: RubricIssueField | undefined;
   /** Zero-based position of the anchor or option the issue is about. */
-  index?: number;
+  index?: number | undefined;
 }
 
 export type AnswerIssueCode =
@@ -221,13 +221,13 @@ export interface RubricScorerDecision {
     criterionId: string;
     answer: CriterionAnswer;
     normalized: number | null;
-    rationale?: string;
+    rationale?: string | undefined;
   }[];
   aggregate: number | null;
 }
 
 export interface RubricScorerDecisionOptions {
-  responseId?: string;
+  responseId?: string | undefined;
 }
 
 export const DEFAULT_WEIGHT = 1;
@@ -248,8 +248,8 @@ function isObject(entry: unknown): boolean {
 }
 
 interface IssueLocation {
-  field?: RubricIssueField;
-  index?: number;
+  field?: RubricIssueField | undefined;
+  index?: number | undefined;
 }
 
 type Report = (
@@ -736,7 +736,8 @@ export function completionFromScore(
   const unscored = rubric.criteria
     .filter(
       (c, i) =>
-        (c.required ?? true) && score.criteria[i].answer.status === "unscored",
+        (c.required ?? true) &&
+        (score.criteria[i]?.answer.status ?? "unscored") === "unscored",
     )
     .map((c) => c.id);
   return unscored.length > 0

@@ -9,6 +9,10 @@
 - The docs are online at [evalcn.vercel.app](https://evalcn.vercel.app), with a live example of every component.
 - You can install with a shorter name, such as `@evalcn/pairwise-compare`, after [setting it up once](README.md#use-a-shorter-name) in your project.
 
+### Fixed
+
+- The installed files compile with TypeScript's `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` settings on. They used to add up to 94 errors to your build. Optional props also accept `undefined`, so `label={maybeLabel}` works with the second setting.
+
 ## 0.9.0
 
 ### Fixed

@@ -50,12 +50,12 @@ export * from "./eval-run-summary-state";
 export interface EvalRunSummaryProps {
   label: string;
   run: EvalRun;
-  baseline?: EvalRun | null;
+  baseline?: EvalRun | null | undefined;
   /** How errored cases enter the pass rate. Required, and stated in words under it. */
   erroredCases: ErroredCasePolicy;
   /** In the pass rate's own units (a fraction). Default 0. */
-  passRateTolerance?: number;
-  className?: string;
+  passRateTolerance?: number | undefined;
+  className?: string | undefined;
 }
 
 const WRAP = "[overflow-wrap:anywhere]";
@@ -90,7 +90,7 @@ function NotComparedTile({
   label: string;
   valueText: string;
   reasons: readonly string[];
-  className?: string;
+  className?: string | undefined;
 }): React.JSX.Element {
   const labelId = useId();
   return (
@@ -140,7 +140,7 @@ function MetricTile({ paired }: { paired: PairedMetric }): React.JSX.Element {
   );
 }
 
-const SEGMENTS: ReadonlyArray<{ field: keyof EvalRunCounts; label: string; className: string; style?: React.CSSProperties }> = [
+const SEGMENTS: ReadonlyArray<{ field: keyof EvalRunCounts; label: string; className: string; style?: React.CSSProperties | undefined }> = [
   { field: "passed", label: "Passed", className: "bg-primary" },
   {
     field: "failed",

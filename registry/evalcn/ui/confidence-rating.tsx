@@ -58,23 +58,23 @@ export * from "./confidence-rating-state";
 
 interface ConfidenceRatingBaseProps {
   /** 2 to 7 levels, lowest confidence first. Default DEFAULT_CONFIDENCE_SCALE. */
-  scale?: readonly ConfidenceLevel[];
+  scale?: readonly ConfidenceLevel[] | undefined;
   value: ConfidenceRatingValue;
   onValueChange: (value: ConfidenceRatingValue) => void;
   /** Default "How confident are you in this judgment?". */
-  label?: string;
+  label?: string | undefined;
   /** Default true. When false, a chosen level can be cleared. */
-  required?: boolean;
+  required?: boolean | undefined;
   /** Default "optional". */
-  reason?: ConfidenceReasonRule;
+  reason?: ConfidenceReasonRule | undefined;
   /** Non-empty when given. Copied into every decision. */
-  scaleId?: string;
-  disabled?: boolean;
-  className?: string;
+  scaleId?: string | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 export interface ConfidenceRatingFormProps extends ConfidenceRatingBaseProps {
-  mode?: "form";
+  mode?: "form" | undefined;
   onSubmit: (decision: ConfidenceRatingDecision) => void | Promise<void>;
   /**
    * Called with the rejection when onSubmit throws or rejects. The component
@@ -82,14 +82,14 @@ export interface ConfidenceRatingFormProps extends ConfidenceRatingBaseProps {
    * recovery. If onError throws, the exception is reported with
    * `globalThis.reportError`, or `console.error` where that is unavailable.
    */
-  onError?: (error: unknown) => void;
-  submitting?: boolean;
+  onError?: ((error: unknown) => void) | undefined;
+  submitting?: boolean | undefined;
   showValidation?: never;
 }
 
 export interface ConfidenceRatingEmbeddedProps extends ConfidenceRatingBaseProps {
   mode: "embedded";
-  showValidation?: boolean;
+  showValidation?: boolean | undefined;
   onSubmit?: never;
   onError?: never;
   submitting?: never;

@@ -104,7 +104,7 @@ export function resolveReviewShortcuts(
 export function validateReviewQueue(input: {
   items: readonly ReviewQueueItem[];
   activeId: string | null;
-  shortcuts?: boolean | ReviewShortcuts;
+  shortcuts?: boolean | ReviewShortcuts | undefined;
 }): readonly ReviewQueueConfigError[] {
   const errors: ReviewQueueConfigError[] = [];
 

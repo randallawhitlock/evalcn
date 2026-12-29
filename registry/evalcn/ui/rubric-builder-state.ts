@@ -692,9 +692,9 @@ export type RubricRevisionChangeCode =
 export interface RubricRevisionChange {
   code: RubricRevisionChangeCode;
   /** Absent for rubric-level changes and for criteria-reordered. */
-  criterionId?: string;
+  criterionId?: string | undefined;
   /** The categorical option's value, or "true" / "false" for a boolean criterion's side. */
-  optionValue?: string;
+  optionValue?: string | undefined;
   scope: RubricRevisionScope;
   message: string;
 }
@@ -905,12 +905,15 @@ function compareCriterion(p: RubricCriterion, n: RubricCriterion): RubricRevisio
     const b = n.anchors ?? [];
     const anchorsDiffer =
       a.length !== b.length ||
-      a.some(
-        (anchor, i) =>
-          anchor.value !== b[i].value ||
-          anchor.label !== b[i].label ||
-          (anchor.description ?? "") !== (b[i].description ?? ""),
-      );
+      a.some((anchor, i) => {
+        const other = b[i];
+        return (
+          other === undefined ||
+          anchor.value !== other.value ||
+          anchor.label !== other.label ||
+          (anchor.description ?? "") !== (other.description ?? "")
+        );
+      });
     if (anchorsDiffer) add("anchors-changed", `${label}'s anchors changed.`);
   }
 
