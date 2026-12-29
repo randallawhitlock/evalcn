@@ -778,6 +778,39 @@ describe("ReviewQueue focus recovery", () => {
     },
   );
 
+  it.skipIf(!version.startsWith("18."))(
+    "doesn't advance over a move the app makes as the save finishes, in an app that uses ReactDOM.render",
+    async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const pending = deferred();
+      let move: (id: string) => void = () => {};
+      function Item({ id, saving }: { id: string; saving: boolean }) {
+        const [wasSaving, setWasSaving] = useState(false);
+        if (saving && !wasSaving) setWasSaving(true);
+        useLayoutEffect(() => {
+          if (id === "a" && wasSaving && !saving) move("c");
+        }, [id, saving, wasSaving]);
+        return <p>{id}</p>;
+      }
+      const { user, setActiveId } = renderHarness(
+        {
+          initialActiveId: "a",
+          onComplete: () => pending.promise,
+          renderItem: (item, ctx) => <Item key={item.id} id={item.id} saving={ctx.saving} />,
+        },
+        { legacyRoot: true },
+      );
+      move = setActiveId;
+      await user.click(screen.getByRole("button", { name: "Save and continue" }));
+      pending.resolve();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save and continue" })).toBeEnabled(),
+      );
+      expect(screen.getByRole("region", { name: "Review queue: Item 3 of 3" })).toBeInTheDocument();
+      consoleError.mockRestore();
+    },
+  );
+
   it("moves focus to the new item when the consumer changes activeId from outside", () => {
     const { setActiveId } = renderHarness({
       initialActiveId: "a",

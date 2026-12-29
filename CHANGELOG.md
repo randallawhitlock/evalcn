@@ -12,8 +12,10 @@
 
 ### Fixed
 
-- On React 18, a selected answer could disappear from the screen when criteria changed order. Rubric Builder did this when you moved a criterion. Rubric Scorer and Pairwise Compare did it when your app passed the same criteria in another order. The value your app held was still right. If you copied any of these, or Human Review Workbench, which includes the last two, and use React 18, copy them again.
+- On React 18, a selected answer could disappear from the screen when criteria changed order. Rubric Builder did this when you moved a criterion. Rubric Scorer and Pairwise Compare did it when your app passed the same criteria in another order. The value your app held was still right.
 - Review Queue lost keyboard focus after a failed save, or after saving the last item, in a React 18 app that still uses `ReactDOM.render`.
+
+If you use React 18 and copied any of these four, or Human Review Workbench, copy them again.
 
 ## 0.9.0
 

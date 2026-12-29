@@ -747,7 +747,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       previousActiveId: startedId,
     });
     if (position !== -1) announce(`Saved item ${position + 1}.`);
-    if (advanceTo !== null) changeActiveId(advanceTo, "advance");
+    // Checked again, because an app on ReactDOM.render can already have moved
+    // in response to the updates above.
+    if (advanceTo !== null && navigationEpochRef.current === startedEpoch) {
+      changeActiveId(advanceTo, "advance");
+    }
   }
 
   function submitActive() {
