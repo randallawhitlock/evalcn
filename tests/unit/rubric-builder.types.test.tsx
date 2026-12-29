@@ -3,6 +3,8 @@ import { describe, it } from "vitest";
 import {
   RubricBuilder,
   emptyRubricBuilderValue,
+  type RubricBuilderEmbeddedProps,
+  type RubricBuilderFormProps,
   type RubricTestResult,
   type RubricTestSample,
 } from "../../registry/evalcn/ui/rubric-builder";
@@ -77,6 +79,29 @@ describe("RubricBuilder prop contract", () => {
       <RubricBuilder value={value} onSubmit={noop} />;
       // @ts-expect-error form mode needs onSubmit
       <RubricBuilder value={value} onValueChange={noop} />;
+    };
+    void never;
+  });
+
+  it("rejects another mode's props on top of props that already have a type", () => {
+    // With exactOptionalPropertyTypes on, `?: never` lets these through. Only a
+    // typed base shows it: the same props written inline are refused either way.
+    const never = (
+      form: RubricBuilderFormProps,
+      embedded: RubricBuilderEmbeddedProps,
+    ) => {
+      // @ts-expect-error form mode has no showValidation
+      <RubricBuilder {...form} showValidation />;
+      // @ts-expect-error onTest needs testSamples
+      <RubricBuilder {...form} onTest={runTest} />;
+      // @ts-expect-error testSamples needs onTest
+      <RubricBuilder {...form} testSamples={samples} />;
+      // @ts-expect-error embedded mode has no onSubmit
+      <RubricBuilder {...embedded} onSubmit={noop} />;
+      // @ts-expect-error onTest needs testSamples
+      <RubricBuilder {...embedded} onTest={runTest} />;
+      // @ts-expect-error testSamples needs onTest
+      <RubricBuilder {...embedded} testSamples={samples} />;
     };
     void never;
   });

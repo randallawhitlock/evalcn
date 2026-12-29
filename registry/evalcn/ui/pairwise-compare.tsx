@@ -93,7 +93,8 @@ export interface PairwiseDecision {
   responseBId: string;
   /** The overall preference. */
   preference: Preference;
-  rationale?: string | undefined;
+  /** Trimmed. Left out when empty. */
+  rationale?: string;
   /**
    * One entry per criterion, in criteria order, with null for an optional
    * criterion left unanswered. Present only when criteria were given.
@@ -404,11 +405,13 @@ export function getPairwiseDecision(
     return null;
   }
 
+  const trimmedRationale = rationale.trim();
+
   return {
     responseAId: input.responseA.id,
     responseBId: input.responseB.id,
     preference: value,
-    rationale: rationale.trim() || undefined,
+    ...(trimmedRationale && { rationale: trimmedRationale }),
     ...(criteria && {
       criteria: criteria.map((criterion) => ({
         criterionId: criterion.id,

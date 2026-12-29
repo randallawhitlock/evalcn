@@ -6,9 +6,8 @@ import { describe, expect, it } from "vitest";
 const DIR = join(__dirname, "../../registry/evalcn/ui");
 
 // What the helpers return. An absent key there is left out, never undefined, so
-// the type says so. PairwiseDecision's rationale is the exception.
+// the type says so.
 const OUTPUTS = new Set([
-  "AnswerIssue",
   "ConfidenceRatingDecision",
   "PairwiseDecision",
   "RubricIssue",
