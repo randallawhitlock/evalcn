@@ -19,7 +19,7 @@ Then run this in your project:
 pnpm dlx shadcn@4.24.0 add @evalcn/pairwise-compare
 ```
 
-That installs what's on the docs site, which is the current code on `main`. `@evalcn` is listed in [shadcn's registry directory](https://ui.shadcn.com/docs/directory), so there's nothing to set up.
+That installs what's on the docs site, which is the current code on `main`. `@evalcn` is listed in [shadcn's registry directory](https://ui.shadcn.com/docs/directory?q=evalcn), so there's nothing to set up.
 
 To pin a release, install from GitHub with the release's tag. This needs Git:
 
@@ -31,7 +31,7 @@ What to expect:
 
 - With the default aliases, the files go into `components/evalcn/`, or `src/components/evalcn/` if your project uses `src`.
 - The CLI asks before it replaces a file you already have, such as `lib/utils.ts`. In a script, check that the files arrived: if nobody answers that question, the CLI stops without an error.
-- The first install adds `@evalcn` and its address to your `components.json`.
+- The first install by short name adds `@evalcn` and its address to your `components.json`. If `@evalcn` is already there with another address, the CLI uses that one.
 - Every component uses shadcn's `utils` helper. Pairwise Compare and Human Review Workbench also add the `diff` package. No other component adds a package of its own.
 - Score Delta and Eval Run Summary add two colors, for better and worse, to your CSS variables.
 - Span Annotator needs `lib` set to ES2022 or later in your `tsconfig.json`.

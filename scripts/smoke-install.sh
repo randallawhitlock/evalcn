@@ -190,6 +190,9 @@ fi
 if [ -n "$LIVE_SITE" ] && [ -n "$GITHUB_REF_TO_TEST" ]; then
   fail "set EVALCN_SMOKE_SITE or EVALCN_SMOKE_GITHUB_REF, not both"
 fi
+if [ -n "$LIVE_SITE" ] && [ "$OFFLINE_INIT" = "1" ]; then
+  fail "EVALCN_SMOKE_SITE needs ui.shadcn.com, so it can't run with EVALCN_SMOKE_OFFLINE_INIT"
+fi
 [ -n "$LIVE_SITE" ] || assert_port_free "$REGISTRY_PORT"
 if [ "$OFFLINE_INIT" = "1" ]; then
   assert_port_free "$STUB_PORT"
@@ -342,17 +345,15 @@ for name in "${ITEMS[@]}"; do
     add_as_documented "$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
   elif [ -n "$LIVE_SITE" ]; then
     add_as_documented "$NAMESPACE/$name"
+    # The CLI looked the short name up in shadcn's directory and wrote its
+    # address to components.json.
+    grep -qF "\"$NAMESPACE\": \"$REGISTRY_BASE/{name}.json\"" "$APP_DIR/components.json" ||
+      fail "shadcn's directory doesn't point $NAMESPACE at $REGISTRY_BASE"
   else
     printf -- '--- shadcn add %s\n' "$REGISTRY_BASE/$name.json"
     (cd "$APP_DIR" && shadcn add "$REGISTRY_BASE/$name.json" --yes --overwrite)
   fi
 done
-# The CLI looks the short name up in shadcn's directory and writes its address
-# to components.json.
-if [ -n "$LIVE_SITE" ]; then
-  grep -qF "\"$NAMESPACE\": \"$REGISTRY_BASE/{name}.json\"" "$APP_DIR/components.json" ||
-    fail "shadcn's directory doesn't point $NAMESPACE at $REGISTRY_BASE"
-fi
 if [ "$OFFLINE_INIT" = "1" ]; then
   printf 'Offline registry requests:\n'
   cat "$WORK_DIR/offline-registry.log"

@@ -41,7 +41,7 @@ Before you open a pull request, run `pnpm check` and the browser tests for what 
 
 ## Try your change in another project
 
-The install commands in the README fetch the code from GitHub. To install your local copy instead, build the registry and start the site:
+The install commands in the README fetch the code from the docs site, or from GitHub for a pinned release. To install your local copy instead, build the registry and start the site:
 
 ```bash
 pnpm registry:build
