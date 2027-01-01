@@ -520,6 +520,7 @@ describe("Rubric Builder, when a click is what hydrates it", () => {
   it.each<[string, RegExp, () => HTMLElement]>([
     ["Move", /^Move down criterion 1/, () => screen.getByRole("button", { name: /^Move up criterion 2/ })],
     ["Remove", /^Remove criterion 1/, () => screen.getByRole("button", { name: "Keep" })],
+    ["Add criterion", /^Add criterion$/, () => screen.getByRole("textbox", { name: "Label, criterion 3" })],
   ])("%s puts focus where it should", async (_, name, expected) => {
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const tree = (
