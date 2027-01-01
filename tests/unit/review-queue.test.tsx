@@ -1842,9 +1842,10 @@ describe("ReviewQueue shortcuts", () => {
     );
   });
 
-  it("shows a key as it is when its capital is two characters", () => {
-    renderHarness({ initialActiveId: "a", shortcuts: { next: "ß" } });
-    expect(screen.getByRole("button", { name: "Next item" })).toHaveAttribute("aria-keyshortcuts", "ß");
+  // "ß" becomes "SS", "µ" a Greek letter that looks like M, and "ı" a plain I.
+  it.each(["ß", "µ", "ı"])("shows %s as it is, since its capital is another key", (key) => {
+    renderHarness({ initialActiveId: "a", shortcuts: { next: key } });
+    expect(screen.getByRole("button", { name: "Next item" })).toHaveAttribute("aria-keyshortcuts", key);
   });
 
   it("says why it rejects a key that isn't one character", () => {

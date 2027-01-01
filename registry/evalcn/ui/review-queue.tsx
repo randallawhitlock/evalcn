@@ -884,9 +884,9 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   function shortcutKey(action: ReviewShortcutAction): string | null {
     const key = shortcutKeys?.[action];
     if (key === undefined || key === null) return null;
-    // The capital of one character can be two: "ß" becomes "SS".
+    // Not when the capital is another key: "ß" becomes "SS", and "ı" an "I".
     const upper = key.toUpperCase();
-    return [...upper].length === 1 ? upper : key;
+    return upper.toLowerCase() === key.toLowerCase() ? upper : key;
   }
 
   function keyHint(action: ReviewShortcutAction): ReactNode {
