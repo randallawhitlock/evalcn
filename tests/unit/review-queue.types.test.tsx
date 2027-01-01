@@ -29,6 +29,7 @@ describe("ReviewQueue prop contract", () => {
     const never = () => {
       <ReviewQueue label="q" items={items} activeId="a" onActiveIdChange={noop} statuses={{}}
         renderItem={(item) => item.prompt} getCompletion={() => ({ complete: true })} onComplete={noop} />;
+      <ReviewQueue {...base} shortcuts={{ next: undefined }} flagged={undefined} onSkip={undefined} />;
       // @ts-expect-error renderItem gets the item type, which has no "nope"
       <ReviewQueue {...base} renderItem={(item) => item.nope} />;
       // @ts-expect-error flagged needs onFlaggedChange

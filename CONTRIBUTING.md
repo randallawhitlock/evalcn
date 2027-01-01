@@ -27,9 +27,9 @@ The site is then at `http://localhost:3000`.
 | `pnpm build` | Build the registry into `public/r`, then the Next.js site. |
 | `pnpm start` | Serve the production build. |
 | `pnpm check` | Run `typecheck`, `lint`, `test` and `registry:build`, in that order. |
-| `pnpm typecheck` | Typecheck the project, then the installable files on their own, without Next.js's types. |
+| `pnpm typecheck` | Typecheck the project, then the installable files on their own, without Next.js's types and with stricter settings. |
 | `pnpm lint` | Lint the whole repository with ESLint. Any warning fails. |
-| `pnpm test` | Run the Vitest unit tests. |
+| `pnpm test` | Run the Vitest unit tests. One of them asks for `\| undefined` in the type of every optional property you can pass in. |
 | `pnpm e2e` | Run the Playwright browser tests, one spec per component. |
 | `pnpm registry:build` | Generate the registry JSON in `public/r` with the shadcn CLI. |
 | `pnpm smoke` | Install every component into a new Next.js app, then typecheck the app, lint the components and build it. |
@@ -41,7 +41,7 @@ Before you open a pull request, run `pnpm check` and the browser tests for what 
 
 ## Try your change in another project
 
-The install commands in the README fetch the code from GitHub. To install your local copy instead, build the registry and start the site:
+The install commands in the README fetch the code from the docs site, or from GitHub for a pinned release. To install your local copy instead, build the registry and start the site:
 
 ```bash
 pnpm registry:build

@@ -141,7 +141,7 @@ jobs:
         run: pnpm smoke
         env:
           EVALCN_SMOKE_SRC_DIR: "1"
-      # The documented install, straight from GitHub at the commit being built.
+      # The install the docs give for pinning a release, from GitHub at the commit being built.
       # On main only, so a pull request doesn't fail when GitHub refuses a
       # download.
       - name: pnpm smoke (install from GitHub)

@@ -11,16 +11,17 @@ It's still in preview, and a component's API may change before 1.0. The [changel
 You need:
 
 - A project with a shadcn `components.json`.
-- React 18.3 or 19, and Tailwind CSS v4. CI installs every component into a new Next.js 16.5 app with React 19.3, lints them and builds it. It also typechecks them without Next.js. On React 18.3, CI runs the typecheck and unit tests but not the browser tests, and server rendering in development prints a harmless `useLayoutEffect` warning. We haven't tested Tailwind CSS v3 or running the components in other frameworks.
-- Git, because the CLI uses it to find the code on GitHub.
+- React 18.3 or 19, and Tailwind CSS v4. CI installs every component into a new Next.js 16.5 app with React 19.3, lints them and builds it. It also typechecks them without Next.js, with `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` on. On React 18.3, CI runs the typecheck and unit tests but not the browser tests, and server rendering in development prints a harmless `useLayoutEffect` warning. We haven't tested Tailwind CSS v3 or running the components in other frameworks.
 
 Then run this in your project:
 
 ```bash
-pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare
+pnpm dlx shadcn@4.24.0 add @evalcn/pairwise-compare
 ```
 
-That installs the current code on `main`. To pin a release, add its tag:
+That installs what's on the docs site, which is the current code on `main`. `@evalcn` is listed in [shadcn's registry directory](https://ui.shadcn.com/docs/directory?q=evalcn), so there's nothing to set up.
+
+To pin a release, install from GitHub with the release's tag. This needs Git:
 
 ```bash
 pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare#v0.9.0
@@ -30,42 +31,27 @@ What to expect:
 
 - With the default aliases, the files go into `components/evalcn/`, or `src/components/evalcn/` if your project uses `src`.
 - The CLI asks before it replaces a file you already have, such as `lib/utils.ts`. In a script, check that the files arrived: if nobody answers that question, the CLI stops without an error.
+- The first install by short name adds `@evalcn` and its address to your `components.json`. If `@evalcn` is already there with another address, the CLI uses that one.
 - Every component uses shadcn's `utils` helper. Pairwise Compare and Human Review Workbench also add the `diff` package. No other component adds a package of its own.
 - Score Delta and Eval Run Summary add two colors, for better and worse, to your CSS variables.
 - Span Annotator needs `lib` set to ES2022 or later in your `tsconfig.json`.
-
-### Use a shorter name
-
-You can set up `@evalcn` once per project. Run this in the folder that has your `components.json`:
-
-```bash
-pnpm dlx shadcn@4.24.0 registry add "@evalcn=https://evalcn.vercel.app/r/{name}.json"
-```
-
-That adds the address to your `components.json`. If `@evalcn` is already set there, the command leaves it as it is, so change an old address by hand. After that, a component's name is enough:
-
-```bash
-pnpm dlx shadcn@4.24.0 add @evalcn/pairwise-compare
-```
-
-This way you don't need Git. It installs what's on the docs site, which is the current code on `main`. The short name can't be pinned, and a tag added to the address in `components.json` is ignored. To pin a release, use the GitHub address with a tag.
 
 ## Components
 
 | Component | What it's for | Install |
 | --- | --- | --- |
-| [Pairwise Compare](https://evalcn.vercel.app/docs/pairwise-compare) | Pick the better of two responses, with differences highlighted, your own questions and a rationale. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/pairwise-compare` |
-| [Rubric Scorer](https://evalcn.vercel.app/docs/rubric-scorer) | Score a response against a rubric, with a weighted overall score. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/rubric-scorer` |
-| [Review Queue](https://evalcn.vercel.app/docs/review-queue) | Work through a list of items one at a time, with skip, flags and undo. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/review-queue` |
-| [Human Review Workbench](https://evalcn.vercel.app/docs/human-review-workbench) | Review pairs and rubric items in one queue. Includes Review Queue, Pairwise Compare and Rubric Scorer. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/human-review-workbench` |
-| [Eval Matrix](https://evalcn.vercel.app/docs/eval-matrix) | Show scores for every model and test case in a table. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/eval-matrix` |
-| [Model Leaderboard](https://evalcn.vercel.app/docs/model-leaderboard) | List models by the ranks you give them, with confidence intervals and sample counts. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/model-leaderboard` |
-| [Span Annotator](https://evalcn.vercel.app/docs/span-annotator) | Tag parts of a response, such as an unsupported claim. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/span-annotator` |
-| [Score Delta](https://evalcn.vercel.app/docs/score-delta) | Show how a metric changed from its baseline, in words. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/score-delta` |
-| [Expected / Actual](https://evalcn.vercel.app/docs/expected-actual) | Compare an expected JSON value with the actual one, field by field. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/expected-actual` |
-| [Confidence Rating](https://evalcn.vercel.app/docs/confidence-rating) | Ask reviewers how sure they are of their own judgment. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/confidence-rating` |
-| [Rubric Builder](https://evalcn.vercel.app/docs/rubric-builder) | Write or revise a rubric, and see which changes affect saved scores. Includes Rubric Scorer. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/rubric-builder` |
-| [Eval Run Summary](https://evalcn.vercel.app/docs/eval-run-summary) | Sum up one evaluation run, with an optional baseline to compare it with. Includes Score Delta. | `pnpm dlx shadcn@4.24.0 add randallawhitlock/evalcn/eval-run-summary` |
+| [Pairwise Compare](https://evalcn.vercel.app/docs/pairwise-compare) | Pick the better of two responses, with differences highlighted, your own questions and a rationale. | `pnpm dlx shadcn@4.24.0 add @evalcn/pairwise-compare` |
+| [Rubric Scorer](https://evalcn.vercel.app/docs/rubric-scorer) | Score a response against a rubric, with a weighted overall score. | `pnpm dlx shadcn@4.24.0 add @evalcn/rubric-scorer` |
+| [Review Queue](https://evalcn.vercel.app/docs/review-queue) | Work through a list of items one at a time, with skip, flags and undo. | `pnpm dlx shadcn@4.24.0 add @evalcn/review-queue` |
+| [Human Review Workbench](https://evalcn.vercel.app/docs/human-review-workbench) | Review pairs and rubric items in one queue. Includes Review Queue, Pairwise Compare and Rubric Scorer. | `pnpm dlx shadcn@4.24.0 add @evalcn/human-review-workbench` |
+| [Eval Matrix](https://evalcn.vercel.app/docs/eval-matrix) | Show scores for every model and test case in a table. | `pnpm dlx shadcn@4.24.0 add @evalcn/eval-matrix` |
+| [Model Leaderboard](https://evalcn.vercel.app/docs/model-leaderboard) | List models by the ranks you give them, with confidence intervals and sample counts. | `pnpm dlx shadcn@4.24.0 add @evalcn/model-leaderboard` |
+| [Span Annotator](https://evalcn.vercel.app/docs/span-annotator) | Tag parts of a response, such as an unsupported claim. | `pnpm dlx shadcn@4.24.0 add @evalcn/span-annotator` |
+| [Score Delta](https://evalcn.vercel.app/docs/score-delta) | Show how a metric changed from its baseline, in words. | `pnpm dlx shadcn@4.24.0 add @evalcn/score-delta` |
+| [Expected / Actual](https://evalcn.vercel.app/docs/expected-actual) | Compare an expected JSON value with the actual one, field by field. | `pnpm dlx shadcn@4.24.0 add @evalcn/expected-actual` |
+| [Confidence Rating](https://evalcn.vercel.app/docs/confidence-rating) | Ask reviewers how sure they are of their own judgment. | `pnpm dlx shadcn@4.24.0 add @evalcn/confidence-rating` |
+| [Rubric Builder](https://evalcn.vercel.app/docs/rubric-builder) | Write or revise a rubric, and see which changes affect saved scores. Includes Rubric Scorer. | `pnpm dlx shadcn@4.24.0 add @evalcn/rubric-builder` |
+| [Eval Run Summary](https://evalcn.vercel.app/docs/eval-run-summary) | Sum up one evaluation run, with an optional baseline to compare it with. Includes Score Delta. | `pnpm dlx shadcn@4.24.0 add @evalcn/eval-run-summary` |
 
 Each name links to its docs page, with a live example, every prop, the keyboard keys and the known limitations.
 
