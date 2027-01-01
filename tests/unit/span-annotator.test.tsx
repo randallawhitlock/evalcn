@@ -1462,6 +1462,17 @@ describe("SpanAnnotator", () => {
       expect(screen.getByText("Tagged “The” as Factual error.")).toBeInTheDocument();
     });
 
+    it("keeps a removal announced while the selection settles", () => {
+      render(<Harness initial={[spanOver("1990", "error")]} />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      wait(400);
+      fireEvent.click(screen.getByRole("button", { name: "Remove span 1, Factual error" }));
+      wait(500);
+      expect(settled()).toBe("Selected “The”.");
+      expect(screen.getByText("Removed the Factual error span “1990”.")).toBeInTheDocument();
+    });
+
     it("drops the last message once a new selection is announced", () => {
       render(<Harness />);
       fireEvent.click(keyboardToggle());

@@ -127,6 +127,8 @@ const DECORATION = "[data-span-decoration]";
 /** How long a selection has to stay the same, in milliseconds, before it is announced. */
 const SELECTION_SETTLE_MS = 500;
 
+const CLEARED_MESSAGE = "Selection cleared.";
+
 const OVERLAP_MESSAGE =
   "This overlaps a tagged span. Remove that span first, or change the selection.";
 
@@ -617,8 +619,10 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     if (selectionKey === null) return;
     const timer = setTimeout(() => {
       setSettledKey(selectionKey);
-      // "Selection cleared." isn't true any more.
-      setAnnouncement((latest) => ({ text: "", key: latest.key }));
+      // This isn't true any more. Any other message stays.
+      setAnnouncement((latest) =>
+        latest.text === CLEARED_MESSAGE ? { text: "", key: latest.key } : latest,
+      );
     }, SELECTION_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [selectionKey]);
@@ -935,7 +939,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
           : sourceToTextareaOffset(text, pendingRange.start);
       textarea.setSelectionRange(caret, caret);
     }
-    announce("Selection cleared.");
+    announce(CLEARED_MESSAGE);
 
     // Clearing disables this button, so focus can't stay on it. Only move
     // focus if it was here: Safari doesn't focus a clicked button. The
