@@ -543,7 +543,10 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
       onDraftDiscard={discard}
       renderItem={(item, context) => {
         const problem = itemProblem(item);
-        if (problem !== null) return <p role="alert">{problem}</p>;
+        if (problem !== null) {
+          // After a try at saving, the queue's own alert gives the same reason.
+          return <p role={context.showValidation ? undefined : "alert"}>{problem}</p>;
+        }
         const draft = draftFor(item) ?? emptyWorkbenchDraft(item);
         // A fresh component per item and revision, so nothing it holds itself,
         // such as text typed into a number input, shows on the next item.
