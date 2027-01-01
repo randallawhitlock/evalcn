@@ -170,6 +170,8 @@ describe.each(components)("%s, before React has loaded", (_, render) => {
     const open = () => fields().filter((field) => !field.matches(":disabled, [readonly]"));
     expect(open()).toEqual([]);
 
+    // React 18's warning about useLayoutEffect on the server mentions hydration.
+    vi.mocked(console.error).mockClear();
     await act(async () => {
       root = hydrateRoot(page, <App />);
     });
