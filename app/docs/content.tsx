@@ -5221,7 +5221,6 @@ export const componentDocs = {
       "The comparison matches criteria by id and options by value, so a changed id reads as a removal and an addition.",
       "A weight change is reported as breaking even on a criterion that can't join the aggregate, and even when every weight is scaled by the same factor, which leaves the aggregate unchanged.",
       "A step change isn't breaking, because the scorer never checks the step. It can change which values Rubric Scorer offers as radios, so a saved off-step answer may have no matching radio when it is reopened. Its score doesn't change.",
-      "The check reports one problem per kind of problem. A second problem of the same kind on a sibling field can stay hidden until the first is fixed: with both Yes / No scores out of range, only Score for yes is marked, and Score for no shows its own once that is fixed.",
       "A loaded Choice criterion with scores on only some of its options counts as scored, so each option without a score is marked as a problem. Fill them in, or untick \"Counts toward the score\".",
       "A label with no letters or digits gives no id, so the id has to be typed.",
       "Save still works while a confirmation is open, and saves the draft as it is shown.",

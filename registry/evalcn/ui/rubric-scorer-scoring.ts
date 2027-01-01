@@ -379,13 +379,16 @@ function validateBooleanCriterion(
   }
   // Untyped callers can pass null, which means no mapping, as undefined does.
   if (scores === undefined || scores === null) return;
-  for (const side of ["true", "false"] as const) {
-    const score: number | null | undefined = scores[side];
-    const field = side === "true" ? "true-score" : "false-score";
+  const sides = [
+    ["yes", "true-score", scores.true],
+    ["no", "false-score", scores.false],
+  ] as const;
+  for (const [side, field, value] of sides) {
+    const score: number | null | undefined = value;
     if (score === undefined || score === null) {
       report(
         "partial-mapping",
-        `Criterion "${id}": the score for ${side} is missing. Map both true and false, or neither.`,
+        `Criterion "${id}": the score for ${side} is missing. Map both yes and no, or neither.`,
         { field },
       );
     } else if (!isUnitInterval(score)) {
@@ -454,17 +457,20 @@ function validateCategoricalCriterion(
   );
   options.forEach((option, index) => {
     if (!isObject(option)) return;
+    const name = isBlank(option.value)
+      ? `option ${index + 1}`
+      : `option "${option.value}"`;
     if (option.score === undefined) {
       if (!hasMapping) return;
       report(
         "partial-mapping",
-        `Criterion "${id}": option "${option.value}" has no score. Map every option or none.`,
+        `Criterion "${id}": ${name} has no score. Map every option or none.`,
         { field: "option-score", index },
       );
     } else if (!isUnitInterval(option.score)) {
       report(
         "mapping-out-of-range",
-        `Criterion "${id}": option "${option.value}" score (${option.score}) must be a finite number from 0 to 1.`,
+        `Criterion "${id}": ${name} score (${option.score}) must be a finite number from 0 to 1.`,
         { field: "option-score", index },
       );
     }

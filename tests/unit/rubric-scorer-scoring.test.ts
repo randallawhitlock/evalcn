@@ -360,15 +360,15 @@ describe("issue locations and empty labels", () => {
 
     const bool = (scores: object) => found({ kind: "boolean", id: "b", label: "B", scores });
     const range = "must be a finite number from 0 to 1.";
-    const missing = "is missing. Map both true and false, or neither.";
+    const missing = "is missing. Map both yes and no, or neither.";
     expect(bool({ true: 1.5, false: -1 })).toEqual([
-      ["mapping-out-of-range", "true-score", undefined, `Criterion "b": the score for true (1.5) ${range}`],
-      ["mapping-out-of-range", "false-score", undefined, `Criterion "b": the score for false (-1) ${range}`],
+      ["mapping-out-of-range", "true-score", undefined, `Criterion "b": the score for yes (1.5) ${range}`],
+      ["mapping-out-of-range", "false-score", undefined, `Criterion "b": the score for no (-1) ${range}`],
     ]);
     // Different problems on the two fields: one doesn't hide the other.
     expect(bool({ false: 9 })).toEqual([
-      ["partial-mapping", "true-score", undefined, `Criterion "b": the score for true ${missing}`],
-      ["mapping-out-of-range", "false-score", undefined, `Criterion "b": the score for false (9) ${range}`],
+      ["partial-mapping", "true-score", undefined, `Criterion "b": the score for yes ${missing}`],
+      ["mapping-out-of-range", "false-score", undefined, `Criterion "b": the score for no (9) ${range}`],
     ]);
 
     const options = [
@@ -380,6 +380,16 @@ describe("issue locations and empty labels", () => {
       ["partial-mapping", "option-score", 1, 'Criterion "c": option "b" has no score. Map every option or none.'],
       ["partial-mapping", "option-score", 2, 'Criterion "c": option "c" has no score. Map every option or none.'],
     ]);
+
+    // A value that can't name the option gives way to its position.
+    const unnamed = ["", Symbol("x"), undefined].map((value) => ({ value, label: "X" }));
+    expect(
+      found({ kind: "categorical", id: "c", label: "C", options: [options[0], ...unnamed] })
+        .filter(([code]) => code === "partial-mapping")
+        .map(([, , , message]) => message),
+    ).toEqual(
+      [2, 3, 4].map((n) => `Criterion "c": option ${n} has no score. Map every option or none.`),
+    );
   });
 
   it("rejects empty labels on criteria, anchors, options and boolean labels", () => {
