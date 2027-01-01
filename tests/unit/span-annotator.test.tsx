@@ -1358,6 +1358,65 @@ describe("SpanAnnotator", () => {
     expect(submit()).toHaveFocus();
   });
 
+  it("moves focus from Clear selection to the Tagged spans heading while spans are invalid", async () => {
+    const user = userEvent.setup();
+    const stale: Span = { ...spanOver("1990", "error"), revision: "r1" };
+    const { container } = render(<Harness initial={[stale]} />);
+    const block = textBlock(container);
+
+    await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+    expect(keyboardToggle()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByRole("heading", { name: "Tagged spans" })).toHaveFocus();
+  });
+
+  it("announces a selection once it settles, not each step of it", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness initial={[spanOver("1990", "error")]} />);
+    const announced: string[] = [];
+    const collect = (records: MutationRecord[]) => {
+      for (const { target, addedNodes } of records) {
+        const element = target instanceof Element ? target : target.parentElement;
+        if (!element?.closest('[role="status"]')) continue;
+        if (target instanceof Text) announced.push(target.data);
+        for (const node of addedNodes) announced.push(node.textContent ?? "");
+      }
+    };
+    const observer = new MutationObserver(collect);
+    observer.observe(container, { childList: true, subtree: true, characterData: true });
+
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    for (const end of [3, 4, 5]) selectInTextarea(textarea, 2, end);
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
+    await screen.findByText("Selected “The”.");
+    collect(observer.takeRecords());
+    expect(announced).toEqual(["Selected “The”."]);
+
+    // An overlap turns the tag buttons off, so the reason is announced too.
+    const start = textarea.value.indexOf("1990");
+    selectInTextarea(textarea, start, start + 4);
+    await screen.findByText(
+      "Selected “1990”. This overlaps a tagged span. Remove that span first, or change the selection.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByText("Selection cleared.").closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByText(/^Selected “/)).not.toBeInTheDocument();
+    observer.disconnect();
+  });
+
+  it("doesn't announce a selection that is tagged before it settles", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(keyboardToggle());
+    selectInTextarea(responseTextarea(), 2, 5);
+    await user.click(tagButton("ERR Factual error"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(screen.queryByText(/^Selected “/)).not.toBeInTheDocument();
+    expect(screen.getByText("Tagged “The” as Factual error.")).toBeInTheDocument();
+  });
+
   it("moves focus from Clear selection back to the textarea in keyboard mode", async () => {
     const user = userEvent.setup();
     render(<Harness />);

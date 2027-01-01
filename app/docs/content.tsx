@@ -4433,7 +4433,7 @@ export const componentDocs = {
             ["Shift", "ArrowDown"],
           ],
           action:
-            "In the textarea, extends the selection. The browser does this too. The status line shows the selected quote as you go.",
+            "In the textarea, extends the selection. The browser does this too. The line above the tag buttons shows the selected quote as you go.",
         },
         {
           keys: [
@@ -4537,7 +4537,7 @@ export const componentDocs = {
       "Mouse selection works on the real text, so the browser's own selection, copy and find work as usual. Keyboard selection uses a labelled read-only textarea with a hint, so the usual caret and selection keys work.",
       "Text direction follows the response. The text and the keyboard textarea take their direction from their own content, so a right-to-left response shows right to left. The hidden tag labels and the codes beside highlights don't count toward it. Each quote in the status line and the span list sits in a bdi element, so it keeps its own direction inside the sentence around it.",
       "The keyboard toggle reads \"Select with the keyboard\", and \"Done selecting\" while keyboard mode is on. It has no pressed state, because the label already says which mode it is in.",
-      "A status line shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. Tagging and removing are announced in a separate status region, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
+      "A line above the tag buttons shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. A screen reader hears the selection, and any overlap, once it has stayed the same for half a second, not at every step. Clearing, tagging and removing are announced too, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
       "Each Remove button is named \"Remove span 1, Unclear\", with the position and label hidden visually. After a removal, focus moves to a nearby Remove button or the \"Tagged spans\" heading, so it is never lost.",
       "When a new response, revision or text removes or disables the control that has focus, such as a tag button, Clear selection or the keyboard textarea, focus moves to the keyboard toggle. If the toggle can't be used, as for an empty response, invalid spans or a disabled annotator, focus moves to the \"Tagged spans\" heading instead, and if that isn't shown either, because the new configuration is invalid, to the annotator's heading. Focus that is still on a control that works, or that is outside the annotator, stays where it is.",
       "In form mode, \"Submitting annotations.\" and \"Annotations submitted.\" are announced from a status region outside the form, because a busy form can silence live regions inside it. A failed submit shows \"Could not submit. Try again.\" in an alert, and focus returns to the submit button if the submit took it away.",
