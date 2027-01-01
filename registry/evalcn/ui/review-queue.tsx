@@ -87,14 +87,14 @@ interface ReviewQueueBaseProps<T extends ReviewQueueItem> {
   renderItem: (item: T, context: ReviewItemContext) => ReactNode;
   getCompletion: (item: T) => ReviewCompletion;
   onComplete: (item: T) => void | Promise<void>;
-  onError?: (error: unknown, itemId: string) => void;
-  submitting?: boolean;
-  isDirty?: (item: T) => boolean;
-  onDraftDiscard?: (itemId: string) => void;
-  onUndo?: (entry: ReviewUndoEntry) => void;
-  shortcuts?: boolean | ReviewShortcuts;
-  disabled?: boolean;
-  className?: string;
+  onError?: ((error: unknown, itemId: string) => void) | undefined;
+  submitting?: boolean | undefined;
+  isDirty?: ((item: T) => boolean) | undefined;
+  onDraftDiscard?: ((itemId: string) => void) | undefined;
+  onUndo?: ((entry: ReviewUndoEntry) => void) | undefined;
+  shortcuts?: boolean | ReviewShortcuts | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 type ReviewQueueFlagProps =
@@ -102,11 +102,11 @@ type ReviewQueueFlagProps =
       flagged: readonly string[];
       onFlaggedChange: (id: string, flagged: boolean) => void;
     }
-  | { flagged?: never; onFlaggedChange?: never };
+  | { flagged?: undefined; onFlaggedChange?: undefined };
 
 type ReviewQueueSkipProps =
   | { onSkip: (id: string) => void }
-  | { onSkip?: never };
+  | { onSkip?: undefined };
 
 export type ReviewQueueProps<T extends ReviewQueueItem> =
   ReviewQueueBaseProps<T> & ReviewQueueFlagProps & ReviewQueueSkipProps;
@@ -120,7 +120,7 @@ interface Announcement {
 interface UndoRecord extends ReviewUndoEntry {
   previousActiveId: string | null;
   /** Only for flag records: the state to restore. */
-  previousFlagged?: boolean;
+  previousFlagged?: boolean | undefined;
 }
 
 const MAX_UNDO_RECORDS = 50;
@@ -472,7 +472,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   const activeIndex =
     activeId === null ? -1 : items.findIndex((item) => item.id === activeId);
-  const activeItem = activeIndex === -1 ? null : items[activeIndex];
+  const activeItem = items[activeIndex] ?? null;
   const previousId =
     activeItem === null ? null : adjacentItemId(items, activeItem.id, -1);
   const nextId =

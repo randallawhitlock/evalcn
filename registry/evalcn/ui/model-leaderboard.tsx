@@ -55,11 +55,11 @@ export type ModelLeaderboardProps = {
   entries: readonly LeaderboardEntry[];
   metrics: readonly LeaderboardMetric[];
   /** The metric drawn as interval whiskers on a shared axis. No plot column without it. */
-  plotMetricId?: string;
-  className?: string;
+  plotMetricId?: string | undefined;
+  className?: string | undefined;
 } & (
   | { sort: LeaderboardSort | null; onSortChange: (sort: LeaderboardSort | null) => void }
-  | { sort?: never; onSortChange?: never }
+  | { sort?: undefined; onSortChange?: undefined }
 );
 
 const focusRing =

@@ -48,15 +48,15 @@ export type EvalRunMetric = {
   label: string;
   value: number | null;
   direction: ScoreDeltaDirection;
-  tolerance?: number;
+  tolerance?: number | undefined;
   /** Any kind. Non-empty when given, e.g. "rubric:helpfulness@3". */
-  methodId?: string;
+  methodId?: string | undefined;
 } & (
-  | { kind: "share"; precision?: number; format?: (value: number) => string; unit?: never }
+  | { kind: "share"; precision?: number | undefined; format?: ((value: number) => string) | undefined; unit?: undefined }
   | {
       kind: "number";
       format: (value: number) => string;
-      precision?: never;
+      precision?: undefined;
       /** Non-empty, e.g. "ms", "s", "USD". Compared exactly as given. */
       unit: string;
     }
@@ -66,7 +66,7 @@ export interface EvalRun {
   id: string;
   label: string;
   /** Non-empty when given. */
-  datasetId?: string;
+  datasetId?: string | undefined;
   counts: EvalRunCounts | null;
   metrics: readonly EvalRunMetric[];
 }
@@ -246,9 +246,9 @@ function indexMetrics(metrics: readonly EvalRunMetric[]): Map<string, EvalRunMet
 
 export function buildEvalRunSummary(input: {
   run: EvalRun;
-  baseline?: EvalRun | null;
+  baseline?: EvalRun | null | undefined;
   erroredCases: ErroredCasePolicy;
-  passRateTolerance?: number;
+  passRateTolerance?: number | undefined;
 }): EvalRunSummaryModel {
   const { run, erroredCases, passRateTolerance } = input;
   const baseline = input.baseline ?? null;

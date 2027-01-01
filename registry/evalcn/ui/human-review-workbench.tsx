@@ -69,12 +69,12 @@ export interface WorkbenchPairItem extends ReviewQueueItem {
    * revision.
    */
   revision: string;
-  title?: string;
-  prompt?: string;
+  title?: string | undefined;
+  prompt?: string | undefined;
   responseA: CompareResponse;
   responseB: CompareResponse;
-  criteria?: readonly PairwiseCriterion[];
-  requireRationale?: boolean;
+  criteria?: readonly PairwiseCriterion[] | undefined;
+  requireRationale?: boolean | undefined;
 }
 
 export interface WorkbenchRubricItem extends ReviewQueueItem {
@@ -86,7 +86,7 @@ export interface WorkbenchRubricItem extends ReviewQueueItem {
    * revision.
    */
   revision: string;
-  prompt?: string;
+  prompt?: string | undefined;
   response: RubricResponse;
   rubric: Rubric;
 }
@@ -150,10 +150,9 @@ export function emptyWorkbenchDraft(item: WorkbenchItem): WorkbenchDraft {
 
 /** "A", "A and B", "A, B and C", with the first letter capitalized. */
 function stillNeedsAnAnswer(parts: readonly string[]): string {
+  const last = parts.slice(-1).join("");
   const list =
-    parts.length === 1
-      ? parts[0]
-      : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+    parts.length === 1 ? last : `${parts.slice(0, -1).join(", ")} and ${last}`;
   const sentence = `${list.charAt(0).toUpperCase()}${list.slice(1)}`;
   return `${sentence} still ${parts.length === 1 ? "needs" : "need"} an answer.`;
 }
@@ -340,29 +339,29 @@ function matchingRecord(
 
 export type HumanReviewWorkbenchProps = {
   /** Names the queue. Defaults to "Human review". */
-  label?: string;
+  label?: string | undefined;
   items: readonly WorkbenchItem[];
   activeId: string | null;
   onActiveIdChange: (id: string, reason: ReviewNavigationReason) => void;
   statuses: ReviewStatuses;
   /** Receives the judgment for the item that was saved. A rejection keeps the draft. */
   onSaveJudgment: (judgment: WorkbenchJudgment) => void | Promise<void>;
-  onError?: (error: unknown, itemId: string) => void;
-  onUndo?: (entry: ReviewUndoEntry) => void;
-  blind?: boolean;
-  showDiff?: boolean;
-  shortcuts?: boolean | ReviewShortcuts;
-  disabled?: boolean;
-  submitting?: boolean;
-  className?: string;
+  onError?: ((error: unknown, itemId: string) => void) | undefined;
+  onUndo?: ((entry: ReviewUndoEntry) => void) | undefined;
+  blind?: boolean | undefined;
+  showDiff?: boolean | undefined;
+  shortcuts?: boolean | ReviewShortcuts | undefined;
+  disabled?: boolean | undefined;
+  submitting?: boolean | undefined;
+  className?: string | undefined;
 } & (
   | {
       flagged: readonly string[];
       onFlaggedChange: (id: string, flagged: boolean) => void;
     }
-  | { flagged?: never; onFlaggedChange?: never }
+  | { flagged?: undefined; onFlaggedChange?: undefined }
 ) &
-  ({ onSkip: (id: string) => void } | { onSkip?: never });
+  ({ onSkip: (id: string) => void } | { onSkip?: undefined });
 
 /**
  * Review Queue as the one form, with Pairwise Compare or Rubric Scorer in

@@ -53,14 +53,14 @@ export type ExpectedActualLimitName = "maxNodes" | "maxRows" | "maxValueLength";
 /** Each limit, when given, has to be a positive safe integer. */
 export interface ExpectedActualLimits {
   /** The most values validation visits, counted across expected and actual together. */
-  maxNodes?: number;
+  maxNodes?: number | undefined;
   /** The most rows the table shows. Display only. */
-  maxRows?: number;
+  maxRows?: number | undefined;
   /** The most characters of compact JSON one cell shows. Display only. */
-  maxValueLength?: number;
+  maxValueLength?: number | undefined;
 }
 
-export const DEFAULT_EXPECTED_ACTUAL_LIMITS: Readonly<Required<ExpectedActualLimits>> = Object.freeze({
+export const DEFAULT_EXPECTED_ACTUAL_LIMITS: Readonly<Record<keyof ExpectedActualLimits, number>> = Object.freeze({
   maxNodes: 10_000,
   maxRows: 500,
   maxValueLength: 2_000,
@@ -261,8 +261,7 @@ function walkJsonValue(root: unknown, side: JsonSide, budget: NodeBudget): WalkR
 
   if (!count() || !enter(root, [])) return { status: "too-large" };
 
-  while (frames.length > 0) {
-    const frame = frames[frames.length - 1];
+  for (let frame = frames[frames.length - 1]; frame !== undefined; frame = frames[frames.length - 1]) {
     if (frame.next === frame.length) {
       frames.pop();
       ancestors.delete(frame.container);
@@ -272,7 +271,8 @@ function walkJsonValue(root: unknown, side: JsonSide, budget: NodeBudget): WalkR
     frame.next += 1;
     if (!count()) return { status: "too-large" };
 
-    const key: JsonPathSegment = frame.keys === null ? index : frame.keys[index];
+    const key: JsonPathSegment | undefined = frame.keys === null ? index : frame.keys[index];
+    if (key === undefined) continue;
     const segments = [...frame.segments, key];
     const descriptor = Object.getOwnPropertyDescriptor(frame.container, key);
     if (descriptor === undefined) {
@@ -300,7 +300,7 @@ function walkJsonValue(root: unknown, side: JsonSide, budget: NodeBudget): WalkR
 export function validateJsonValue(
   value: unknown,
   side: JsonSide,
-  options?: { maxNodes?: number },
+  options?: { maxNodes?: number | undefined },
 ): JsonValidation {
   const requested = options?.maxNodes;
   if (requested !== undefined && !isValidLimit(requested)) {
@@ -404,8 +404,8 @@ export interface ExpectedActualCounts {
 
 export interface ExpectedActualOptions {
   /** How far apart two numbers can be and still match. A finite number of 0 or more. Defaults to 0. */
-  tolerance?: number;
-  limits?: ExpectedActualLimits;
+  tolerance?: number | undefined;
+  limits?: ExpectedActualLimits | undefined;
 }
 
 export type ExpectedActualResult =
