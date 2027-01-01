@@ -20,15 +20,16 @@
 #   EVALCN_SMOKE_PORT=3000       Port of the local registry server.
 #   EVALCN_SMOKE_GITHUB_REF=     A full commit SHA or a tag. Install each item
 #                                from GitHub at that ref, without --overwrite,
-#                                the way the docs tell people to, instead of
-#                                from the local server. Check out the same ref
+#                                the way the docs say to pin a release, instead
+#                                of from the local server. Check out the same ref
 #                                first: the installed files are checked against
 #                                the local registry.json.
 #   EVALCN_SMOKE_SITE=           The address of the live site, such as
 #                                https://evalcn.vercel.app. Check that it serves
 #                                the registry checked out here, then install
 #                                each item from it as @evalcn/<name>, without
-#                                --overwrite, the way the README describes.
+#                                --overwrite, the way the docs tell people to.
+#                                shadcn's directory has to list that address.
 #   EVALCN_SMOKE_KEEP=1          Keep the temporary directory for inspection.
 
 set -euo pipefail
@@ -189,6 +190,9 @@ fi
 if [ -n "$LIVE_SITE" ] && [ -n "$GITHUB_REF_TO_TEST" ]; then
   fail "set EVALCN_SMOKE_SITE or EVALCN_SMOKE_GITHUB_REF, not both"
 fi
+if [ -n "$LIVE_SITE" ] && [ "$OFFLINE_INIT" = "1" ]; then
+  fail "EVALCN_SMOKE_SITE needs ui.shadcn.com, so it can't run with EVALCN_SMOKE_OFFLINE_INIT"
+fi
 [ -n "$LIVE_SITE" ] || assert_port_free "$REGISTRY_PORT"
 if [ "$OFFLINE_INIT" = "1" ]; then
   assert_port_free "$STUB_PORT"
@@ -336,14 +340,15 @@ fi
 [ -f "$APP_DIR/components.json" ] || fail "components.json is missing"
 
 step "4/7 Install every registry item with shadcn add"
-if [ -n "$LIVE_SITE" ]; then
-  (cd "$APP_DIR" && shadcn registry add "$NAMESPACE=$REGISTRY_BASE/{name}.json")
-fi
 for name in "${ITEMS[@]}"; do
   if [ -n "$GITHUB_REF_TO_TEST" ]; then
     add_as_documented "$GITHUB_REPO/$name#$GITHUB_REF_TO_TEST"
   elif [ -n "$LIVE_SITE" ]; then
     add_as_documented "$NAMESPACE/$name"
+    # The CLI looked the short name up in shadcn's directory and wrote its
+    # address to components.json.
+    grep -qF "\"$NAMESPACE\": \"$REGISTRY_BASE/{name}.json\"" "$APP_DIR/components.json" ||
+      fail "shadcn's directory doesn't point $NAMESPACE at $REGISTRY_BASE"
   else
     printf -- '--- shadcn add %s\n' "$REGISTRY_BASE/$name.json"
     (cd "$APP_DIR" && shadcn add "$REGISTRY_BASE/$name.json" --yes --overwrite)

@@ -87,14 +87,14 @@ interface ReviewQueueBaseProps<T extends ReviewQueueItem> {
   renderItem: (item: T, context: ReviewItemContext) => ReactNode;
   getCompletion: (item: T) => ReviewCompletion;
   onComplete: (item: T) => void | Promise<void>;
-  onError?: (error: unknown, itemId: string) => void;
-  submitting?: boolean;
-  isDirty?: (item: T) => boolean;
-  onDraftDiscard?: (itemId: string) => void;
-  onUndo?: (entry: ReviewUndoEntry) => void;
-  shortcuts?: boolean | ReviewShortcuts;
-  disabled?: boolean;
-  className?: string;
+  onError?: ((error: unknown, itemId: string) => void) | undefined;
+  submitting?: boolean | undefined;
+  isDirty?: ((item: T) => boolean) | undefined;
+  onDraftDiscard?: ((itemId: string) => void) | undefined;
+  onUndo?: ((entry: ReviewUndoEntry) => void) | undefined;
+  shortcuts?: boolean | ReviewShortcuts | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 type ReviewQueueFlagProps =
@@ -102,11 +102,11 @@ type ReviewQueueFlagProps =
       flagged: readonly string[];
       onFlaggedChange: (id: string, flagged: boolean) => void;
     }
-  | { flagged?: never; onFlaggedChange?: never };
+  | { flagged?: undefined; onFlaggedChange?: undefined };
 
 type ReviewQueueSkipProps =
   | { onSkip: (id: string) => void }
-  | { onSkip?: never };
+  | { onSkip?: undefined };
 
 export type ReviewQueueProps<T extends ReviewQueueItem> =
   ReviewQueueBaseProps<T> & ReviewQueueFlagProps & ReviewQueueSkipProps;
@@ -120,7 +120,7 @@ interface Announcement {
 interface UndoRecord extends ReviewUndoEntry {
   previousActiveId: string | null;
   /** Only for flag records: the state to restore. */
-  previousFlagged?: boolean;
+  previousFlagged?: boolean | undefined;
 }
 
 const MAX_UNDO_RECORDS = 50;
@@ -472,7 +472,7 @@ export function ReviewQueue<T extends ReviewQueueItem>(
 
   const activeIndex =
     activeId === null ? -1 : items.findIndex((item) => item.id === activeId);
-  const activeItem = activeIndex === -1 ? null : items[activeIndex];
+  const activeItem = items[activeIndex] ?? null;
   const previousId =
     activeItem === null ? null : adjacentItemId(items, activeItem.id, -1);
   const nextId =
@@ -697,10 +697,26 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     failure: { error: unknown } | null,
   ) {
     if (!mountedRef.current) return;
-    inFlightRef.current.delete(startedId);
-    setInFlight(new Set(inFlightRef.current));
     const position = itemsRef.current.findIndex((i) => i.id === startedId);
     const stillActive = activeIdRef.current === startedId;
+    // Move only from the item that was saved, only if it is still active, and
+    // only if the epoch is unchanged since the save started. So the active
+    // item has not changed since, by the consumer or anyone else, not even
+    // away and back, and the reviewer has not asked to move, even if the
+    // consumer has not committed that move yet.
+    const advanceTo =
+      failure === null &&
+      stillActive &&
+      position !== -1 &&
+      navigationEpochRef.current === startedEpoch
+        ? adjacentItemId(itemsRef.current, startedId, 1)
+        : null;
+
+    // Set before the update below, which React 18 commits at once in an app
+    // that still uses ReactDOM.render.
+    if (advanceTo === null) needsFocusCheckRef.current = true;
+    inFlightRef.current.delete(startedId);
+    setInFlight(new Set(inFlightRef.current));
 
     if (failure !== null) {
       setErrors((current) =>
@@ -712,7 +728,6 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       if (!stillActive && position !== -1) {
         announce(`Item ${position + 1} was not saved.`);
       }
-      needsFocusCheckRef.current = true;
       const { onError } = callbacksRef.current;
       if (onError) {
         try {
@@ -732,24 +747,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       previousActiveId: startedId,
     });
     if (position !== -1) announce(`Saved item ${position + 1}.`);
-
-    // Move only from the item that was saved, only if it is still active, and
-    // only if the epoch is unchanged since the save started. So the active
-    // item has not changed since, by the consumer or anyone else, not even
-    // away and back, and the reviewer has not asked to move, even if the
-    // consumer has not committed that move yet.
-    if (
-      stillActive &&
-      position !== -1 &&
-      navigationEpochRef.current === startedEpoch
-    ) {
-      const after = adjacentItemId(itemsRef.current, startedId, 1);
-      if (after !== null) {
-        changeActiveId(after, "advance");
-        return;
-      }
+    // Checked again, because an app on ReactDOM.render can already have moved
+    // in response to the updates above.
+    if (advanceTo !== null && navigationEpochRef.current === startedEpoch) {
+      changeActiveId(advanceTo, "advance");
     }
-    needsFocusCheckRef.current = true;
   }
 
   function submitActive() {

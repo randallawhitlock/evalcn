@@ -76,13 +76,13 @@ interface SpanAnnotatorBaseProps {
   value: SpanAnnotatorValue;
   onValueChange: (value: SpanAnnotatorValue) => void;
   /** Ask for at least one span. Default false: tagging nothing is a valid answer. */
-  required?: boolean;
-  disabled?: boolean;
-  className?: string;
+  required?: boolean | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 export interface SpanAnnotatorFormProps extends SpanAnnotatorBaseProps {
-  mode?: "form";
+  mode?: "form" | undefined;
   onSubmit: (decision: SpanAnnotatorDecision) => void | Promise<void>;
   /**
    * Called with the rejection when onSubmit throws or rejects. The component
@@ -90,17 +90,17 @@ export interface SpanAnnotatorFormProps extends SpanAnnotatorBaseProps {
    * recovery. If onError throws, the exception is reported with
    * `globalThis.reportError`, or `console.error` where that is unavailable.
    */
-  onError?: (error: unknown) => void;
-  submitting?: boolean;
-  showValidation?: never;
+  onError?: ((error: unknown) => void) | undefined;
+  submitting?: boolean | undefined;
+  showValidation?: undefined;
 }
 
 export interface SpanAnnotatorEmbeddedProps extends SpanAnnotatorBaseProps {
   mode: "embedded";
-  showValidation?: boolean;
-  onSubmit?: never;
-  onError?: never;
-  submitting?: never;
+  showValidation?: boolean | undefined;
+  onSubmit?: undefined;
+  onError?: undefined;
+  submitting?: undefined;
 }
 
 export type SpanAnnotatorProps = SpanAnnotatorFormProps | SpanAnnotatorEmbeddedProps;
@@ -326,8 +326,8 @@ function CodeChip({
   ariaHidden = true,
 }: {
   code: string;
-  decoration?: boolean;
-  ariaHidden?: boolean;
+  decoration?: boolean | undefined;
+  ariaHidden?: boolean | undefined;
 }) {
   return (
     <span

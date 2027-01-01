@@ -51,12 +51,12 @@ interface ScoreDeltaCommonProps {
   baseline: number | null;
   direction: ScoreDeltaDirection;
   /** In the value's own units (a fraction for shares). Default 0. */
-  tolerance?: number;
+  tolerance?: number | undefined;
   /** Default "baseline". */
-  baselineLabel?: string;
+  baselineLabel?: string | undefined;
   /** Default "inline". */
-  layout?: "inline" | "tile";
-  className?: string;
+  layout?: "inline" | "tile" | undefined;
+  className?: string | undefined;
 }
 
 export type ScoreDeltaProps = ScoreDeltaCommonProps &
@@ -64,18 +64,18 @@ export type ScoreDeltaProps = ScoreDeltaCommonProps &
     | {
         kind: "share";
         /** An integer from 0 to 4. Default 1. */
-        precision?: number;
-        format?: (value: number) => string;
-        formatChange?: never;
-        showRelative?: never;
+        precision?: number | undefined;
+        format?: ((value: number) => string) | undefined;
+        formatChange?: undefined;
+        showRelative?: undefined;
       }
     | {
         kind: "number";
         format: (value: number) => string;
-        formatChange?: (delta: number) => string;
+        formatChange?: ((delta: number) => string) | undefined;
         /** Display only: the relative change is always computed. */
-        showRelative?: boolean;
-        precision?: never;
+        showRelative?: boolean | undefined;
+        precision?: undefined;
       }
   );
 

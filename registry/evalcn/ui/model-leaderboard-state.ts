@@ -58,7 +58,7 @@ export interface LeaderboardEntry {
   sampleCount: number | null;
   metrics: Readonly<Record<string, LeaderboardMetricValue | undefined>>;
   /** null: the entry is new. Omitted: unknown. */
-  previousRank?: number | null;
+  previousRank?: number | null | undefined;
 }
 
 export interface LeaderboardSort {
@@ -101,8 +101,8 @@ function isPositiveInteger(value: number): boolean {
 export function validateLeaderboard(input: {
   entries: readonly LeaderboardEntry[];
   metrics: readonly LeaderboardMetric[];
-  plotMetricId?: string;
-  sort?: LeaderboardSort | null;
+  plotMetricId?: string | undefined;
+  sort?: LeaderboardSort | null | undefined;
 }): readonly LeaderboardConfigError[] {
   const { entries, metrics, plotMetricId, sort } = input;
   const errors: LeaderboardConfigError[] = [];
@@ -143,7 +143,7 @@ export function validateLeaderboard(input: {
   let rankChecked = true;
   entries.forEach((entry, index) => {
     if (rankChecked) {
-      const previous = index > 0 ? entries[index - 1].rank : null;
+      const previous = entries[index - 1]?.rank ?? null;
       const allowed = previous === null ? [1] : [previous, index + 1];
       if (!allowed.includes(entry.rank)) {
         rankChecked = false;

@@ -333,9 +333,9 @@ type PairwiseCriteriaValues = Readonly<Record<string, Preference | null>>;
 // Criteria come with their answers and change handler, or not at all.
 type PairwiseCompareCriteriaProps =
   | {
-      criteria?: never;
-      criteriaValues?: never;
-      onCriteriaValuesChange?: never;
+      criteria?: undefined;
+      criteriaValues?: undefined;
+      onCriteriaValuesChange?: undefined;
     }
   | {
       criteria: readonly PairwiseCriterion[];

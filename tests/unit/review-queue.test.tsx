@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
-import { Activity, useLayoutEffect, useState, type ReactNode } from "react";
+import { Activity, useLayoutEffect, useState, version, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -172,10 +172,10 @@ function Harness({
   return <ReviewQueue {...common} {...flagProps} {...skipProps} />;
 }
 
-function renderHarness(props: HarnessProps = {}) {
+function renderHarness(props: HarnessProps = {}, options: { legacyRoot?: boolean } = {}) {
   const user = userEvent.setup();
   const recorder = createRecorder();
-  const view = render(<Harness {...props} recorder={recorder} />);
+  const view = render(<Harness {...props} recorder={recorder} />, options);
   const lastContext = (id: string): ReviewItemContext => {
     const ctx = recorder.contexts.get(id);
     if (!ctx) throw new Error(`No context recorded for ${id}`);
@@ -755,6 +755,61 @@ describe("ReviewQueue focus recovery", () => {
       expect(screen.getByRole("button", { name: "Save and continue" })).toHaveFocus(),
     );
   });
+
+  // React 18 still has ReactDOM.render, which commits each update after an
+  // await by itself. React 19 removed it.
+  it.skipIf(!version.startsWith("18.")).each(["rejects", "saves the last item"])(
+    "returns focus to Save and continue in an app that uses ReactDOM.render, when a save %s",
+    async (outcome) => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const pending = deferred();
+      const { user } = renderHarness(
+        { initialActiveId: "c", onComplete: () => pending.promise, onError: () => undefined },
+        { legacyRoot: true },
+      );
+      await user.click(screen.getByRole("button", { name: "Save and continue" }));
+      loseFocus();
+      if (outcome === "rejects") pending.reject(new Error("offline"));
+      else pending.resolve();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save and continue" })).toHaveFocus(),
+      );
+      consoleError.mockRestore();
+    },
+  );
+
+  it.skipIf(!version.startsWith("18."))(
+    "doesn't advance over a move the app makes as the save finishes, in an app that uses ReactDOM.render",
+    async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const pending = deferred();
+      let move: (id: string) => void = () => {};
+      function Item({ id, saving }: { id: string; saving: boolean }) {
+        const [wasSaving, setWasSaving] = useState(false);
+        if (saving && !wasSaving) setWasSaving(true);
+        useLayoutEffect(() => {
+          if (id === "a" && wasSaving && !saving) move("c");
+        }, [id, saving, wasSaving]);
+        return <p>{id}</p>;
+      }
+      const { user, setActiveId } = renderHarness(
+        {
+          initialActiveId: "a",
+          onComplete: () => pending.promise,
+          renderItem: (item, ctx) => <Item key={item.id} id={item.id} saving={ctx.saving} />,
+        },
+        { legacyRoot: true },
+      );
+      move = setActiveId;
+      await user.click(screen.getByRole("button", { name: "Save and continue" }));
+      pending.resolve();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save and continue" })).toBeEnabled(),
+      );
+      expect(screen.getByRole("region", { name: "Review queue: Item 3 of 3" })).toBeInTheDocument();
+      consoleError.mockRestore();
+    },
+  );
 
   it("moves focus to the new item when the consumer changes activeId from outside", () => {
     const { setActiveId } = renderHarness({
@@ -1394,7 +1449,8 @@ describe("ReviewQueue draft protection", () => {
   });
 
   // Next.js keeps a visited page hidden, and React runs its effects again when it is shown again.
-  it("doesn't take focus again when its page is hidden and shown after a confirmation was dropped", async () => {
+  // React 18 has no Activity, so there this can't happen.
+  it.skipIf(Activity === undefined)("doesn't take focus again when its page is hidden and shown after a confirmation was dropped", async () => {
     const user = userEvent.setup();
     const recorder = createRecorder();
     const page = (mode: "visible" | "hidden") => (

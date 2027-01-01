@@ -35,7 +35,7 @@ export type SortOrder = "ascending" | "descending";
 export interface EvalMatrixRow {
   id: string;
   label: string;
-  description?: string;
+  description?: string | undefined;
 }
 
 export interface EvalMatrixColumn {
@@ -43,7 +43,7 @@ export interface EvalMatrixColumn {
   label: string;
   direction: MetricDirection;
   format: (value: number) => string;
-  threshold?: { value: number; label: string } | null;
+  threshold?: { value: number; label: string } | null | undefined;
 }
 
 /** A missing value is null, never 0. */
@@ -80,7 +80,7 @@ export function validateEvalMatrix(input: {
   rows: readonly EvalMatrixRow[];
   columns: readonly EvalMatrixColumn[];
   cells: readonly EvalMatrixCell[];
-  sort?: EvalMatrixSort | null;
+  sort?: EvalMatrixSort | null | undefined;
 }): readonly EvalMatrixConfigError[] {
   const errors: EvalMatrixConfigError[] = [];
   const rowIds = new Set<string>();

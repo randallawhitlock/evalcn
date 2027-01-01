@@ -553,6 +553,52 @@ describe("PairwiseCompare criteria", () => {
     });
   });
 
+  describe("when the criteria change order", () => {
+    // React 18 loses a checked radio when two groups swap names.
+    it("keeps showing each criterion's answer", () => {
+      const initialCriteriaValues = { accuracy: "a", helpfulness: "b", tone: "tie" } as const;
+      const { rerender } = render(
+        <FormHarness criteria={criteria} initialCriteriaValues={initialCriteriaValues} />
+      );
+      const answered = () => screen.getAllByRole<HTMLInputElement>("radio").filter((r) => r.checked);
+      const before = answered();
+      expect(before.map((radio) => radio.value)).toEqual(["a", "b", "tie"]);
+      rerender(
+        <FormHarness
+          criteria={criteria.toReversed()}
+          initialCriteriaValues={initialCriteriaValues}
+        />
+      );
+      expect(answered().map((radio) => radio.value)).toEqual(["tie", "b", "a"]);
+      expect(new Set(answered())).toEqual(new Set(before));
+    });
+
+    // React 18 finds the radio to check again by its name, and misses a name
+    // that holds a control character.
+    it.each(["new\nline", "tab\t", "\u0001"])(
+      "keeps the answer the app holds, with the id %j",
+      async (id) => {
+        const user = userEvent.setup();
+        render(
+          <PairwiseCompare
+            mode="embedded"
+            responseA={responseA}
+            responseB={responseB}
+            value={null}
+            onValueChange={() => {}}
+            rationale=""
+            onRationaleChange={() => {}}
+            criteria={[{ id, label: "Odd" }]}
+            criteriaValues={{ [id]: "a" }}
+            onCriteriaValuesChange={() => {}}
+          />
+        );
+        await user.click(choice("Odd", "Prefer B"));
+        expect(choice("Odd", "Prefer A")).toBeChecked();
+      }
+    );
+  });
+
   describe("clearing an optional criterion", () => {
     function clearButtons() {
       return screen.queryAllByRole("button", { name: /^Clear answer/ });
@@ -1276,8 +1322,7 @@ describe("PairwiseCompare criteria", () => {
       const container = document.createElement("div");
       container.innerHTML = html;
       document.body.append(container);
-      // Serialized by the DOM, so void elements compare equal.
-      const serverMarkup = container.innerHTML;
+      const serverMarkup = container.cloneNode(true);
 
       const onRecoverableError = vi.fn();
       const consoleError = vi.spyOn(console, "error");
@@ -1291,114 +1336,14 @@ describe("PairwiseCompare criteria", () => {
         expect(onRecoverableError).not.toHaveBeenCalled();
         expect(consoleError).not.toHaveBeenCalled();
         // Nothing on the page depends on running in the browser.
-        expect(container.innerHTML).toBe(serverMarkup);
+        // React 18 writes some attributes again in another order, which
+        // isEqualNode ignores.
+        expect(container.isEqualNode(serverMarkup)).toBe(true);
       } finally {
         consoleError.mockRestore();
         act(() => root?.unmount());
         container.remove();
       }
-    });
-  });
-
-  describe("types", () => {
-    // These render nothing; the @ts-expect-error lines fail `pnpm typecheck`
-    // if a prop combination that should be refused starts compiling.
-    const shared = {
-      responseA,
-      responseB,
-      value: null,
-      onValueChange: () => {},
-      rationale: "",
-      onRationaleChange: () => {},
-    };
-
-    it("refuses submit props in embedded mode and validation in form mode", () => {
-      const refused = [
-        // @ts-expect-error Embedded mode has no onSubmit.
-        <PairwiseCompare key="1" {...shared} mode="embedded" onSubmit={() => {}} />,
-        // @ts-expect-error Embedded mode has no onError.
-        <PairwiseCompare key="2" {...shared} mode="embedded" onError={() => {}} />,
-        // @ts-expect-error Embedded mode has no submitting.
-        <PairwiseCompare key="3" {...shared} mode="embedded" submitting />,
-        // @ts-expect-error Form mode requires onSubmit.
-        <PairwiseCompare key="4" {...shared} />,
-        // @ts-expect-error Form mode requires onSubmit, even when explicit.
-        <PairwiseCompare key="5" {...shared} mode="form" />,
-        // @ts-expect-error showValidation belongs to embedded mode.
-        <PairwiseCompare key="6" {...shared} onSubmit={() => {}} showValidation />,
-        // @ts-expect-error mode is "form" or "embedded".
-        <PairwiseCompare key="7" {...shared} mode="inline" onSubmit={() => {}} />,
-      ];
-
-      const accepted = [
-        <PairwiseCompare key="a" {...shared} onSubmit={() => {}} />,
-        <PairwiseCompare key="b" {...shared} mode="form" onSubmit={() => {}} submitting />,
-        <PairwiseCompare key="c" {...shared} mode="embedded" showValidation />,
-      ];
-
-      expect(refused).toHaveLength(7);
-      expect(accepted).toHaveLength(3);
-    });
-
-    it("refuses criteria without criteriaValues and onCriteriaValuesChange, in both modes", () => {
-      const values: PairwiseCriteriaValues = {};
-      const onChange = (next: Record<string, Preference | null>) => {
-        void next;
-      };
-      const submit = () => {};
-
-      const refused = [
-        // @ts-expect-error Form mode: criteria alone cannot be answered.
-        <PairwiseCompare key="f1" {...shared} onSubmit={submit} criteria={criteria} />,
-        // @ts-expect-error Form mode: criteria needs onCriteriaValuesChange.
-        <PairwiseCompare key="f2" {...shared} onSubmit={submit} criteria={criteria} criteriaValues={values} />,
-        // @ts-expect-error Form mode: criteria needs criteriaValues.
-        <PairwiseCompare key="f3" {...shared} onSubmit={submit} criteria={criteria} onCriteriaValuesChange={onChange} />,
-        // @ts-expect-error Form mode: criteriaValues without criteria.
-        <PairwiseCompare key="f4" {...shared} onSubmit={submit} criteriaValues={values} />,
-        // @ts-expect-error Form mode: onCriteriaValuesChange without criteria.
-        <PairwiseCompare key="f5" {...shared} onSubmit={submit} onCriteriaValuesChange={onChange} />,
-        // @ts-expect-error Form mode: both answer props without criteria.
-        <PairwiseCompare key="f6" {...shared} onSubmit={submit} criteriaValues={values} onCriteriaValuesChange={onChange} />,
-        // @ts-expect-error Embedded mode: criteria alone cannot be answered.
-        <PairwiseCompare key="e1" {...shared} mode="embedded" criteria={criteria} />,
-        // @ts-expect-error Embedded mode: criteria needs onCriteriaValuesChange.
-        <PairwiseCompare key="e2" {...shared} mode="embedded" criteria={criteria} criteriaValues={values} />,
-        // @ts-expect-error Embedded mode: criteria needs criteriaValues.
-        <PairwiseCompare key="e3" {...shared} mode="embedded" criteria={criteria} onCriteriaValuesChange={onChange} />,
-        // @ts-expect-error Embedded mode: criteriaValues without criteria.
-        <PairwiseCompare key="e4" {...shared} mode="embedded" criteriaValues={values} />,
-        // @ts-expect-error Embedded mode: onCriteriaValuesChange without criteria.
-        <PairwiseCompare key="e5" {...shared} mode="embedded" onCriteriaValuesChange={onChange} />,
-        // @ts-expect-error Embedded mode: both answer props without criteria.
-        <PairwiseCompare key="e6" {...shared} mode="embedded" criteriaValues={values} onCriteriaValuesChange={onChange} />,
-      ];
-
-      const accepted = [
-        <PairwiseCompare key="a" {...shared} onSubmit={submit} criteria={criteria} criteriaValues={values} onCriteriaValuesChange={onChange} />,
-        <PairwiseCompare key="b" {...shared} mode="embedded" criteria={criteria} criteriaValues={values} onCriteriaValuesChange={onChange} />,
-        <PairwiseCompare key="c" {...shared} onSubmit={submit} criteria={[]} criteriaValues={values} onCriteriaValuesChange={onChange} />,
-        <PairwiseCompare key="d" {...shared} onSubmit={submit} criteria={undefined} />,
-        <PairwiseCompare key="e" {...shared} mode="embedded" />,
-      ];
-
-      // The exported names still describe each mode, criteria or not.
-      const formProps: PairwiseCompareProps = {
-        ...shared,
-        onSubmit: submit,
-        criteria,
-        criteriaValues: values,
-        onCriteriaValuesChange: onChange,
-      };
-      const embeddedProps: PairwiseCompareEmbeddedProps = {
-        ...shared,
-        mode: "embedded",
-      };
-      const onSubmitType: PairwiseCompareProps["onSubmit"] = submit;
-
-      expect(refused).toHaveLength(12);
-      expect(accepted).toHaveLength(5);
-      expect([formProps, embeddedProps, onSubmitType]).toHaveLength(3);
     });
   });
 

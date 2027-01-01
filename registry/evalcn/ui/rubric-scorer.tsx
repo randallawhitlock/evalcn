@@ -84,21 +84,21 @@ export type {
 export interface RubricResponse {
   id: string;
   content: string;
-  label?: string;
+  label?: string | undefined;
 }
 
 interface RubricScorerBaseProps {
   rubric: Rubric;
   value: RubricScorerValue;
   onValueChange: (value: RubricScorerValue) => void;
-  prompt?: string;
-  response?: RubricResponse;
-  disabled?: boolean;
-  className?: string;
+  prompt?: string | undefined;
+  response?: RubricResponse | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 export interface RubricScorerFormProps extends RubricScorerBaseProps {
-  mode?: "form";
+  mode?: "form" | undefined;
   onSubmit: (decision: RubricScorerDecision) => void | Promise<void>;
   /**
    * Called with the rejection when onSubmit throws or rejects. The component
@@ -106,17 +106,17 @@ export interface RubricScorerFormProps extends RubricScorerBaseProps {
    * recovery. If onError throws, the exception is reported with
    * `globalThis.reportError`, or `console.error` where that is unavailable.
    */
-  onError?: (error: unknown) => void;
-  submitting?: boolean;
-  showValidation?: never;
+  onError?: ((error: unknown) => void) | undefined;
+  submitting?: boolean | undefined;
+  showValidation?: undefined;
 }
 
 export interface RubricScorerEmbeddedProps extends RubricScorerBaseProps {
   mode: "embedded";
-  showValidation?: boolean;
-  onSubmit?: never;
-  onError?: never;
-  submitting?: never;
+  showValidation?: boolean | undefined;
+  onSubmit?: undefined;
+  onError?: undefined;
+  submitting?: undefined;
 }
 
 export type RubricScorerProps =
@@ -125,9 +125,9 @@ export type RubricScorerProps =
 export interface RubricScorerResultProps {
   rubric: Rubric;
   value: RubricScorerValue;
-  prompt?: string;
-  response?: RubricResponse;
-  className?: string;
+  prompt?: string | undefined;
+  response?: RubricResponse | undefined;
+  className?: string | undefined;
 }
 
 /** Numeric criteria with at most this many steps render as radios; more render as a number input. */
@@ -147,7 +147,7 @@ interface ChoiceOption {
   /** The answer value this choice records. */
   answerValue: number | boolean | string;
   label: string;
-  description?: string;
+  description?: string | undefined;
 }
 
 function notifyError(
@@ -180,7 +180,7 @@ function valueOf(
 
 /** Decimal places needed to write n exactly, including exponent forms such as 1e-7. */
 function decimalsOf(n: number): number {
-  const [mantissa, exponent = "0"] = String(n).split("e");
+  const [mantissa = "", exponent = "0"] = String(n).split("e");
   const dot = mantissa.indexOf(".");
   const fraction = dot === -1 ? 0 : mantissa.length - dot - 1;
   return Math.min(100, Math.max(0, fraction - Number(exponent)));
@@ -363,8 +363,8 @@ function Context({
   prompt,
   response,
 }: {
-  prompt?: string;
-  response?: RubricResponse;
+  prompt?: string | undefined;
+  response?: RubricResponse | undefined;
 }) {
   return (
     <>
@@ -521,6 +521,8 @@ interface CriterionFieldsProps {
   missingRequired: boolean;
   disabled: boolean;
   groupId: string;
+  /** Not by index: React 18 loses the checked radio when two groups swap names. */
+  radioName: string;
   generation: number;
   onChange: (next: CriterionValue) => void;
 }
@@ -532,6 +534,7 @@ function CriterionFields({
   missingRequired,
   disabled,
   groupId,
+  radioName,
   generation,
   onChange,
 }: CriterionFieldsProps) {
@@ -584,7 +587,7 @@ function CriterionFields({
     >
       <input
         type="radio"
-        name={`${groupId}-answer`}
+        name={radioName}
         checked={answer.status === "not-applicable"}
         aria-labelledby={`${groupId}-na-label`}
         onChange={() => replaceTyped({ status: "not-applicable" })}
@@ -663,7 +666,7 @@ function CriterionFields({
                 >
                   <input
                     type="radio"
-                    name={`${groupId}-answer`}
+                    name={radioName}
                     checked={selected}
                     aria-labelledby={choiceLabelId}
                     aria-describedby={
@@ -1092,6 +1095,9 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
             // Criterion ids can contain spaces, which would split an
             // aria-labelledby reference, so DOM ids use the index.
             groupId={`${id}-criterion-${index}`}
+            // JSON, because React 18 can't find a radio whose name holds a line
+            // break or another control character.
+            radioName={`${id}-answer-${JSON.stringify(criterion.id)}`}
             generation={generation}
             onChange={(next) => {
               clearError();

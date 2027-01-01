@@ -37,14 +37,14 @@ export interface SpanTag {
   label: string;
   code: string;
   marker: SpanMarker;
-  description?: string;
+  description?: string | undefined;
 }
 
 export interface SpanSource {
   id: string;
   text: string;
   revision: string;
-  label?: string;
+  label?: string | undefined;
 }
 
 export interface Span {
@@ -479,7 +479,7 @@ export function sourceToTextareaOffset(text: string, sourceOffset: number): numb
 }
 
 export interface SpanAnnotatorOptions {
-  required?: boolean;
+  required?: boolean | undefined;
 }
 
 export type SpanAnnotatorCompletion =

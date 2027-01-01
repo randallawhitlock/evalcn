@@ -59,20 +59,20 @@ export type EvalMatrixProps = {
   columns: readonly EvalMatrixColumn[];
   cells: readonly EvalMatrixCell[];
   /** Header of the row-label column. Default "Model". */
-  rowHeader?: string;
-  className?: string;
+  rowHeader?: string | undefined;
+  className?: string | undefined;
 } & (
   | { sort: EvalMatrixSort | null; onSortChange: (sort: EvalMatrixSort | null) => void }
-  | { sort?: never; onSortChange?: never }
+  | { sort?: undefined; onSortChange?: undefined }
 ) &
   (
     | {
         onCellSelect: (rowId: string, columnId: string) => void;
-        selectedCell?: EvalMatrixCellRef | null;
+        selectedCell?: EvalMatrixCellRef | null | undefined;
         /** Let null cells be selected too. Default false. */
-        selectEmpty?: boolean;
+        selectEmpty?: boolean | undefined;
       }
-    | { onCellSelect?: never; selectedCell?: never; selectEmpty?: never }
+    | { onCellSelect?: undefined; selectedCell?: undefined; selectEmpty?: undefined }
   );
 
 // Inset, so the scroll wrapper never clips the ring and the sticky row header never covers it.
