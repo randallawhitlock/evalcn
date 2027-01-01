@@ -8,6 +8,7 @@ for (const slug of [
   "confidence-rating",
   "human-review-workbench",
   "pairwise-compare",
+  "pairwise-compare-list",
   "review-queue",
   "rubric-builder",
   "rubric-scorer",

@@ -190,9 +190,13 @@ const earlyInputLimitation: ReactNode = (
 /** For every component with an embedded mode. */
 const earlySubmitLimitation: ReactNode = (
   <>
-    In embedded mode, give your own form <code>method=&quot;dialog&quot;</code>,
-    as the component&apos;s own form has. Without it, a submit before React has
-    loaded reloads the page and puts picked answers in its address.
+    A submit before React has loaded does nothing, because the component&apos;s
+    form has <code>method=&quot;dialog&quot;</code>. In embedded mode, if your
+    own form saves with <code>onSubmit</code> and has no <code>action</code>,
+    give it the same. Without it, the browser reloads the page and can put
+    picked answers in its address. Inside a <code>{"<dialog>"}</code> that is
+    already open in the server&apos;s HTML, a submit that early closes the
+    dialog, and your app isn&apos;t told. Open it after React has loaded.
   </>
 );
 
@@ -2733,9 +2737,10 @@ export const componentDocs = {
       "Items render as whatever your renderItem returns. Treat model-generated text as untrusted and render it as plain text.",
       <>
         On a page rendered on the server, what a person types into your own
-        fields before React has loaded isn&apos;t reported to you, and goes at
-        the next update. To rule it out, pass <code>disabled</code> until React
-        has loaded, and pass <code>context.disabled</code> on to your fields.
+        fields before React has loaded isn&apos;t reported to you. A field whose
+        value you control loses it at the next update. To rule it out, pass{" "}
+        <code>disabled</code> until React has loaded, and pass{" "}
+        <code>context.disabled</code> on to your fields.
       </>,
     ],
   },
