@@ -2669,6 +2669,9 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
 
   return (
     <form
+      // Before React has loaded, the browser would send the answers in the
+      // page's address. Outside a dialog, this makes its submit do nothing.
+      method="dialog"
       {...rootProps}
       noValidate
       onSubmit={handleSubmit}

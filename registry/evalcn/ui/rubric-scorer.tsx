@@ -1131,6 +1131,9 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
   return shell(
     <>
       <form
+        // Before React has loaded, the browser would send the answers in the
+        // page's address. Outside a dialog, this makes its submit do nothing.
+        method="dialog"
         ref={(element) => {
           labelledRef.current = element;
         }}

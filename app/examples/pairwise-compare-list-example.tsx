@@ -144,6 +144,7 @@ export function PairwiseCompareListExample({
         }
       >
         <form
+          method="dialog"
           noValidate
           aria-label="Comparisons"
           onSubmit={handleSubmit}

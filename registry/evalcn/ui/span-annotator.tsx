@@ -1074,6 +1074,9 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
         onBlur={handleRootBlur}
       >
         <form
+          // Before React has loaded, the browser would send the answers in the
+          // page's address. Outside a dialog, this makes its submit do nothing.
+          method="dialog"
           ref={formRef}
           aria-labelledby={headingId}
           aria-busy={isSubmitting}
