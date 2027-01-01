@@ -49,9 +49,21 @@ async function chooseWithKeyboard(
   const radios = activeItem(page).getByRole("radiogroup", { name: group }).getByRole("radio");
   const target = choice(page, group, option);
 
+  const where = () =>
+    page.evaluate(() => {
+      const a = document.activeElement;
+      if (!a) return "null";
+      const label = a.getAttribute("aria-label") ?? (a as HTMLInputElement).labels?.[0]?.textContent ?? a.textContent ?? "";
+      return `${Math.round(performance.now())} ${a.tagName}${(a as HTMLInputElement).disabled ? "(disabled)" : ""} ${label.trim().slice(0, 30)} [${document.querySelector("[role=region][tabindex], section[tabindex]")?.getAttribute("aria-labelledby") ? document.querySelectorAll("input[type=radio]:not(:disabled)").length : "-"} on, doc focus ${document.hasFocus()}]`;
+    });
+  const path: string[] = [await where()];
   for (let presses = 0; presses < 60; presses++) {
     if (await hasFocus(radios)) break;
     await page.keyboard.press(backward ? "Shift+Tab" : "Tab");
+    path.push(await where());
+  }
+  if (!(await hasFocus(radios))) {
+    console.log(`DIAG ${group} backward=${backward} radios=${await radios.count()}\n  ` + path.join("\n  "));
   }
   expect(await hasFocus(radios), `focus reached the ${group} group`).toBe(true);
 
