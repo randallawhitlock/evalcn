@@ -12,13 +12,14 @@
 
 ### Changed
 
-- Review Queue rejects a shortcut key that isn't one character, such as `ArrowDown` or `Enter`, and Space. It used to accept them, and they took those keys away from the buttons and choices inside the queue. If you mapped one, the queue now shows an alert that says which.
+- Review Queue rejects a shortcut key that isn't one character, such as `ArrowDown` or `F2`, and Space. It used to accept them, and most of them took a key away from the buttons and choices inside the queue. If you mapped one, the queue shows an alert naming the action, and no items, until you change it. The same goes for Human Review Workbench.
 
 ### Fixed
 
 - The installed files compile with TypeScript's `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` settings on. They used to add up to 94 errors to your build. Optional props also accept `undefined`, so `label={maybeLabel}` works with the second setting, and props that can't be used together, such as Review Queue's `flagged` without `onFlaggedChange`, are still rejected.
 - On React 18, a selected answer could disappear from the screen when criteria changed order. Rubric Builder did this when you moved a criterion. Rubric Scorer and Pairwise Compare did it when your app passed the same criteria in another order. The value your app held was still right.
 - Review Queue lost keyboard focus after a failed save, or after saving the last item, in a React 18 app that still uses `ReactDOM.render`.
+- Review Queue shows a "ß" shortcut as "ß". It used to show "SS".
 
 If you use React 18 and copied Pairwise Compare, Review Queue, Rubric Builder, Rubric Scorer or Human Review Workbench, copy it again.
 

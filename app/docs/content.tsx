@@ -2565,7 +2565,7 @@ export const componentDocs = {
         required: false,
         defaultValue: "false",
         description:
-          "Turns the single-key shortcuts on, or remaps them. Set an action to null to turn it off.",
+          "Turns the single-key shortcuts on, or remaps them. Each key is one character, not a space. Set an action to null to turn it off.",
       },
       {
         name: "submitting",
@@ -2892,7 +2892,7 @@ export const componentDocs = {
         required: false,
         defaultValue: "false",
         description:
-          "Turns the queue's single-key shortcuts on, or remaps them. Set an action to null to turn it off.",
+          "Turns the queue's single-key shortcuts on, or remaps them. Each key is one character, not a space. Set an action to null to turn it off.",
       },
       {
         name: "submitting",

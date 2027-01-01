@@ -136,8 +136,8 @@ export function validateReviewQueue(input: {
     for (const action of SHORTCUT_ACTIONS) {
       const key = resolved[action];
       if (key === null) continue;
-      // Keys with longer names, such as ArrowDown or Enter, and Space work the
-      // native controls inside the queue, so a shortcut can't take them.
+      // Only keys that type one character. Most others, such as ArrowDown,
+      // Enter and Space, work the native controls inside the queue.
       if (typeof key !== "string" || [...key].length !== 1 || key.trim() === "") {
         errors.push({ type: "invalid-shortcut", action });
         continue;

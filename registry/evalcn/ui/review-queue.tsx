@@ -883,7 +883,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   /** The key, for `aria-keyshortcuts` and the visible hint. Null when off. */
   function shortcutKey(action: ReviewShortcutAction): string | null {
     const key = shortcutKeys?.[action];
-    return key === undefined || key === null ? null : key.toUpperCase();
+    if (key === undefined || key === null) return null;
+    // The capital of one character can be two: "ß" becomes "SS".
+    const upper = key.toUpperCase();
+    return [...upper].length === 1 ? upper : key;
   }
 
   function keyHint(action: ReviewShortcutAction): ReactNode {

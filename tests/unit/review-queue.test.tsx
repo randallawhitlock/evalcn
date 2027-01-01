@@ -1842,6 +1842,11 @@ describe("ReviewQueue shortcuts", () => {
     );
   });
 
+  it("shows a key as it is when its capital is two characters", () => {
+    renderHarness({ initialActiveId: "a", shortcuts: { next: "ß" } });
+    expect(screen.getByRole("button", { name: "Next item" })).toHaveAttribute("aria-keyshortcuts", "ß");
+  });
+
   it("says why it rejects a key that isn't one character", () => {
     renderHarness({ initialActiveId: "a", shortcuts: { next: "ArrowDown" } });
     expect(screen.getByRole("alert")).toHaveTextContent(
