@@ -67,6 +67,29 @@ test.describe("Score Delta", () => {
     });
   }
 
+  test("keeps words whole in a narrow table", async ({ page }) => {
+    await gotoExample(page);
+    const lines = await page.getByTestId("fixture-accuracy-up").evaluate((item) => {
+      const wrapper = document.createElement("div");
+      wrapper.style.cssText = "width: 343px; overflow-x: auto";
+      const row = wrapper.appendChild(document.createElement("table")).insertRow();
+      for (const text of ["support-assistant-v2", "2026-12-01", "1,200 cases"]) {
+        const cell = row.insertCell();
+        cell.style.whiteSpace = "nowrap";
+        cell.textContent = text;
+      }
+      item.before(wrapper);
+      row.insertCell().append(...item.childNodes);
+      const text = document.createTreeWalker(row.cells[3]!, NodeFilter.SHOW_TEXT).nextNode();
+      if (!text?.nodeValue?.startsWith("Accuracy")) throw new Error("The name isn't first.");
+      const name = document.createRange();
+      name.setStart(text, 0);
+      name.setEnd(text, "Accuracy".length);
+      return name.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+  });
+
   test("reads every state inline", async ({ page }) => {
     await gotoExample(page);
     await expect(page.getByTestId("fixture-accuracy-up")).toContainText(

@@ -86,8 +86,9 @@ function glyphFor(verdict: ScoreDeltaVerdict, delta: number): string {
   return delta > 0 ? "▲" : "▼";
 }
 
-// A metric's name can be one long word, such as a path or a key.
-const wrapClass = "[overflow-wrap:anywhere]";
+// A metric's name can be one long word, such as a path or a key. Not
+// `anywhere`, which would let a table column shrink to a few letters.
+const wrapClass = "[overflow-wrap:break-word]";
 
 function sign(n: number): string {
   return n < 0 ? MINUS : "+";
@@ -102,7 +103,7 @@ const percentFormat = new Intl.NumberFormat("en-US", {
 function describeRelative(relative: ScoreDeltaRelative): { inline: string; sentence: string | null } {
   if (relative.status === "available") {
     const percent = Math.abs(relative.value) * 100;
-    const shown = percent.toFixed(1) === "0.0" ? "<0.1" : percentFormat.format(percent);
+    const shown = percent.toFixed(1) === "0.0" ? "<0.1" : percentFormat.format(Number(percent.toFixed(1)));
     return { inline: ` (${sign(relative.value)}${shown}%)`, sentence: null };
   }
   if (relative.status === "unavailable") {
