@@ -280,11 +280,14 @@ function validateNumericCriterion(
   const { id, min, max, step, anchors, direction } = criterion;
   const boundsFinite = Number.isFinite(min) && Number.isFinite(max);
   if (!boundsFinite) {
-    report(
-      "non-finite-bound",
-      `Criterion "${id}": min (${min}) and max (${max}) must both be finite numbers.`,
-      { field: Number.isFinite(min) ? "max" : "min" },
-    );
+    for (const [field, bound] of [["min", min], ["max", max]] as const) {
+      if (Number.isFinite(bound)) continue;
+      report(
+        "non-finite-bound",
+        `Criterion "${id}": ${field} (${bound}) must be a finite number.`,
+        { field },
+      );
+    }
   } else if (!(max > min)) {
     report(
       "max-not-above-min",
@@ -376,24 +379,25 @@ function validateBooleanCriterion(
   }
   // Untyped callers can pass null, which means no mapping, as undefined does.
   if (scores === undefined || scores === null) return;
-  const mapped = [scores.true, scores.false];
-  if (mapped.some((s) => s === undefined || s === null)) {
-    report(
-      "partial-mapping",
-      `Criterion "${id}": scores must map both true and false, or neither.`,
-      {
-        field:
-          scores.true === undefined || scores.true === null
-            ? "true-score"
-            : "false-score",
-      },
-    );
-  } else if (!mapped.every(isUnitInterval)) {
-    report(
-      "mapping-out-of-range",
-      `Criterion "${id}": scores must be finite numbers from 0 to 1.`,
-      { field: isUnitInterval(scores.true) ? "false-score" : "true-score" },
-    );
+  const sides = [
+    ["yes", "true-score", scores.true],
+    ["no", "false-score", scores.false],
+  ] as const;
+  for (const [side, field, value] of sides) {
+    const score: number | null | undefined = value;
+    if (score === undefined || score === null) {
+      report(
+        "partial-mapping",
+        `Criterion "${id}": the score for ${side} is missing. Map both yes and no, or neither.`,
+        { field },
+      );
+    } else if (!isUnitInterval(score)) {
+      report(
+        "mapping-out-of-range",
+        `Criterion "${id}": the score for ${side} (${score}) must be a finite number from 0 to 1.`,
+        { field },
+      );
+    }
   }
 }
 
@@ -447,32 +451,26 @@ function validateCategoricalCriterion(
       );
     }
   });
-  // An entry that isn't an object is already reported, so it isn't also
-  // reported as an option with no score.
-  const isUnscored = (o: CategoricalOption) =>
-    isObject(o) && o.score === undefined;
-  const mappedCount = options.filter(
+  // An entry that isn't an object is already reported, so it is left out here.
+  const hasMapping = options.some(
     (o) => isObject(o) && o.score !== undefined,
-  ).length;
-  if (mappedCount > 0 && options.some(isUnscored)) {
-    report(
-      "partial-mapping",
-      `Criterion "${id}": ${mappedCount} of ${options.length} options have a score. Map every option or none.`,
-      {
-        field: "option-score",
-        index: options.findIndex(isUnscored),
-      },
-    );
-  }
+  );
   options.forEach((option, index) => {
-    if (
-      isObject(option) &&
-      option.score !== undefined &&
-      !isUnitInterval(option.score)
-    ) {
+    if (!isObject(option)) return;
+    const name = isBlank(option.value)
+      ? `option ${index + 1}`
+      : `option "${option.value}"`;
+    if (option.score === undefined) {
+      if (!hasMapping) return;
+      report(
+        "partial-mapping",
+        `Criterion "${id}": ${name} has no score. Map every option or none.`,
+        { field: "option-score", index },
+      );
+    } else if (!isUnitInterval(option.score)) {
       report(
         "mapping-out-of-range",
-        `Criterion "${id}": option "${option.value}" score (${option.score}) must be a finite number from 0 to 1.`,
+        `Criterion "${id}": ${name} score (${option.score}) must be a finite number from 0 to 1.`,
         { field: "option-score", index },
       );
     }

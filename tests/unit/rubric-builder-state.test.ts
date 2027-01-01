@@ -279,6 +279,24 @@ describe("getRubricBuilderCompletion", () => {
     ]);
   });
 
+  it("reports the Yes and No scores apart, whatever is wrong with each", () => {
+    const reported = (trueScore: string, falseScore: string) =>
+      invalid(
+        getRubricBuilderCompletion(
+          withCriterion(booleanDraft({ scored: true, trueScore, falseScore })),
+        ),
+      ).map((i) => [i.code, i.field]);
+    expect(reported("5", "-1")).toEqual([
+      ["mapping-out-of-range", "true-score"],
+      ["mapping-out-of-range", "false-score"],
+    ]);
+    // A blank score used to hide the other one.
+    expect(reported("", "9")).toEqual([
+      ["not-a-number", "true-score"],
+      ["mapping-out-of-range", "false-score"],
+    ]);
+  });
+
   it("reports a hex weight as not-a-number and keeps the typed text", () => {
     const value = withCriterion(numericDraft({ weight: "0x10" }));
     expect(invalid(getRubricBuilderCompletion(value)).map((i) => [i.code, i.field])).toEqual([
