@@ -52,6 +52,21 @@ test.describe("Score Delta", () => {
     expect(widths.document).toBeLessThanOrEqual(widths.viewport);
   });
 
+  for (const layout of ["tile", "inline"]) {
+    test(`wraps a long name without spaces at 320px, ${layout}`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 800 });
+      await gotoExample(page, { layout, width: "320" });
+      const overflow = await page.getByTestId("fixture-accuracy-up").evaluate((item) => {
+        const text = document.createTreeWalker(item, NodeFilter.SHOW_TEXT).nextNode();
+        if (!text?.nodeValue?.startsWith("Accuracy")) throw new Error("The name isn't first.");
+        text.nodeValue = text.nodeValue.replace("Accuracy", "retrieval_".repeat(12));
+        const { scrollWidth = 0 } = document.scrollingElement ?? {};
+        return scrollWidth - window.innerWidth;
+      });
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  }
+
   test("reads every state inline", async ({ page }) => {
     await gotoExample(page);
     await expect(page.getByTestId("fixture-accuracy-up")).toContainText(

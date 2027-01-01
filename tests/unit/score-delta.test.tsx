@@ -56,6 +56,41 @@ describe("ScoreDelta", () => {
     expect(container.textContent).toContain(` (${MINUS}20.0%)`);
   });
 
+  it("separates the thousands of a large relative change", () => {
+    const { container, rerender } = render(
+      <ScoreDelta label="R" kind="number" format={String} value={12346} baseline={1} direction="neutral" showRelative />,
+    );
+    expect(container).toHaveTextContent("(+1,234,500.0%)");
+    rerender(
+      <ScoreDelta label="R" kind="number" format={String} value={-20} baseline={1} direction="neutral" showRelative />,
+    );
+    expect(container).toHaveTextContent(`(${MINUS}2,100.0%)`);
+  });
+
+  it("shows whole percents and points with a precision of 0", () => {
+    const { container, rerender } = render(
+      <ScoreDelta label="Accuracy" kind="share" precision={0} value={0.82} baseline={0.78} direction="higher-is-better" />,
+    );
+    expect(container).toHaveTextContent("Accuracy 82%, +4 pts from baseline 78%, ▲ better");
+    rerender(
+      <ScoreDelta label="Accuracy" kind="share" precision={0} value={0.784} baseline={0.78} direction="higher-is-better" />,
+    );
+    expect(container).toHaveTextContent("Accuracy 78%, +<1 pts from baseline 78%, ▲ better");
+  });
+
+  it("rejects text passed as a value, even when it reads as a number", () => {
+    const { container } = render(
+      <ScoreDelta
+        label="Accuracy"
+        kind="share"
+        value={"0.82" as unknown as number}
+        baseline={0.78}
+        direction="higher-is-better"
+      />,
+    );
+    expect(container).toHaveTextContent("Can't show Accuracy: The value for Accuracy isn't a finite number.");
+  });
+
   it("says why a relative change is unavailable, and never shows Infinity", () => {
     const { container, rerender } = render(
       <ScoreDelta label="Requests" kind="number" format={String} value={5} baseline={0} direction="neutral" showRelative />,

@@ -86,14 +86,23 @@ function glyphFor(verdict: ScoreDeltaVerdict, delta: number): string {
   return delta > 0 ? "▲" : "▼";
 }
 
+// A metric's name can be one long word, such as a path or a key.
+const wrapClass = "[overflow-wrap:anywhere]";
+
 function sign(n: number): string {
   return n < 0 ? MINUS : "+";
 }
 
+// A fixed locale, so the server and the browser write the same text.
+const percentFormat = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
 function describeRelative(relative: ScoreDeltaRelative): { inline: string; sentence: string | null } {
   if (relative.status === "available") {
     const percent = Math.abs(relative.value) * 100;
-    const shown = percent.toFixed(1) === "0.0" ? "<0.1" : percent.toFixed(1);
+    const shown = percent.toFixed(1) === "0.0" ? "<0.1" : percentFormat.format(percent);
     return { inline: ` (${sign(relative.value)}${shown}%)`, sentence: null };
   }
   if (relative.status === "unavailable") {
@@ -135,14 +144,14 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
     const heading = `Can't show ${name === "" ? "this metric" : name}:`;
     if (layout === "tile") {
       return (
-        <div role="alert" className={cn("@container space-y-1 rounded-xl border border-destructive bg-card p-4 text-sm text-destructive", className)}>
+        <div role="alert" className={cn("@container space-y-1 rounded-xl border border-destructive bg-card p-4 text-sm text-destructive", wrapClass, className)}>
           {messages.map((m, i) => (
             <p key={i}>{i === 0 ? `${heading} ${m}` : m}</p>
           ))}
         </div>
       );
     }
-    return <span className={className}>{`${heading} ${messages[0]}`}</span>;
+    return <span className={cn(wrapClass, className)}>{`${heading} ${messages[0]}`}</span>;
   }
 
   const baselineText =
@@ -186,13 +195,13 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
 
   if (layout === "inline") {
     if (result.status === "no-value") {
-      return <span className={className}>{`${name}: No result`}</span>;
+      return <span className={cn(wrapClass, className)}>{`${name}: No result`}</span>;
     }
     if (result.status === "no-baseline") {
-      return <span className={className}>{`${name} ${formatValue(result.value)}, No baseline`}</span>;
+      return <span className={cn(wrapClass, className)}>{`${name} ${formatValue(result.value)}, No baseline`}</span>;
     }
     return (
-      <span className={cn(tint, className)}>
+      <span className={cn(wrapClass, tint, className)}>
         {`${name} ${formatValue(result.value)}, ${changeText}${relativeInline} from ${baselineLabel} ${baselineText}, `}
         <span aria-hidden="true">{glyphFor(result.verdict, result.delta)}</span>
         {` ${result.verdict}`}
@@ -213,7 +222,7 @@ export function ScoreDelta(props: ScoreDeltaProps): React.JSX.Element {
       ref={labelledRef}
       role="group"
       aria-labelledby={labelId}
-      className={cn("@container h-full space-y-1 rounded-xl border bg-card p-4 text-card-foreground", className)}
+      className={cn("@container h-full space-y-1 rounded-xl border bg-card p-4 text-card-foreground", wrapClass, className)}
     >
       <h3 id={labelId} className="text-sm font-medium text-muted-foreground">
         {name}
