@@ -9,6 +9,7 @@ import {
   getWorkbenchCompletion,
   getWorkbenchJudgment,
   HumanReviewWorkbench,
+  type HumanReviewWorkbenchProps,
   type WorkbenchDraft,
   type WorkbenchItem,
   type WorkbenchJudgment,
@@ -847,6 +848,151 @@ describe("HumanReviewWorkbench drafts and revisions", () => {
       ),
     ).toHaveAttribute("role", "alert");
     expect(recorder.saves).toHaveLength(0);
+  });
+});
+
+describe("HumanReviewWorkbench with an item it can't take a judgment for", () => {
+  it.each<[string, WorkbenchItem, string]>([
+    ["no revision", { ...pair, revision: "" }, "This item has no revision, so it can't be saved."],
+    [
+      "an unsupported kind",
+      { kind: "matrix", id: "m", revision: "r1" } as unknown as WorkbenchItem,
+      "This item's kind isn't supported, so it can't be saved.",
+    ],
+  ])("shows one alert at a time for %s", async (_, item, problem) => {
+    const user = userEvent.setup();
+    render(<Harness initialItems={[item]} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(problem);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    // The queue repeats the reason beside the button. The item still shows it.
+    expect(screen.getByRole("alert")).toHaveTextContent(`Item 1 is not complete: ${problem}`);
+    expect(screen.getByText(problem)).toBeInTheDocument();
+  });
+
+  it("brings in a new alert for the next item, even with the same problem", async () => {
+    const user = userEvent.setup();
+    render(<Harness initialItems={[{ ...pair, revision: "" }, { ...rubricItem, revision: "" }]} />);
+    const first = screen.getByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    // Changing nothing in an alert that is already there announces nothing.
+    expect(screen.getByRole("alert")).not.toBe(first);
+    expect(screen.getByRole("alert")).toHaveTextContent(first.textContent ?? "");
+  });
+});
+
+describe("HumanReviewWorkbench props for the components inside", () => {
+  function Bench(props: Partial<HumanReviewWorkbenchProps>) {
+    const [activeId, setActiveId] = useState<string | null>("p1");
+    return (
+      <HumanReviewWorkbench
+        {...({
+          items: [pair, rubricItem],
+          activeId,
+          onActiveIdChange: setActiveId,
+          statuses: {},
+          onSaveJudgment: () => undefined,
+          ...props,
+        } as HumanReviewWorkbenchProps)}
+      />
+    );
+  }
+  const save = () => screen.getByRole("button", { name: "Save and continue" });
+
+  it("names the queue and styles its root", () => {
+    const { container, rerender } = render(<Bench className="my-bench" />);
+    expect(screen.getByRole("heading", { name: "Human review" })).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveClass("my-bench");
+    rerender(<Bench label="Batch 12" />);
+    expect(screen.getByRole("heading", { name: "Batch 12" })).toBeInTheDocument();
+  });
+
+  it("shows an item's title and prompt", () => {
+    const prompted = { ...pair, prompt: "Explain tides." };
+    const { rerender } = render(<Bench items={[prompted]} />);
+    expect(screen.getByRole("heading", { name: "Pair one" })).toBeInTheDocument();
+    expect(screen.getByText("Explain tides.")).toBeInTheDocument();
+    rerender(<Bench items={[{ ...rubricItem, prompt: "Cite a source." }]} activeId="r1" />);
+    expect(screen.getByText("Cite a source.")).toBeInTheDocument();
+  });
+
+  it("marks differences only with showDiff", () => {
+    const { container, rerender } = render(<Bench />);
+    expect(container.querySelector("mark")).toBeNull();
+    rerender(<Bench showDiff />);
+    expect(container.querySelector("mark")).not.toBeNull();
+  });
+
+  it("asks for a rationale when the item requires one", async () => {
+    const user = userEvent.setup();
+    const onSaveJudgment = vi.fn();
+    render(<Bench items={[{ ...pair, requireRationale: true }]} onSaveJudgment={onSaveJudgment} />);
+    await answerPair(user);
+    await user.click(save());
+    expect(
+      screen.getByText("Item 1 is not complete: The rationale still needs an answer."),
+    ).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /rationale/i }), "Clearer");
+    await user.click(save());
+    await waitFor(() =>
+      expect(onSaveJudgment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemId: "p1",
+          decision: expect.objectContaining({ rationale: "Clearer" }),
+        }),
+      ),
+    );
+  });
+
+  it.each(["disabled", "submitting"] as const)("turns the answers and save off while %s", (prop) => {
+    const { rerender } = render(<Bench />);
+    expect(overallRadio(/Prefer A/)).toBeEnabled();
+    rerender(<Bench {...{ [prop]: true }} />);
+    expect(overallRadio(/Prefer A/)).toBeDisabled();
+    expect(save()).toBeDisabled();
+    rerender(<Bench {...{ [prop]: true }} activeId="r1" />);
+    expect(rubricRadio(/Clarity/, /^4/)).toBeDisabled();
+  });
+
+  it("reports a failed save with the error and the item's id", async () => {
+    const user = userEvent.setup();
+    const error = new Error("offline");
+    const onError = vi.fn();
+    render(<Bench onSaveJudgment={() => Promise.reject(error)} onError={onError} />);
+    await answerPair(user);
+    await user.click(save());
+    await waitFor(() => expect(onError).toHaveBeenCalledExactlyOnceWith(error, "p1"));
+    expect(screen.getByText("Alpha text")).toBeInTheDocument();
+  });
+
+  it("offers skip and flag only with their handlers", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Bench />);
+    expect(screen.queryByRole("button", { name: "Skip item" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /flag/i })).not.toBeInTheDocument();
+
+    const onSkip = vi.fn();
+    const onFlaggedChange = vi.fn();
+    rerender(<Bench onSkip={onSkip} flagged={[]} onFlaggedChange={onFlaggedChange} />);
+    await user.click(screen.getByRole("button", { name: /flag/i }));
+    expect(onFlaggedChange).toHaveBeenCalledExactlyOnceWith("p1", true);
+    await user.click(screen.getByRole("button", { name: "Skip item" }));
+    expect(onSkip).toHaveBeenCalledExactlyOnceWith("p1");
+  });
+
+  it("takes shortcuts, and reports an undo", async () => {
+    const user = userEvent.setup();
+    const onUndo = vi.fn();
+    const { rerender } = render(<Bench onUndo={onUndo} />);
+    const next = () => screen.getByRole("button", { name: "Next item" });
+    expect(next()).not.toHaveAttribute("aria-keyshortcuts");
+    rerender(<Bench onUndo={onUndo} shortcuts={{ next: "x", undo: "z" }} />);
+    expect(next()).toHaveAttribute("aria-keyshortcuts", "X");
+    next().focus();
+    await user.keyboard("x");
+    expect(screen.getByText("Rubric response")).toBeInTheDocument();
+    await user.keyboard("z");
+    expect(screen.getByText("Alpha text")).toBeInTheDocument();
+    expect(onUndo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ itemId: "p1" }));
   });
 });
 
