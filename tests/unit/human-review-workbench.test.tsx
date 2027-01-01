@@ -868,6 +868,16 @@ describe("HumanReviewWorkbench with an item it can't take a judgment for", () =>
     expect(screen.getByRole("alert")).toHaveTextContent(`Item 1 is not complete: ${problem}`);
     expect(screen.getByText(problem)).toBeInTheDocument();
   });
+
+  it("brings in a new alert for the next item, even with the same problem", async () => {
+    const user = userEvent.setup();
+    render(<Harness initialItems={[{ ...pair, revision: "" }, { ...rubricItem, revision: "" }]} />);
+    const first = screen.getByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Next item" }));
+    // Changing nothing in an alert that is already there announces nothing.
+    expect(screen.getByRole("alert")).not.toBe(first);
+    expect(screen.getByRole("alert")).toHaveTextContent(first.textContent ?? "");
+  });
 });
 
 describe("HumanReviewWorkbench props for the components inside", () => {

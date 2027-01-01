@@ -545,7 +545,12 @@ export function HumanReviewWorkbench(props: HumanReviewWorkbenchProps) {
         const problem = itemProblem(item);
         if (problem !== null) {
           // After a try at saving, the queue's own alert gives the same reason.
-          return <p role={context.showValidation ? undefined : "alert"}>{problem}</p>;
+          // The key makes a new alert for each item, so the next one is announced.
+          return (
+            <p key={item.id} role={context.showValidation ? undefined : "alert"}>
+              {problem}
+            </p>
+          );
         }
         const draft = draftFor(item) ?? emptyWorkbenchDraft(item);
         // A fresh component per item and revision, so nothing it holds itself,
