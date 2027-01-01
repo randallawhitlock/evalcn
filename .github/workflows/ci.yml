@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [4, 8, 12, 16]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,7 +26,4 @@ jobs:
       - run: pnpm exec playwright install --with-deps webkit
       - env:
           PLAYWRIGHT_ALL_BROWSERS: "1"
-        run: |
-          pnpm build
-          for i in $(seq ${{ matrix.part }}); do yes > /dev/null & done
-          pnpm e2e tests/e2e/human-review-workbench.spec.ts -g "completes three pairs" --project=webkit --repeat-each=70 --retries=0 --workers=2 --trace off
+        run: pnpm e2e --project=webkit --repeat-each=6 --retries=0 --trace off
