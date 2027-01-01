@@ -124,7 +124,7 @@ const UNSUPPORTED_KIND =
   "This item's kind isn't supported, so it can't be saved.";
 const NO_REVISION = "This item has no revision, so it can't be saved.";
 const NO_RESPONSE =
-  "A response in this item is missing, or has no id or text, so the item can't be saved.";
+  "A response in this item is missing, or has no valid id or text, so the item can't be saved.";
 const SAME_RESPONSE =
   "Both responses in this pair have the same id, so it can't be saved.";
 const NO_RUBRIC = "This item has no rubric, so it can't be saved.";

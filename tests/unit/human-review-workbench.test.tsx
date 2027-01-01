@@ -889,7 +889,7 @@ describe("HumanReviewWorkbench with a missing criterion", () => {
 describe("HumanReviewWorkbench with one broken item in the queue", () => {
   const NO_RUBRIC = "This item has no rubric, so it can't be saved.";
   const NO_RESPONSE =
-    "A response in this item is missing, or has no id or text, so the item can't be saved.";
+    "A response in this item is missing, or has no valid id or text, so the item can't be saved.";
   const SAME_RESPONSE = "Both responses in this pair have the same id, so it can't be saved.";
   const NOT_A_LIST = "The criteria are not a list.";
   it.each<[string, object, string]>([
@@ -898,6 +898,7 @@ describe("HumanReviewWorkbench with one broken item in the queue", () => {
     ["a rubric item with no response", { ...rubricItem, response: null }, NO_RESPONSE],
     ["a pair with one response", { ...pair, responseB: undefined }, NO_RESPONSE],
     ["a response with no id", { ...pair, responseA: { content: "Alpha" } }, NO_RESPONSE],
+    ["a response with a numeric id", { ...pair, responseA: { id: 1, content: "A" } }, NO_RESPONSE],
     ["a response with a blank id", { ...pair, responseB: { id: " ", content: "B" } }, NO_RESPONSE],
     ["a response with no text", { ...pair, responseA: { id: "a1", content: null } }, NO_RESPONSE],
     ["a rubric item whose response is empty", { ...rubricItem, response: {} }, NO_RESPONSE],
@@ -923,6 +924,13 @@ describe("HumanReviewWorkbench with one broken item in the queue", () => {
     expect(getWorkbenchJudgment(item, draft)).toBeNull();
     expect(getWorkbenchCompletion(item, draft).complete).toBe(false);
     logged.mockRestore();
+  });
+
+  it("shows a pair whose title is null without one", () => {
+    const item = { ...pair, title: null } as unknown as WorkbenchItem;
+    render(<Harness initialItems={[item]} />);
+    expect(screen.getByText("Alpha text")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("still takes a response whose text is empty", () => {

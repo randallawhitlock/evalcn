@@ -2809,8 +2809,11 @@ export const componentDocs = {
             The pairs and rubric items, each with a stable, unique, non-blank{" "}
             <code>id</code> and a non-blank <code>revision</code>. Duplicate
             ids, and ids that are empty or only whitespace, are rejected with
-            an alert that says why. An item whose revision is empty or only
-            whitespace shows an alert that says why, and can&apos;t be saved.
+            an alert that says why. Each response needs a non-blank string{" "}
+            <code>id</code> and a string <code>content</code>, which can be
+            empty, and the two responses in a pair need different ids. An item
+            that breaks these rules, or whose revision is empty or only
+            whitespace, shows an alert that says why, and can&apos;t be saved.
           </>
         ),
       },
@@ -3013,7 +3016,7 @@ export const componentDocs = {
       "The install writes the composed files directly, so a pinned install gets one matching set. Installing Review Queue, Pairwise Compare or Rubric Scorer afterwards skips a shared file that matches, and asks before overwriting one you've edited. The workbench needs the versions it ships with.",
       "The item region is named with the workbench's label and the position, such as \"Human review: Item 2 of 5\". The label defaults to \"Human review\", so give each workbench its own label when several share a page, or their regions repeat the same name.",
       "No virtualization. A very long list of items renders in full.",
-      "Invalid configuration is rejected, not repaired. Duplicate ids, ids or revisions that are empty or only whitespace, invalid criteria and invalid rubrics each show an alert that says why.",
+      "Invalid configuration is rejected, not repaired. Duplicate ids, ids or revisions that are empty or only whitespace, responses that are missing or have no id or text, invalid criteria and invalid rubrics each show an alert that says why.",
       "Items render as plain text. Treat model-generated text as untrusted and don't build markup from it.",
     ],
   },

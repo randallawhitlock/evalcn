@@ -775,7 +775,8 @@ export function PairwiseCompare(
   });
 
   const canSubmit = !isDisabled && completion.complete;
-  const hasTitle = title !== undefined && title.trim().length > 0;
+  // Untyped data can hold a null title, which means no title too.
+  const hasTitle = typeof title === "string" && title.trim().length > 0;
   const hasCriteria = Array.isArray(criteria) && criteria.length > 0;
 
   // Invalid or repeated criterion ids would make groups share one answer,
