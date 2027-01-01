@@ -48,7 +48,7 @@ export interface ReviewUndoEntry {
 
 export type ReviewShortcutAction = "next" | "previous" | "skip" | "flag" | "undo";
 
-/** Overrides per action. `null` turns one action off. */
+/** Overrides per action: one character each, not a space. `null` turns one action off. */
 export type ReviewShortcuts = Readonly<Partial<Record<ReviewShortcutAction, string | null | undefined>>>;
 
 export type ResolvedReviewShortcuts = Readonly<Record<ReviewShortcutAction, string | null>>;
@@ -136,7 +136,9 @@ export function validateReviewQueue(input: {
     for (const action of SHORTCUT_ACTIONS) {
       const key = resolved[action];
       if (key === null) continue;
-      if (typeof key !== "string" || key === "") {
+      // Keys with longer names, such as ArrowDown or Enter, and Space work the
+      // native controls inside the queue, so a shortcut can't take them.
+      if (typeof key !== "string" || [...key].length !== 1 || key.trim() === "") {
         errors.push({ type: "invalid-shortcut", action });
         continue;
       }

@@ -736,7 +736,7 @@ interface ReviewUndoEntry {
 
 type ReviewShortcutAction = "next" | "previous" | "skip" | "flag" | "undo";
 
-// Overrides per action. null turns one action off.
+// Overrides per action: one character each, not a space. null turns one action off.
 type ReviewShortcuts = Readonly<Partial<Record<ReviewShortcutAction, string | null>>>;
 
 // Returned by getReviewQueueCompletion({ items, statuses }).
@@ -2692,14 +2692,7 @@ export const componentDocs = {
         typed into it can trigger queue actions. Turn shortcuts off, or use
         native fields.
       </>,
-      <>
-        Shortcut keys should be single printable characters. The queue does
-        not check this: a multi-character key such as{" "}
-        <code>&quot;ArrowDown&quot;</code>, or <code>&quot; &quot;</code>{" "}
-        (Space), would take over a key that native controls inside the queue
-        rely on.
-      </>,
-      "Invalid configuration is rejected, not repaired: duplicate or empty item ids, an active id that is not an item, and conflicting shortcut keys each show an alert that says why.",
+      "Invalid configuration is rejected, not repaired: duplicate or empty item ids, an active id that is not an item, two actions on one shortcut key, and a shortcut key that isn't one character or is a space each show an alert that says why.",
       "Items render as whatever your renderItem returns. Treat model-generated text as untrusted and render it as plain text.",
     ],
   },

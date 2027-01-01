@@ -1841,6 +1841,13 @@ describe("ReviewQueue shortcuts", () => {
       '"k" is assigned to more than one action.',
     );
   });
+
+  it("says why it rejects a key that isn't one character", () => {
+    renderHarness({ initialActiveId: "a", shortcuts: { next: "ArrowDown" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The next shortcut has to be one character, and not a space.",
+    );
+  });
 });
 
 describe("ReviewQueue with embedded judgment components", () => {

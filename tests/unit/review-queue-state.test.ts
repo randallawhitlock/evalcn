@@ -28,6 +28,17 @@ describe("validateReviewQueue", () => {
   it("accepts a null active id", () => {
     expect(validateReviewQueue({ items: [{ id: "a" }], activeId: null })).toEqual([]);
   });
+  // These take over keys that native controls inside the queue need.
+  it.each(["ArrowDown", "Enter", "Tab", "jk", " "])("rejects the shortcut %j", (key) => {
+    expect(validateReviewQueue({ items: [], activeId: null, shortcuts: { next: key } })).toEqual([
+      { type: "invalid-shortcut", action: "next" },
+    ]);
+  });
+
+  it.each(["n", "é", "?", "1", "𝒿"])("accepts the single character %j", (key) => {
+    expect(validateReviewQueue({ items: [], activeId: null, shortcuts: { next: key } })).toEqual([]);
+  });
+
   it("rejects an empty shortcut and two actions on one key, ignoring case", () => {
     expect(
       validateReviewQueue({ items: [], activeId: null, shortcuts: { next: "", flag: "J" } })

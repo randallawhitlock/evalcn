@@ -240,7 +240,7 @@ function describeConfigError(error: ReviewQueueConfigError): string {
     case "unknown-active-id":
       return `The active item "${error.activeId}" is not in the queue.`;
     case "invalid-shortcut":
-      return `The ${error.action} shortcut is empty.`;
+      return `The ${error.action} shortcut has to be one character, and not a space.`;
     case "duplicate-shortcut":
       return `"${error.key}" is assigned to more than one action.`;
   }

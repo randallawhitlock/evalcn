@@ -10,6 +10,10 @@
 - evalcn is in shadcn's public registry directory, so you can install with a short name such as `@evalcn/pairwise-compare`. The docs now use it. The GitHub address still works, and it's the one to use for pinning a release.
 - The components work on React 18.3, and CI checks it.
 
+### Changed
+
+- Review Queue rejects a shortcut key that isn't one character, such as `ArrowDown` or `Enter`, and Space. It used to accept them, and they took those keys away from the buttons and choices inside the queue. If you mapped one, the queue now shows an alert that says which.
+
 ### Fixed
 
 - The installed files compile with TypeScript's `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` settings on. They used to add up to 94 errors to your build. Optional props also accept `undefined`, so `label={maybeLabel}` works with the second setting, and props that can't be used together, such as Review Queue's `flagged` without `onFlaggedChange`, are still rejected.
