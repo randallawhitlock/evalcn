@@ -101,7 +101,7 @@ export interface RubricTestResult {
   criteria: readonly {
     criterionId: string;
     answer: CriterionAnswer;
-    rationale?: string;
+    rationale?: string | undefined;
   }[];
 }
 
@@ -109,11 +109,11 @@ interface RubricBuilderBaseProps {
   value: RubricBuilderValue;
   onValueChange: (value: RubricBuilderValue) => void;
   /** Heading. Default "Rubric". */
-  label?: string;
+  label?: string | undefined;
   /** The version saved scores were made against. */
-  publishedRubric?: Rubric;
-  disabled?: boolean;
-  className?: string;
+  publishedRubric?: Rubric | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 type RubricBuilderTestProps =
@@ -124,11 +124,11 @@ type RubricBuilderTestProps =
       ) => Promise<RubricTestResult>;
       testSamples: readonly RubricTestSample[];
     }
-  | { onTest?: never; testSamples?: never };
+  | { onTest?: undefined; testSamples?: undefined };
 
 export type RubricBuilderFormProps = RubricBuilderBaseProps &
   RubricBuilderTestProps & {
-    mode?: "form";
+    mode?: "form" | undefined;
     /** revision is compareRubricRevisions(publishedRubric, rubric), or null without a publishedRubric. */
     onSubmit: (
       rubric: Rubric,
@@ -140,18 +140,18 @@ export type RubricBuilderFormProps = RubricBuilderBaseProps &
      * recovery. If onError throws, the exception is reported with
      * `globalThis.reportError`, or `console.error` where that is unavailable.
      */
-    onError?: (error: unknown) => void;
-    submitting?: boolean;
-    showValidation?: never;
+    onError?: ((error: unknown) => void) | undefined;
+    submitting?: boolean | undefined;
+    showValidation?: undefined;
   };
 
 export type RubricBuilderEmbeddedProps = RubricBuilderBaseProps &
   RubricBuilderTestProps & {
     mode: "embedded";
-    showValidation?: boolean;
-    onSubmit?: never;
-    onError?: never;
-    submitting?: never;
+    showValidation?: boolean | undefined;
+    onSubmit?: undefined;
+    onError?: undefined;
+    submitting?: undefined;
   };
 
 export type RubricBuilderProps =
@@ -230,8 +230,8 @@ function countOf(n: number, one: string, many: string): string {
 /** The list with one entry moved by one place. The entries keep their references. */
 function moveEntry<T>(list: readonly T[], from: number, to: number): T[] {
   const next = list.slice();
-  const [entry] = next.splice(from, 1);
-  next.splice(to, 0, entry);
+  const moved = next.splice(from, 1);
+  next.splice(to, 0, ...moved);
   return next;
 }
 
@@ -321,7 +321,7 @@ function isUntouchedCriterion(criterion: CriterionDraft): boolean {
 /** An anchor or option in a sentence: its label, or its position. */
 function itemName(criterion: CriterionDraft, index: number): string {
   const noun = criterion.kind === "numeric" ? "anchor" : "option";
-  return labelOr(itemsOf(criterion)[index].label, `${noun} ${index + 1}`);
+  return labelOr(itemsOf(criterion)[index]?.label ?? "", `${noun} ${index + 1}`);
 }
 
 /** The criterion with its anchors or options rearranged or filtered. */
@@ -435,7 +435,7 @@ function FieldNotes({
   issues,
 }: {
   id: string;
-  hint?: string;
+  hint?: string | undefined;
   issues: readonly RubricBuilderIssue[];
 }) {
   return (
@@ -464,22 +464,22 @@ interface TextFieldProps {
   /** The visible label. */
   text: string;
   /** Names the criterion, anchor or option, such as ", criterion 2". */
-  suffix?: string;
+  suffix?: string | undefined;
   value: string;
   onChange: (text: string) => void;
-  onBlur?: (event: FocusEvent<HTMLElement>) => void;
-  onFocus?: (event: FocusEvent<HTMLInputElement>) => void;
-  onClick?: (event: MouseEvent<HTMLInputElement>) => void;
-  hint?: string;
+  onBlur?: ((event: FocusEvent<HTMLElement>) => void) | undefined;
+  onFocus?: ((event: FocusEvent<HTMLInputElement>) => void) | undefined;
+  onClick?: ((event: MouseEvent<HTMLInputElement>) => void) | undefined;
+  hint?: string | undefined;
   /** The id of a note elsewhere that describes this field too. */
-  describedById?: string;
-  issues?: readonly RubricBuilderIssue[];
-  readOnly?: boolean;
+  describedById?: string | undefined;
+  issues?: readonly RubricBuilderIssue[] | undefined;
+  readOnly?: boolean | undefined;
   /** Ids and numbers: no spell checking. */
-  code?: boolean;
-  multiline?: boolean;
-  disabled?: boolean;
-  className?: string;
+  code?: boolean | undefined;
+  multiline?: boolean | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 /**
@@ -559,12 +559,12 @@ function KindSelect({
 }: {
   id: string;
   text: string;
-  suffix?: string;
+  suffix?: string | undefined;
   value: CriterionKind;
   onChange: (kind: CriterionKind) => void;
-  issues?: readonly RubricBuilderIssue[];
-  disabled?: boolean;
-  className?: string;
+  issues?: readonly RubricBuilderIssue[] | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }) {
   return (
     <div className={cn("min-w-0 space-y-1", className)}>
@@ -719,12 +719,10 @@ function describePendingEdit(
   }
   const itemAt = itemsOf(criterion).findIndex((i) => i.key === pending.itemKey);
   if (itemAt === -1) return null;
+  const option = criterion.kind === "categorical" ? criterion.options[itemAt] : undefined;
   return {
     question: `Remove ${itemName(criterion, itemAt)}?`,
-    detail:
-      criterion.kind === "categorical"
-        ? saved(criterion.options[itemAt].origin, "option")
-        : "",
+    detail: option === undefined ? "" : saved(option.origin, "option"),
     confirm: "Remove",
   };
 }
@@ -1788,7 +1786,7 @@ function describeRevision(
 ): {
   summary: string;
   list: readonly string[];
-  others?: string;
+  others?: string | undefined;
 } {
   if (comparison === null) {
     return {
@@ -2076,10 +2074,11 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   ) {
     pendingFocus.current = (doc, current) => {
       const at = current.findIndex((c) => c.key === criterionKey);
-      if (at === -1) return null;
+      const criterion = current[at];
+      if (criterion === undefined) return null;
       let base = criterionDomId(id, at);
       if (itemKey !== null) {
-        const itemAt = itemsOf(current[at]).findIndex((i) => i.key === itemKey);
+        const itemAt = itemsOf(criterion).findIndex((i) => i.key === itemKey);
         if (itemAt === -1) return null;
         base = itemDomId(base, itemAt);
       }
@@ -2105,8 +2104,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
 
   function moveCriterion(index: number, step: -1 | 1) {
     const to = index + step;
-    if (to < 0 || to >= criteria.length) return;
     const moved = criteria[index];
+    if (moved === undefined || to < 0 || to >= criteria.length) return;
     focusMoved(moved.key, null, step);
     setCriteria(
       moveEntry(criteria, index, to),
@@ -2151,11 +2150,12 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     const items = itemsOf(criterion);
     const from = items.findIndex((item) => item.key === itemKey);
     const to = from + step;
-    if (from === -1 || to < 0 || to >= items.length) return;
+    const moved = items[from];
+    if (moved === undefined || to < 0 || to >= items.length) return;
     focusMoved(criterion.key, itemKey, step);
     setCriterion(
       withItems(criterion, (list) => moveEntry(list, from, to)),
-      movedMessage(items[from].label, to, items.length),
+      movedMessage(moved.label, to, items.length),
     );
   }
 
@@ -2166,7 +2166,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     const itemAt = Math.min(from, items.length - 2);
     pendingFocus.current = (doc, current) => {
       const at = current.findIndex((c) => c.key === criterion.key);
-      if (at === -1 || itemsOf(current[at]).some((i) => i.key === itemKey)) {
+      const kept = current[at];
+      if (kept === undefined || itemsOf(kept).some((i) => i.key === itemKey)) {
         return null;
       }
       const base = criterionDomId(id, at);
@@ -2222,13 +2223,14 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
   function focusOpener(edit: PendingEdit) {
     pendingFocus.current = (doc, current) => {
       const at = current.findIndex((c) => c.key === edit.criterionKey);
-      if (at === -1) return null;
+      const criterion = current[at];
+      if (criterion === undefined) return null;
       const base = criterionDomId(id, at);
       if (edit.action !== "remove") {
         return firstEnabled(doc, [`${base}-type`, `${base}-title`]);
       }
       if (edit.itemKey === null) return doc.getElementById(`${base}-remove`);
-      const itemAt = itemsOf(current[at]).findIndex(
+      const itemAt = itemsOf(criterion).findIndex(
         (item) => item.key === edit.itemKey,
       );
       return doc.getElementById(`${itemDomId(base, itemAt)}-remove`);
@@ -2282,7 +2284,8 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
 
   function openFirstIssue(index: number) {
     const next = new Set(closed);
-    if (next.delete(criteria[index].key)) {
+    const criterion = criteria[index];
+    if (criterion !== undefined && next.delete(criterion.key)) {
       setClosed(next);
       // Its fields can't take focus until they show.
       pendingFocus.current = (doc) => firstIssueField(doc, index);
@@ -2310,9 +2313,10 @@ export function RubricBuilder(props: RubricBuilderProps): React.JSX.Element {
     const at = criteria.findIndex(
       (_, index) => active?.id === `${criterionDomId(id, index)}-label`,
     );
-    if (at === -1) return value;
-    const filled = withIdFromLabel(criteria[at], criteria);
-    return filled === criteria[at]
+    const criterion = criteria[at];
+    if (criterion === undefined) return value;
+    const filled = withIdFromLabel(criterion, criteria);
+    return filled === criterion
       ? value
       : { ...value, criteria: replaceByKey(criteria, filled) };
   }

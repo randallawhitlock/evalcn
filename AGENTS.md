@@ -72,7 +72,7 @@ Every component that collects a judgment uses the same prop names. Deviate only 
 | Completion helper | `get<Component>Completion()` |
 | Payload helper | `get<Component>Decision()` |
 
-Props that only make sense in one mode are `never` in the other, enforced by a discriminated union. Prop combinations that cannot work, such as a list of criteria without its value and change handler, must fail to compile.
+Props that only make sense in one mode are typed `?: undefined` in the other, enforced by a discriminated union. Prop combinations that cannot work, such as a list of criteria without its value and change handler, must fail to compile.
 
 Missing data is `null`, never `0`, `""` or `NaN`, in every component. Missing values render as text, such as "No result", and never as a number.
 

@@ -9,6 +9,10 @@
 - The docs are online at [evalcn.vercel.app](https://evalcn.vercel.app), with a live example of every component.
 - evalcn is in shadcn's public registry directory, so you can install with a short name such as `@evalcn/pairwise-compare`. The docs now use it. The GitHub address still works, and it's the one to use for pinning a release.
 
+### Fixed
+
+- The installed files compile with TypeScript's `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` settings on. They used to add up to 94 errors to your build. Optional props also accept `undefined`, so `label={maybeLabel}` works with the second setting, and props that can't be used together, such as Review Queue's `flagged` without `onFlaggedChange`, are still rejected.
+
 ## 0.9.0
 
 ### Fixed
