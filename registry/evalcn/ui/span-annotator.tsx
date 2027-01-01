@@ -130,7 +130,7 @@ const SELECTION_SETTLE_MS = 500;
 const OVERLAP_MESSAGE =
   "This overlaps a tagged span. Remove that span first, or change the selection.";
 
-/** Longest quote, in graphemes, that the status line and announcements read out. */
+/** Longest quote, in graphemes, that the selection line and announcements show. */
 const QUOTE_LIMIT = 60;
 
 function notifyError(onError: ((error: unknown) => void) | undefined, error: unknown) {
@@ -611,9 +611,15 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       ? null
       : `${pendingRange.start}-${pendingRange.end}${overlap === null ? "" : "-overlap"}`;
   const [settledKey, setSettledKey] = useState<string | null>(null);
+  // Forgotten on any change, so coming back to the same range waits again.
+  if (settledKey !== null && settledKey !== selectionKey) setSettledKey(null);
   useEffect(() => {
     if (selectionKey === null) return;
-    const timer = setTimeout(() => setSettledKey(selectionKey), SELECTION_SETTLE_MS);
+    const timer = setTimeout(() => {
+      setSettledKey(selectionKey);
+      // "Selection cleared." isn't true any more.
+      setAnnouncement((latest) => ({ text: "", key: latest.key }));
+    }, SELECTION_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [selectionKey]);
 
@@ -1024,7 +1030,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       return;
     }
 
-    // With nothing taggable, Enter does nothing: the status line says why.
+    // With nothing taggable, Enter does nothing: the selection line says why.
     if (event.key !== "Enter" || !canTag) return;
     const first = tags[0] === undefined ? undefined : tagButtons.current.get(tags[0].id);
     if (!first) return;

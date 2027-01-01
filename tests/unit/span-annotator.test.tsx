@@ -10,7 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { Suspense, useLayoutEffect, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   SpanAnnotator,
@@ -1406,15 +1406,73 @@ describe("SpanAnnotator", () => {
     observer.disconnect();
   });
 
-  it("doesn't announce a selection that is tagged before it settles", async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-    await user.click(keyboardToggle());
-    selectInTextarea(responseTextarea(), 2, 5);
-    await user.click(tagButton("ERR Factual error"));
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    expect(screen.queryByText(/^Selected “/)).not.toBeInTheDocument();
-    expect(screen.getByText("Tagged “The” as Factual error.")).toBeInTheDocument();
+  describe("with a selection that hasn't settled", () => {
+    const settled = () => screen.queryByText(/^Selected “/)?.textContent ?? null;
+    const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("waits again when the selection comes back to the last one announced", () => {
+      render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      const textarea = responseTextarea();
+      selectInTextarea(textarea, 2, 5);
+      wait(499);
+      expect(settled()).toBeNull();
+      wait(1);
+      expect(settled()).toBe("Selected “The”.");
+
+      selectInTextarea(textarea, 2, 4);
+      expect(settled()).toBeNull();
+      selectInTextarea(textarea, 2, 5);
+      wait(499);
+      expect(settled()).toBeNull();
+      wait(1);
+      expect(settled()).toBe("Selected “The”.");
+    });
+
+    it("waits again for the same range of a new response", () => {
+      const { rerender } = render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      wait(500);
+      expect(settled()).toBe("Selected “The”.");
+
+      rerender(<Harness source={{ ...source, id: "another-response" }} />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      expect(settled()).toBeNull();
+      wait(500);
+      expect(settled()).toBe("Selected “The”.");
+    });
+
+    it("doesn't announce a selection that is tagged first", () => {
+      render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      wait(400);
+      fireEvent.click(tagButton("ERR Factual error"));
+      wait(1000);
+      expect(settled()).toBeNull();
+      expect(screen.getByText("Tagged “The” as Factual error.")).toBeInTheDocument();
+    });
+
+    it("drops the last message once a new selection is announced", () => {
+      render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+      expect(screen.getByText("Selection cleared.")).toBeInTheDocument();
+      selectInTextarea(responseTextarea(), 2, 4);
+      wait(500);
+      expect(settled()).toBe("Selected “Th”.");
+      expect(screen.queryByText("Selection cleared.")).not.toBeInTheDocument();
+    });
   });
 
   it("moves focus from Clear selection back to the textarea in keyboard mode", async () => {
