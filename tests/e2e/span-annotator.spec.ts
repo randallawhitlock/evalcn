@@ -245,7 +245,9 @@ test.describe("Span Annotator", () => {
   test("tags a mouse selection without decoration text in the quote", async ({ page }) => {
     await gotoExample(page);
 
-    const noOverlap = "This overlaps a tagged span";
+    // Exact: the announcement holds this sentence too, after the quote.
+    const noOverlap =
+      "This overlaps a tagged span. Remove that span first, or change the selection.";
     const tagButtons = [
       tagButton(page, /^UNS Unsupported claim/),
       tagButton(page, /^ERR Factual error/),
@@ -254,14 +256,15 @@ test.describe("Span Annotator", () => {
 
     // From just before the tagged highlight to just after it: an overlap.
     await dragSelect(page, seed.start - 6, seed.end + 6);
-    await expect(page.getByText(noOverlap)).toBeVisible();
+    await expect(page.getByText(noOverlap, { exact: true })).toBeVisible();
+    await expect(page.getByText(`Selected “${plain.text.slice(seed.start - 6, seed.end + 6)}”. ${noOverlap}`)).toBeAttached();
     for (const button of tagButtons) await expect(button).toBeDisabled();
 
     // Ends exactly where the highlight starts: no overlap, and the hidden
     // decoration text of the highlight stays out of the quote.
     const from = plain.text.indexOf("Every");
     await dragSelect(page, from, seed.start);
-    await expect(page.getByText(noOverlap)).toHaveCount(0);
+    await expect(page.getByText(noOverlap, { exact: true })).toHaveCount(0);
     const quote = plain.text.slice(from, seed.start);
     await expect(page.getByText(`Selected: “${quote}”`)).toBeVisible();
 

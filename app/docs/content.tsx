@@ -4199,7 +4199,7 @@ export const componentDocs = {
           Overlapping spans are rejected in this release. Spans that only
           touch, where one ends at the offset where the next begins, are fine.
           Selecting text that runs into a tagged span leaves the tag buttons
-          off and says why in the status line, so remove that span first.
+          off and says why in the selection line, so remove that span first.
         </>,
         <>
           Span ids are positional. A new span gets the id{" "}
@@ -4232,7 +4232,7 @@ export const componentDocs = {
           Turning keyboard mode on swaps the highlighted text for the
           textarea, and the list of tagged spans below stays on the page.
           After you leave keyboard mode, the selection you made there stays
-          chosen. The status line still shows it and the tag buttons still
+          chosen. The selection line still shows it and the tag buttons still
           work, even though the text isn&apos;t highlighted.
         </>,
         <>
@@ -4340,7 +4340,7 @@ export const componentDocs = {
         required: false,
         defaultValue: "false",
         description:
-          "Turns off the keyboard toggle, the tag buttons, Clear selection, each Remove button and submit. Keyboard mode ends, and it doesn't come back on by itself when disabled is set back to false. Selecting text with the mouse still updates the status line, but nothing can be tagged.",
+          "Turns off the keyboard toggle, the tag buttons, Clear selection, each Remove button and submit. Keyboard mode ends, and it doesn't come back on by itself when disabled is set back to false. Selecting text with the mouse still updates the selection line, but nothing can be tagged.",
       },
       {
         name: "mode",
@@ -4433,7 +4433,7 @@ export const componentDocs = {
             ["Shift", "ArrowDown"],
           ],
           action:
-            "In the textarea, extends the selection. The browser does this too. The status line shows the selected quote as you go.",
+            "In the textarea, extends the selection. The browser does this too. The selection line shows the selected quote as you go.",
         },
         {
           keys: [
@@ -4535,9 +4535,9 @@ export const componentDocs = {
       "Each highlight is a native mark element with visually hidden text before it (\"Unclear: \") and after it (\" (end of Unclear)\"), because a mark alone isn't announced. The short code beside a highlight is decoration and is hidden from screen readers, and so is the code in the span list. The label is read instead.",
       "A tag is never shown by color alone. Each tag has a code and an underline style, and the code is written next to the highlight.",
       "Mouse selection works on the real text, so the browser's own selection, copy and find work as usual. Keyboard selection uses a labelled read-only textarea with a hint, so the usual caret and selection keys work.",
-      "Text direction follows the response. The text and the keyboard textarea take their direction from their own content, so a right-to-left response shows right to left. The hidden tag labels and the codes beside highlights don't count toward it. Each quote in the status line and the span list sits in a bdi element, so it keeps its own direction inside the sentence around it.",
+      "Text direction follows the response. The text and the keyboard textarea take their direction from their own content, so a right-to-left response shows right to left. The hidden tag labels and the codes beside highlights don't count toward it. Each quote in the selection line and the span list sits in a bdi element, so it keeps its own direction inside the sentence around it.",
       "The keyboard toggle reads \"Select with the keyboard\", and \"Done selecting\" while keyboard mode is on. It has no pressed state, because the label already says which mode it is in.",
-      "A status line shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. Tagging and removing are announced in a separate status region, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
+      "The selection line, above the tag buttons, shows the selected quote, or says \"Select some text to tag it.\", or explains that a selection overlaps a tagged span. A screen reader hears the selection, and any overlap, once it has stayed the same for half a second, not at every step. Clearing, tagging and removing are announced too, such as \"Tagged “made of solid gold” as Unsupported claim.\" Quotes longer than 60 characters are shortened in these messages.",
       "Each Remove button is named \"Remove span 1, Unclear\", with the position and label hidden visually. After a removal, focus moves to a nearby Remove button or the \"Tagged spans\" heading, so it is never lost.",
       "When a new response, revision or text removes or disables the control that has focus, such as a tag button, Clear selection or the keyboard textarea, focus moves to the keyboard toggle. If the toggle can't be used, as for an empty response, invalid spans or a disabled annotator, focus moves to the \"Tagged spans\" heading instead, and if that isn't shown either, because the new configuration is invalid, to the annotator's heading. Focus that is still on a control that works, or that is outside the annotator, stays where it is.",
       "In form mode, \"Submitting annotations.\" and \"Annotations submitted.\" are announced from a status region outside the form, because a busy form can silence live regions inside it. A failed submit shows \"Could not submit. Try again.\" in an alert, and focus returns to the submit button if the submit took it away.",
@@ -4562,7 +4562,7 @@ export const componentDocs = {
     limitations: [
       "Overlapping spans are rejected in this release. Touching spans are fine.",
       "Plain text only. There is no rich text and no markup inside the response.",
-      "Tag and remove announcements, and the selected quote in the status line, shorten a quote to its first 60 characters, followed by \"…\". The full quote stays on the page and in the span list.",
+      "Tag and remove announcements, and the selected quote in the selection line, shorten a quote to its first 60 characters, followed by \"…\". The full quote stays on the page and in the span list.",
       "The keyboard textarea relies on the page's base styles to use the same font as the rendered text: Tailwind's preflight sets font: inherit on form controls. Without preflight it may fall back to the browser's default textarea font.",
       "Where the browser has Intl.Segmenter, sentence and character boundaries come from it and don't change with the page language. Abbreviations such as \"Mr.\" can end a sentence early, so \"Select the whole sentence\" may pick a shorter range. Shift with the arrow keys extends it.",
       "Touch selection isn't specially handled and hasn't been tested on touch devices.",

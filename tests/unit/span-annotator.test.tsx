@@ -10,7 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { Suspense, useLayoutEffect, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   SpanAnnotator,
@@ -1356,6 +1356,134 @@ describe("SpanAnnotator", () => {
     fireEvent.click(clear());
     expect(screen.getByText("Select some text to tag it.")).toBeInTheDocument();
     expect(submit()).toHaveFocus();
+  });
+
+  it("moves focus from Clear selection to the Tagged spans heading while spans are invalid", async () => {
+    const user = userEvent.setup();
+    const stale: Span = { ...spanOver("1990", "error"), revision: "r1" };
+    const { container } = render(<Harness initial={[stale]} />);
+    const block = textBlock(container);
+
+    await select(pointAt(block, "museum"), pointAt(block, "museum", 6));
+    expect(keyboardToggle()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByRole("heading", { name: "Tagged spans" })).toHaveFocus();
+  });
+
+  it("announces a selection once it settles, not each step of it", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness initial={[spanOver("1990", "error")]} />);
+    const announced: string[] = [];
+    const collect = (records: MutationRecord[]) => {
+      for (const { target, addedNodes } of records) {
+        const element = target instanceof Element ? target : target.parentElement;
+        if (!element?.closest('[role="status"]')) continue;
+        if (target instanceof Text) announced.push(target.data);
+        for (const node of addedNodes) announced.push(node.textContent ?? "");
+      }
+    };
+    const observer = new MutationObserver(collect);
+    observer.observe(container, { childList: true, subtree: true, characterData: true });
+
+    await user.click(keyboardToggle());
+    const textarea = responseTextarea();
+    for (const end of [3, 4, 5]) selectInTextarea(textarea, 2, end);
+    expect(statusLine("Selected: “The”")).toBeInTheDocument();
+    await screen.findByText("Selected “The”.");
+    collect(observer.takeRecords());
+    expect(announced).toEqual(["Selected “The”."]);
+
+    // An overlap turns the tag buttons off, so the reason is announced too.
+    const start = textarea.value.indexOf("1990");
+    selectInTextarea(textarea, start, start + 4);
+    await screen.findByText(
+      "Selected “1990”. This overlaps a tagged span. Remove that span first, or change the selection.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByText("Selection cleared.").closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByText(/^Selected “/)).not.toBeInTheDocument();
+    observer.disconnect();
+  });
+
+  describe("with a selection that hasn't settled", () => {
+    const settled = () => screen.queryByText(/^Selected “/)?.textContent ?? null;
+    const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("waits again when the selection comes back to the last one announced", () => {
+      render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      const textarea = responseTextarea();
+      selectInTextarea(textarea, 2, 5);
+      wait(499);
+      expect(settled()).toBeNull();
+      wait(1);
+      expect(settled()).toBe("Selected “The”.");
+
+      selectInTextarea(textarea, 2, 4);
+      expect(settled()).toBeNull();
+      selectInTextarea(textarea, 2, 5);
+      wait(499);
+      expect(settled()).toBeNull();
+      wait(1);
+      expect(settled()).toBe("Selected “The”.");
+    });
+
+    it("waits again for the same range of a new response", () => {
+      const { rerender } = render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      wait(500);
+      expect(settled()).toBe("Selected “The”.");
+
+      rerender(<Harness source={{ ...source, id: "another-response" }} />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      expect(settled()).toBeNull();
+      wait(500);
+      expect(settled()).toBe("Selected “The”.");
+    });
+
+    it("doesn't announce a selection that is tagged first", () => {
+      render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      wait(400);
+      fireEvent.click(tagButton("ERR Factual error"));
+      wait(1000);
+      expect(settled()).toBeNull();
+      expect(screen.getByText("Tagged “The” as Factual error.")).toBeInTheDocument();
+    });
+
+    it("keeps a removal announced while the selection settles", () => {
+      render(<Harness initial={[spanOver("1990", "error")]} />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      wait(400);
+      fireEvent.click(screen.getByRole("button", { name: "Remove span 1, Factual error" }));
+      wait(500);
+      expect(settled()).toBe("Selected “The”.");
+      expect(screen.getByText("Removed the Factual error span “1990”.")).toBeInTheDocument();
+    });
+
+    it("drops the last message once a new selection is announced", () => {
+      render(<Harness />);
+      fireEvent.click(keyboardToggle());
+      selectInTextarea(responseTextarea(), 2, 5);
+      fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+      expect(screen.getByText("Selection cleared.")).toBeInTheDocument();
+      selectInTextarea(responseTextarea(), 2, 4);
+      wait(500);
+      expect(settled()).toBe("Selected “Th”.");
+      expect(screen.queryByText("Selection cleared.")).not.toBeInTheDocument();
+    });
   });
 
   it("moves focus from Clear selection back to the textarea in keyboard mode", async () => {

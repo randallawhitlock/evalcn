@@ -124,7 +124,15 @@ const markerClass: Record<SpanMarker, string> = {
 
 const DECORATION = "[data-span-decoration]";
 
-/** Longest quote, in graphemes, that the status line and announcements read out. */
+/** How long a selection has to stay the same, in milliseconds, before it is announced. */
+const SELECTION_SETTLE_MS = 500;
+
+const CLEARED_MESSAGE = "Selection cleared.";
+
+const OVERLAP_MESSAGE =
+  "This overlaps a tagged span. Remove that span first, or change the selection.";
+
+/** Longest quote, in graphemes, that the selection line and announcements show. */
 const QUOTE_LIMIT = 60;
 
 function notifyError(onError: ((error: unknown) => void) | undefined, error: unknown) {
@@ -598,6 +606,27 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
     completion.status === "incomplete" &&
     (isForm ? attemptedFor === generation : showValidation);
 
+  // Announced only once it settles: selecting with the arrow keys or the mouse
+  // changes it at every step. The line on the page follows each step.
+  const selectionKey =
+    pendingRange === null
+      ? null
+      : `${pendingRange.start}-${pendingRange.end}${overlap === null ? "" : "-overlap"}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  // Forgotten on any change, so coming back to the same range waits again.
+  if (settledKey !== null && settledKey !== selectionKey) setSettledKey(null);
+  useEffect(() => {
+    if (selectionKey === null) return;
+    const timer = setTimeout(() => {
+      setSettledKey(selectionKey);
+      // This isn't true any more. Any other message stays.
+      setAnnouncement((latest) =>
+        latest.text === CLEARED_MESSAGE ? { text: "", key: latest.key } : latest,
+      );
+    }, SELECTION_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [selectionKey]);
+
   function announce(text: string) {
     setAnnouncement((latest) => ({ text, key: latest.key + 1 }));
   }
@@ -910,14 +939,16 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
           : sourceToTextareaOffset(text, pendingRange.start);
       textarea.setSelectionRange(caret, caret);
     }
+    announce(CLEARED_MESSAGE);
 
     // Clearing disables this button, so focus can't stay on it. Only move
-    // focus if it was here: Safari doesn't focus a clicked button.
+    // focus if it was here: Safari doesn't focus a clicked button. The
+    // keyboard toggle is off while spans are invalid.
     if (!focusWasOnClear) return;
     if (keyboardOn && textarea) {
       textarea.focus();
     } else {
-      keyboardToggleRef.current?.focus();
+      (keyboardAvailable ? keyboardToggleRef : listHeadingRef).current?.focus();
     }
   }
 
@@ -1003,7 +1034,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       return;
     }
 
-    // With nothing taggable, Enter does nothing: the status line says why.
+    // With nothing taggable, Enter does nothing: the selection line says why.
     if (event.key !== "Enter" || !canTag) return;
     const first = tags[0] === undefined ? undefined : tagButtons.current.get(tags[0].id);
     if (!first) return;
@@ -1208,7 +1239,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
           )}
         </div>
 
-        <div role="status" className="space-y-1 text-sm">
+        <div className="space-y-1 text-sm">
           {pendingRange === null ? (
             <p>Select some text to tag it.</p>
           ) : (
@@ -1218,9 +1249,7 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
                 Selected: “<bdi>{shortQuote(text.slice(pendingRange.start, pendingRange.end))}</bdi>”
               </p>
               {overlap !== null && (
-                <p className="font-medium">
-                  This overlaps a tagged span. Remove that span first, or change the selection.
-                </p>
+                <p className="font-medium">{OVERLAP_MESSAGE}</p>
               )}
             </>
           )}
@@ -1258,6 +1287,14 @@ export function SpanAnnotator(props: SpanAnnotatorProps): React.JSX.Element {
       {/* A stable region, so each keyed message inside it is a new node to announce. */}
       <div role="status" className="sr-only">
         {announcement.text !== "" && <p key={announcement.key}>{announcement.text}</p>}
+      </div>
+      <div role="status" className="sr-only">
+        {pendingRange !== null && settledKey === selectionKey && (
+          <p key={settledKey}>
+            {`Selected “${shortQuote(text.slice(pendingRange.start, pendingRange.end))}”.`}
+            {overlap !== null && ` ${OVERLAP_MESSAGE}`}
+          </p>
+        )}
       </div>
 
       <div className="space-y-2">
