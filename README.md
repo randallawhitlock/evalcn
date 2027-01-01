@@ -34,7 +34,7 @@ What to expect:
 - The first install by short name adds `@evalcn` and its address to your `components.json`. If `@evalcn` is already there with another address, the CLI uses that one.
 - Every component uses shadcn's `utils` helper. Pairwise Compare and Human Review Workbench also add the `diff` package. No other component adds a package of its own.
 - Score Delta and Eval Run Summary add two colors, for better and worse, to your CSS variables.
-- Span Annotator needs `lib` set to ES2022 or later in your `tsconfig.json`.
+- Span Annotator needs `lib` set to ES2022 or later in your `tsconfig.json`. The others compile with ES2020, which CI checks.
 
 ## Components
 
