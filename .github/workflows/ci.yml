@@ -8,11 +8,11 @@ jobs:
   e2e:
     name: WebKit repeat
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [4, 8, 12, 16]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,4 +26,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps webkit
       - env:
           PLAYWRIGHT_ALL_BROWSERS: "1"
-        run: pnpm e2e tests/e2e/human-review-workbench.spec.ts -g "completes three pairs" --project=webkit --repeat-each=70 --retries=0 --workers=${{ matrix.part }} --trace off
+        run: |
+          pnpm build
+          for i in $(seq ${{ matrix.part }}); do yes > /dev/null & done
+          pnpm e2e tests/e2e/human-review-workbench.spec.ts -g "completes three pairs" --project=webkit --repeat-each=70 --retries=0 --workers=2 --trace off
