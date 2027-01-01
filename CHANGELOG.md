@@ -15,6 +15,7 @@
 - The installed files compile with TypeScript's `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` settings on. They used to add up to 94 errors to your build. Optional props also accept `undefined`, so `label={maybeLabel}` works with the second setting, and props that can't be used together, such as Review Queue's `flagged` without `onFlaggedChange`, are still rejected.
 - On React 18, a selected answer could disappear from the screen when criteria changed order. Rubric Builder did this when you moved a criterion. Rubric Scorer and Pairwise Compare did it when your app passed the same criteria in another order. The value your app held was still right.
 - Review Queue lost keyboard focus after a failed save, or after saving the last item, in a React 18 app that still uses `ReactDOM.render`.
+- On a page rendered on the server, saving before React had loaded reloaded the page and could put picked answers in its address, and so in the browser's history and your server's logs. The forms do nothing now until React has loaded. This affects Pairwise Compare, Rubric Scorer, Rubric Builder, Confidence Rating, Span Annotator, Review Queue and Human Review Workbench. Copy them again to get the fix.
 
 If you use React 18 and copied Pairwise Compare, Review Queue, Rubric Builder, Rubric Scorer or Human Review Workbench, copy it again.
 

@@ -381,6 +381,7 @@ function PairList(settings: DemoSettings) {
     // noValidate: the list validates itself with getPairwiseCompletion
     // instead of the browser's bubbles.
     <form
+      method="dialog"
       noValidate
       aria-label="Synthetic comparisons"
       onSubmit={handleSubmitAll}

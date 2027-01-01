@@ -123,11 +123,22 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const textFields = () =>
-  [...page.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].filter(
-    (field) => field.type === "text" || field.type === "textarea",
-  );
-const radios = () => [...page.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+const fields = () => [...page.querySelectorAll<Field>("input, textarea, select")];
+const isChoice = (field: Field): field is HTMLInputElement =>
+  field.type === "radio" || field.type === "checkbox";
+/** What a person sees in each field. */
+const shown = () => fields().map((field) => (isChoice(field) ? field.checked : field.value));
+
+/** Puts something else in every field, as a person or the browser would. */
+function fillIn() {
+  for (const field of fields()) {
+    if (isChoice(field)) field.checked = field.type === "radio" || !field.checked;
+    else if (field instanceof HTMLSelectElement) {
+      field.selectedIndex = (field.selectedIndex + 1) % field.options.length;
+    } else field.value = field.type === "number" ? "7" : "early";
+  }
+}
 
 describe.each(components)("%s, before React has loaded", (_, render) => {
   it.each(["same", "other"])("reports nothing it was given then, browser ids: %s", async (prefix) => {
@@ -136,11 +147,9 @@ describe.each(components)("%s, before React has loaded", (_, render) => {
       return render({ disabled: false, onChange });
     }
     page.innerHTML = renderToString(<App />, { identifierPrefix: "same" });
-    const before = textFields().map((field) => field.value);
-    const checked = radios().map((radio) => radio.checked);
-    for (const field of textFields()) field.value = "typed early";
-    const unpicked = radios().find((radio) => !radio.checked);
-    if (unpicked) unpicked.checked = true;
+    const before = shown();
+    fillIn();
+    expect(shown()).not.toEqual(before);
 
     await act(async () => {
       root = hydrateRoot(page, <App />, { identifierPrefix: prefix });
@@ -148,10 +157,8 @@ describe.each(components)("%s, before React has loaded", (_, render) => {
     // Any update will do.
     await act(async () => root?.render(<App />));
 
-    expect(before.length + checked.length).toBeGreaterThan(0);
     expect(onChange).not.toHaveBeenCalled();
-    expect(textFields().map((field) => field.value)).toEqual(before);
-    expect(radios().map((radio) => radio.checked)).toEqual(checked);
+    expect(shown()).toEqual(before);
   });
 
   it("takes no input until then with disabled, and all of it after", async () => {
@@ -160,14 +167,15 @@ describe.each(components)("%s, before React has loaded", (_, render) => {
       return render({ disabled: !loaded, onChange: () => {} });
     }
     page.innerHTML = renderToString(<App />);
-    const open = () =>
-      [...page.querySelectorAll("input, textarea, select")].filter((field) => !field.matches(":disabled, [readonly]"));
+    const open = () => fields().filter((field) => !field.matches(":disabled, [readonly]"));
     expect(open()).toEqual([]);
 
     await act(async () => {
       root = hydrateRoot(page, <App />);
     });
-    expect(open().length).toBe(page.querySelectorAll("input, textarea, select").length);
-    expect(open().length).toBeGreaterThan(0);
+    expect(open()).toEqual(fields());
+    expect(open()).not.toEqual([]);
+    const messages = vi.mocked(console.error).mock.calls.map(([message]) => String(message));
+    expect(messages.filter((message) => /hydrat|did not match/i.test(message))).toEqual([]);
   });
 });

@@ -477,6 +477,9 @@ export function ConfidenceRating(
   return (
     <div data-slot="confidence-rating" className={rootClass}>
       <form
+        // Before React has loaded, the browser would send the answers in the
+        // page's address. Outside a dialog, this makes its submit do nothing.
+        method="dialog"
         noValidate
         aria-busy={isSaving}
         onSubmit={handleSubmit}

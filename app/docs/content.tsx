@@ -173,17 +173,26 @@ export interface ComponentDoc {
 /** For every component with fields a person fills in. */
 const earlyInputLimitation: ReactNode = (
   <>
-    On a page rendered on the server, a person can type or pick an answer before
-    React has loaded. Your app is never told about it, and it disappears the
-    next time the component updates. The components don&apos;t pick it up
-    themselves, because browsers also refill fields after a reload, and that
-    could record an answer nobody gave for this item. To rule it out, pass{" "}
-    <code>disabled</code> until React has loaded. This is false until then, and
-    true after:{" "}
+    On a page rendered on the server, a person can fill in a field before React
+    has loaded. Your app isn&apos;t told about it when React loads. The answer
+    stays on screen until the component next updates, which clears it, and
+    picking the same option again does nothing. The components don&apos;t pick
+    it up themselves, because browsers can also refill fields after a reload or
+    the Back button, and that could record an answer nobody gave for this item.
+    To rule it out, keep the fields off until React has loaded: put{" "}
     <code>
-      {"useSyncExternalStore(() => () => {}, () => true, () => false)"}
-    </code>
-    .
+      {"const loaded = useSyncExternalStore(() => () => {}, () => true, () => false);"}
+    </code>{" "}
+    in your component, and pass <code>{"disabled={!loaded}"}</code>.
+  </>
+);
+
+/** For every component with an embedded mode. */
+const earlySubmitLimitation: ReactNode = (
+  <>
+    In embedded mode, give your own form <code>method=&quot;dialog&quot;</code>,
+    as the component&apos;s own form has. Without it, a submit before React has
+    loaded reloads the page and puts picked answers in its address.
   </>
 );
 
@@ -294,7 +303,7 @@ export function ReviewList({
   }
 
   return (
-    <form noValidate aria-label="Comparisons" onSubmit={submitAll}>
+    <form method="dialog" noValidate aria-label="Comparisons" onSubmit={submitAll}>
       <ol>
         {pairs.map((pair, index) => {
           const current = answersFor(pair);
@@ -2105,6 +2114,7 @@ export const componentDocs = {
         shown, the original text renders with a short notice.
       </>,
       earlyInputLimitation,
+      earlySubmitLimitation,
     ],
   },
   "rubric-scorer": {
@@ -2363,6 +2373,7 @@ export const componentDocs = {
         until you remove that answer from the value.
       </>,
       earlyInputLimitation,
+      earlySubmitLimitation,
     ],
   },
   "review-queue": {
@@ -2720,6 +2731,12 @@ export const componentDocs = {
       </>,
       "Invalid configuration is rejected, not repaired: duplicate or empty item ids, an active id that is not an item, and conflicting shortcut keys each show an alert that says why.",
       "Items render as whatever your renderItem returns. Treat model-generated text as untrusted and render it as plain text.",
+      <>
+        On a page rendered on the server, what a person types into your own
+        fields before React has loaded isn&apos;t reported to you, and goes at
+        the next update. To rule it out, pass <code>disabled</code> until React
+        has loaded, and pass <code>context.disabled</code> on to your fields.
+      </>,
     ],
   },
   "human-review-workbench": {
@@ -4147,6 +4164,7 @@ export const componentDocs = {
       "The reason is trimmed in the decision, and a reason of only spaces counts as missing.",
       "Invalid configuration is rejected, not repaired: too few or too many levels, a blank or repeated level value, a blank label, a blank scaleId, a reason rule that names an unknown level and a value that isn't on the scale are each rejected with a reason in words.",
       earlyInputLimitation,
+      earlySubmitLimitation,
     ],
   },
   "span-annotator": {
@@ -4593,6 +4611,8 @@ export const componentDocs = {
       "A tag's description is kept with the tag and is not displayed in this release.",
       "No virtualization. A very long text renders in full.",
       "Invalid configuration and invalid spans are rejected, not repaired: each shows an alert that says why.",
+      "Text selected before React has loaded stays highlighted, but it has to be selected again before it can be tagged.",
+      earlySubmitLimitation,
     ],
   },
   "expected-actual": {
@@ -5249,6 +5269,7 @@ export const componentDocs = {
       "Labels, descriptions and the sample are plain text. Treat model-generated text as untrusted.",
       "Invalid input is rejected, not repaired: a blank id or label, a duplicate id or option value, a range with Highest not above Lowest, a weight that isn't a number of 0 or more, a score outside 0 to 1, a Choice criterion with fewer than two options or with scores on only some, and a test answer that doesn't fit are each rejected with a reason in words.",
       earlyInputLimitation,
+      earlySubmitLimitation,
     ],
   },
   "eval-run-summary": {
