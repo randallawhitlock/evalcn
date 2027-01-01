@@ -697,10 +697,26 @@ export function ReviewQueue<T extends ReviewQueueItem>(
     failure: { error: unknown } | null,
   ) {
     if (!mountedRef.current) return;
-    inFlightRef.current.delete(startedId);
-    setInFlight(new Set(inFlightRef.current));
     const position = itemsRef.current.findIndex((i) => i.id === startedId);
     const stillActive = activeIdRef.current === startedId;
+    // Move only from the item that was saved, only if it is still active, and
+    // only if the epoch is unchanged since the save started. So the active
+    // item has not changed since, by the consumer or anyone else, not even
+    // away and back, and the reviewer has not asked to move, even if the
+    // consumer has not committed that move yet.
+    const advanceTo =
+      failure === null &&
+      stillActive &&
+      position !== -1 &&
+      navigationEpochRef.current === startedEpoch
+        ? adjacentItemId(itemsRef.current, startedId, 1)
+        : null;
+
+    // Set before the update below, which React 18 commits at once in an app
+    // that still uses ReactDOM.render.
+    if (advanceTo === null) needsFocusCheckRef.current = true;
+    inFlightRef.current.delete(startedId);
+    setInFlight(new Set(inFlightRef.current));
 
     if (failure !== null) {
       setErrors((current) =>
@@ -712,7 +728,6 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       if (!stillActive && position !== -1) {
         announce(`Item ${position + 1} was not saved.`);
       }
-      needsFocusCheckRef.current = true;
       const { onError } = callbacksRef.current;
       if (onError) {
         try {
@@ -732,24 +747,11 @@ export function ReviewQueue<T extends ReviewQueueItem>(
       previousActiveId: startedId,
     });
     if (position !== -1) announce(`Saved item ${position + 1}.`);
-
-    // Move only from the item that was saved, only if it is still active, and
-    // only if the epoch is unchanged since the save started. So the active
-    // item has not changed since, by the consumer or anyone else, not even
-    // away and back, and the reviewer has not asked to move, even if the
-    // consumer has not committed that move yet.
-    if (
-      stillActive &&
-      position !== -1 &&
-      navigationEpochRef.current === startedEpoch
-    ) {
-      const after = adjacentItemId(itemsRef.current, startedId, 1);
-      if (after !== null) {
-        changeActiveId(after, "advance");
-        return;
-      }
+    // Checked again, because an app on ReactDOM.render can already have moved
+    // in response to the updates above.
+    if (advanceTo !== null && navigationEpochRef.current === startedEpoch) {
+      changeActiveId(advanceTo, "advance");
     }
-    needsFocusCheckRef.current = true;
   }
 
   function submitActive() {

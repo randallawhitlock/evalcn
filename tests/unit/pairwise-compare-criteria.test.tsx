@@ -553,6 +553,52 @@ describe("PairwiseCompare criteria", () => {
     });
   });
 
+  describe("when the criteria change order", () => {
+    // React 18 loses a checked radio when two groups swap names.
+    it("keeps showing each criterion's answer", () => {
+      const initialCriteriaValues = { accuracy: "a", helpfulness: "b", tone: "tie" } as const;
+      const { rerender } = render(
+        <FormHarness criteria={criteria} initialCriteriaValues={initialCriteriaValues} />
+      );
+      const answered = () => screen.getAllByRole<HTMLInputElement>("radio").filter((r) => r.checked);
+      const before = answered();
+      expect(before.map((radio) => radio.value)).toEqual(["a", "b", "tie"]);
+      rerender(
+        <FormHarness
+          criteria={criteria.toReversed()}
+          initialCriteriaValues={initialCriteriaValues}
+        />
+      );
+      expect(answered().map((radio) => radio.value)).toEqual(["tie", "b", "a"]);
+      expect(new Set(answered())).toEqual(new Set(before));
+    });
+
+    // React 18 finds the radio to check again by its name, and misses a name
+    // that holds a control character.
+    it.each(["new\nline", "tab\t", "\u0001"])(
+      "keeps the answer the app holds, with the id %j",
+      async (id) => {
+        const user = userEvent.setup();
+        render(
+          <PairwiseCompare
+            mode="embedded"
+            responseA={responseA}
+            responseB={responseB}
+            value={null}
+            onValueChange={() => {}}
+            rationale=""
+            onRationaleChange={() => {}}
+            criteria={[{ id, label: "Odd" }]}
+            criteriaValues={{ [id]: "a" }}
+            onCriteriaValuesChange={() => {}}
+          />
+        );
+        await user.click(choice("Odd", "Prefer B"));
+        expect(choice("Odd", "Prefer A")).toBeChecked();
+      }
+    );
+  });
+
   describe("clearing an optional criterion", () => {
     function clearButtons() {
       return screen.queryAllByRole("button", { name: /^Clear answer/ });
@@ -1276,8 +1322,7 @@ describe("PairwiseCompare criteria", () => {
       const container = document.createElement("div");
       container.innerHTML = html;
       document.body.append(container);
-      // Serialized by the DOM, so void elements compare equal.
-      const serverMarkup = container.innerHTML;
+      const serverMarkup = container.cloneNode(true);
 
       const onRecoverableError = vi.fn();
       const consoleError = vi.spyOn(console, "error");
@@ -1291,7 +1336,9 @@ describe("PairwiseCompare criteria", () => {
         expect(onRecoverableError).not.toHaveBeenCalled();
         expect(consoleError).not.toHaveBeenCalled();
         // Nothing on the page depends on running in the browser.
-        expect(container.innerHTML).toBe(serverMarkup);
+        // React 18 writes some attributes again in another order, which
+        // isEqualNode ignores.
+        expect(container.isEqualNode(serverMarkup)).toBe(true);
       } finally {
         consoleError.mockRestore();
         act(() => root?.unmount());

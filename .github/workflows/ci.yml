@@ -38,6 +38,34 @@ jobs:
       # Builds the shadcn registry (public/r) and then the Next.js site.
       - run: pnpm build
 
+  react-18:
+    name: Typecheck and test on React 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install with React 18
+        run: |
+          npm pkg set dependencies.react=18.3.1 dependencies.react-dom=18.3.1 \
+            devDependencies.@types/react=18.3.27 devDependencies.@types/react-dom=18.3.7 \
+            pnpm.overrides.@types/react=18.3.27 pnpm.overrides.@types/react-dom=18.3.7
+          pnpm install --no-frozen-lockfile
+      # Without this, a change to the step above could test React 19 twice.
+      - run: node -e 'for (const name of ["react-dom", "@types/react"]) if (!require(name + "/package.json").version.startsWith("18.")) process.exit(1)'
+      # The installed files only. The docs site needs React 19.
+      - run: pnpm exec tsc -p tsconfig.registry.json
+      - run: pnpm test
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest

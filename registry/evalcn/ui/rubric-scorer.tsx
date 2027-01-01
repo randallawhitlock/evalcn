@@ -521,6 +521,8 @@ interface CriterionFieldsProps {
   missingRequired: boolean;
   disabled: boolean;
   groupId: string;
+  /** Not by index: React 18 loses the checked radio when two groups swap names. */
+  radioName: string;
   generation: number;
   onChange: (next: CriterionValue) => void;
 }
@@ -532,6 +534,7 @@ function CriterionFields({
   missingRequired,
   disabled,
   groupId,
+  radioName,
   generation,
   onChange,
 }: CriterionFieldsProps) {
@@ -584,7 +587,7 @@ function CriterionFields({
     >
       <input
         type="radio"
-        name={`${groupId}-answer`}
+        name={radioName}
         checked={answer.status === "not-applicable"}
         aria-labelledby={`${groupId}-na-label`}
         onChange={() => replaceTyped({ status: "not-applicable" })}
@@ -663,7 +666,7 @@ function CriterionFields({
                 >
                   <input
                     type="radio"
-                    name={`${groupId}-answer`}
+                    name={radioName}
                     checked={selected}
                     aria-labelledby={choiceLabelId}
                     aria-describedby={
@@ -1092,6 +1095,9 @@ export function RubricScorer(props: RubricScorerProps): React.JSX.Element {
             // Criterion ids can contain spaces, which would split an
             // aria-labelledby reference, so DOM ids use the index.
             groupId={`${id}-criterion-${index}`}
+            // JSON, because React 18 can't find a radio whose name holds a line
+            // break or another control character.
+            radioName={`${id}-answer-${JSON.stringify(criterion.id)}`}
             generation={generation}
             onChange={(next) => {
               clearError();
