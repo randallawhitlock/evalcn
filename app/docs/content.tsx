@@ -170,6 +170,23 @@ export interface ComponentDoc {
   limitations: readonly ReactNode[];
 }
 
+/** For every component with fields a person fills in. */
+const earlyInputLimitation: ReactNode = (
+  <>
+    On a page rendered on the server, a person can type or pick an answer before
+    React has loaded. Your app is never told about it, and it disappears the
+    next time the component updates. The components don&apos;t pick it up
+    themselves, because browsers also refill fields after a reload, and that
+    could record an answer nobody gave for this item. To rule it out, pass{" "}
+    <code>disabled</code> until React has loaded. This is false until then, and
+    true after:{" "}
+    <code>
+      {"useSyncExternalStore(() => () => {}, () => true, () => false)"}
+    </code>
+    .
+  </>
+);
+
 const pairwiseUsage = `"use client";
 
 import { useState, type FormEvent } from "react";
@@ -2087,6 +2104,7 @@ export const componentDocs = {
         Each comparison has a 50&nbsp;ms budget. When differences are not
         shown, the original text renders with a short notice.
       </>,
+      earlyInputLimitation,
     ],
   },
   "rubric-scorer": {
@@ -2344,6 +2362,7 @@ export const componentDocs = {
         no longer has, the scorer shows an alert and withholds the aggregate
         until you remove that answer from the value.
       </>,
+      earlyInputLimitation,
     ],
   },
   "review-queue": {
@@ -3014,6 +3033,7 @@ export const componentDocs = {
       "No virtualization. A very long list of items renders in full.",
       "Invalid configuration is rejected, not repaired. Duplicate ids, ids or revisions that are empty or only whitespace, invalid criteria and invalid rubrics each show an alert that says why.",
       "Items render as plain text. Treat model-generated text as untrusted and don't build markup from it.",
+      earlyInputLimitation,
     ],
   },
   "eval-matrix": {
@@ -4126,6 +4146,7 @@ export const componentDocs = {
       "Labels, descriptions and the reason are plain text. Treat model-generated text as untrusted.",
       "The reason is trimmed in the decision, and a reason of only spaces counts as missing.",
       "Invalid configuration is rejected, not repaired: too few or too many levels, a blank or repeated level value, a blank label, a blank scaleId, a reason rule that names an unknown level and a value that isn't on the scale are each rejected with a reason in words.",
+      earlyInputLimitation,
     ],
   },
   "span-annotator": {
@@ -5227,6 +5248,7 @@ export const componentDocs = {
       "Save still works while a confirmation is open, and saves the draft as it is shown.",
       "Labels, descriptions and the sample are plain text. Treat model-generated text as untrusted.",
       "Invalid input is rejected, not repaired: a blank id or label, a duplicate id or option value, a range with Highest not above Lowest, a weight that isn't a number of 0 or more, a score outside 0 to 1, a Choice criterion with fewer than two options or with scores on only some, and a test answer that doesn't fit are each rejected with a reason in words.",
+      earlyInputLimitation,
     ],
   },
   "eval-run-summary": {
