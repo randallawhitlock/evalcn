@@ -24,4 +24,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps webkit
-      - run: pnpm e2e tests/e2e/human-review-workbench.spec.ts:91 --project=webkit --repeat-each=70 --retries=0 --workers=${{ matrix.part }} --trace off
+      - env:
+          PLAYWRIGHT_ALL_BROWSERS: "1"
+        run: pnpm e2e tests/e2e/human-review-workbench.spec.ts -g "completes three pairs" --project=webkit --repeat-each=70 --retries=0 --workers=${{ matrix.part }} --trace off
