@@ -888,13 +888,20 @@ describe("HumanReviewWorkbench with a missing criterion", () => {
 
 describe("HumanReviewWorkbench with one broken item in the queue", () => {
   const NO_RUBRIC = "This item has no rubric, so it can't be saved.";
-  const NO_RESPONSE = "This item is missing a response, so it can't be saved.";
+  const NO_RESPONSE =
+    "A response in this item is missing, or has no id or text, so the item can't be saved.";
+  const SAME_RESPONSE = "Both responses in this pair have the same id, so it can't be saved.";
   const NOT_A_LIST = "The criteria are not a list.";
   it.each<[string, object, string]>([
     ["no rubric", { ...rubricItem, rubric: undefined }, NO_RUBRIC],
     ["a rubric with no criteria list", { ...rubricItem, rubric: { id: "q" } }, NO_RUBRIC],
     ["a rubric item with no response", { ...rubricItem, response: null }, NO_RESPONSE],
     ["a pair with one response", { ...pair, responseB: undefined }, NO_RESPONSE],
+    ["a response with no id", { ...pair, responseA: { content: "Alpha" } }, NO_RESPONSE],
+    ["a response with a blank id", { ...pair, responseB: { id: " ", content: "B" } }, NO_RESPONSE],
+    ["a response with no text", { ...pair, responseA: { id: "a1", content: null } }, NO_RESPONSE],
+    ["a rubric item whose response is empty", { ...rubricItem, response: {} }, NO_RESPONSE],
+    ["two responses with one id", { ...pair, responseB: pair.responseA }, SAME_RESPONSE],
     ["null pair criteria", { ...pair, criteria: null }, NOT_A_LIST],
     ["pair criteria that aren't a list", { ...pair, criteria: {} }, NOT_A_LIST],
     ["a null pair criterion", { ...pair, criteria: [null] }, "Criterion 1 has no valid id."],
@@ -912,7 +919,27 @@ describe("HumanReviewWorkbench with one broken item in the queue", () => {
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
     expect(await screen.findByText(/^Item 2 is not complete: /)).toBeInTheDocument();
     expect(recorder.saves).toHaveLength(1);
-    expect(getWorkbenchJudgment(item, undefined)).toBeNull();
+    const draft = item.kind === "pairwise" ? completePairDraft : completeRubricDraft;
+    expect(getWorkbenchJudgment(item, draft)).toBeNull();
+    expect(getWorkbenchCompletion(item, draft).complete).toBe(false);
+    logged.mockRestore();
+  });
+
+  it("still takes a response whose text is empty", () => {
+    const item = { ...pair, responseA: { id: "a1", content: "" } };
+    expect(getWorkbenchJudgment(item, completePairDraft)).not.toBeNull();
+  });
+
+  it("drops an answer given while the criteria were broken, once they're fixed", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    const broken = { ...pair, criteria: null } as unknown as WorkbenchItem;
+    render(<Harness initialItems={[broken]} recorder={recorder} />);
+    await user.click(screen.getByRole("radio", { name: /Prefer A/ }));
+    expect(screen.getByRole("radio", { name: /Prefer A/ })).toBeChecked();
+    act(() => recorder.setItems([{ ...pair, criteria: undefined }]));
+    expect(screen.getByRole("radio", { name: /Prefer A/ })).not.toBeChecked();
     logged.mockRestore();
   });
 });

@@ -123,7 +123,10 @@ export type WorkbenchJudgment =
 const UNSUPPORTED_KIND =
   "This item's kind isn't supported, so it can't be saved.";
 const NO_REVISION = "This item has no revision, so it can't be saved.";
-const NO_RESPONSE = "This item is missing a response, so it can't be saved.";
+const NO_RESPONSE =
+  "A response in this item is missing, or has no id or text, so the item can't be saved.";
+const SAME_RESPONSE =
+  "Both responses in this pair have the same id, so it can't be saved.";
 const NO_RUBRIC = "This item has no rubric, so it can't be saved.";
 
 /** Untyped data can carry any revision, so this checks the type too. */
@@ -138,6 +141,16 @@ function isMissing(part: object | null | undefined): boolean {
 }
 
 /**
+ * Whether a judgment can be tied to this response, and its text shown. Empty
+ * text is fine: the components say that the response is empty.
+ */
+function isUsableResponse(response: WorkbenchRubricItem["response"]): boolean {
+  if (isMissing(response)) return false;
+  const { id, content }: { id: unknown; content: unknown } = response;
+  return typeof id === "string" && id.trim() !== "" && typeof content === "string";
+}
+
+/**
  * Why the workbench can't take a judgment for this item at all, or null when
  * it can. An unsupported kind comes first: such an item has no revision to
  * speak of.
@@ -146,13 +159,15 @@ function itemProblem(item: WorkbenchItem): string | null {
   // Untyped data can carry any other kind.
   if (item.kind !== "pairwise" && item.kind !== "rubric") return UNSUPPORTED_KIND;
   if (!hasRevision(item)) return NO_REVISION;
-  const responses =
-    item.kind === "pairwise" ? [item.responseA, item.responseB] : [item.response];
-  if (responses.some(isMissing)) return NO_RESPONSE;
-  if (
-    item.kind === "rubric" &&
-    (isMissing(item.rubric) || !Array.isArray(item.rubric.criteria))
-  ) {
+  if (item.kind === "pairwise") {
+    const { responseA, responseB } = item;
+    if (!isUsableResponse(responseA) || !isUsableResponse(responseB)) {
+      return NO_RESPONSE;
+    }
+    return responseA.id === responseB.id ? SAME_RESPONSE : null;
+  }
+  if (!isUsableResponse(item.response)) return NO_RESPONSE;
+  if (isMissing(item.rubric) || !Array.isArray(item.rubric.criteria)) {
     return NO_RUBRIC;
   }
   return null;
@@ -174,8 +189,8 @@ function stillNeedsAnAnswer(parts: readonly string[]): string {
 }
 
 /**
- * A draft of the other kind counts as no draft. An item with an unsupported
- * kind, or without a revision, is never complete.
+ * A draft of the other kind counts as no draft. An item the workbench can't
+ * take a judgment for, such as one without a revision, is never complete.
  */
 export function getWorkbenchCompletion(
   item: WorkbenchItem,
@@ -243,7 +258,8 @@ export function getWorkbenchCompletion(
 }
 
 /**
- * null while incomplete or invalid, or when the item has no revision. A draft
+ * null while incomplete or invalid, or when the workbench can't take a
+ * judgment for the item, such as one without a revision. A draft
  * of the other kind counts as no draft, as in getWorkbenchCompletion.
  */
 export function getWorkbenchJudgment(
@@ -300,12 +316,13 @@ function draftIdentity(item: WorkbenchItem): string | null {
       item.responseA.id,
       item.responseB.id,
       // Untyped data can hold criteria that aren't a list, or a missing
-      // criterion, which the comparison reports.
-      Array.isArray(item.criteria)
-        ? item.criteria.map(
+      // criterion, which the comparison reports. null keeps an answer given
+      // while that shows from counting once the criteria are fixed.
+      item.criteria === undefined || Array.isArray(item.criteria)
+        ? (item.criteria ?? []).map(
             (criterion: PairwiseCriterion | null) => criterion?.id ?? null,
           )
-        : [],
+        : null,
     ]);
   }
   if (item.kind === "rubric") {

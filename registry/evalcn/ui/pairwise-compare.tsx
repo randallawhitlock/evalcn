@@ -594,11 +594,11 @@ function describeDiff(diff: DiffResult): string | null {
   }
 }
 
-/** One sentence per configuration error, in criteria order. */
+/** One sentence per configuration error, in criteria order, then the rule. */
 function describeConfigErrors(
   errors: readonly PairwiseConfigError[]
 ): string {
-  return errors
+  const sentences = errors
     .map((error) => {
       switch (error.type) {
         case "duplicate-criterion-id":
@@ -610,6 +610,9 @@ function describeConfigErrors(
       }
     })
     .join(" ");
+  return errors.some((error) => error.type !== "invalid-criteria")
+    ? `${sentences} Each criterion needs a unique, non-blank id.`
+    : sentences;
 }
 
 /**
@@ -798,7 +801,7 @@ export function PairwiseCompare(
     loggedConfigError.current = configError;
 
     console.error(
-      `PairwiseCompare: ${configError} The criteria are not shown and the evaluation cannot be completed until every criterion has a unique, non-blank id.`
+      `PairwiseCompare: ${configError} The criteria are not shown and the evaluation cannot be completed.`
     );
   }, [configError]);
 
@@ -1204,7 +1207,7 @@ export function PairwiseCompare(
             comparison cannot be completed.
           </p>
           <p className="[overflow-wrap:anywhere]">
-            {configError} Each criterion needs a unique, non-blank id.
+            {configError}
           </p>
         </div>
       )}

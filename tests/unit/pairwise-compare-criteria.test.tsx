@@ -1719,7 +1719,11 @@ describe("getPairwiseCompletion with invalid input", () => {
 
   it.each<[string, unknown, string]>([
     ["null criteria", null, "The criteria are not a list."],
-    ["a null criterion", [null], "Criterion 1 has no valid id."],
+    [
+      "a null criterion",
+      [null],
+      "Criterion 1 has no valid id. Each criterion needs a unique, non-blank id.",
+    ],
   ])("shows %s as a configuration error", (_, criteria, message) => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     render(
@@ -1736,7 +1740,8 @@ describe("getPairwiseCompletion with invalid input", () => {
         onCriteriaValuesChange={() => {}}
       />
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    const alert = screen.getByRole("alert");
+    expect(alert.lastElementChild?.textContent?.trim()).toBe(message);
     expect(logged).toHaveBeenCalledWith(expect.stringContaining(message));
     logged.mockRestore();
   });
