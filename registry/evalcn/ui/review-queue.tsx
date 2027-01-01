@@ -240,7 +240,7 @@ function describeConfigError(error: ReviewQueueConfigError): string {
     case "unknown-active-id":
       return `The active item "${error.activeId}" is not in the queue.`;
     case "invalid-shortcut":
-      return `The ${error.action} shortcut is empty.`;
+      return `The ${error.action} shortcut has to be one character, and not a space.`;
     case "duplicate-shortcut":
       return `"${error.key}" is assigned to more than one action.`;
   }
@@ -883,7 +883,10 @@ export function ReviewQueue<T extends ReviewQueueItem>(
   /** The key, for `aria-keyshortcuts` and the visible hint. Null when off. */
   function shortcutKey(action: ReviewShortcutAction): string | null {
     const key = shortcutKeys?.[action];
-    return key === undefined || key === null ? null : key.toUpperCase();
+    if (key === undefined || key === null) return null;
+    // Not when the capital is another key: "ß" becomes "SS", and "ı" an "I".
+    const upper = key.toUpperCase();
+    return upper.toLowerCase() === key.toLowerCase() ? upper : key;
   }
 
   function keyHint(action: ReviewShortcutAction): ReactNode {
