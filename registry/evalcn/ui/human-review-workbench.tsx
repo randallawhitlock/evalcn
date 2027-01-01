@@ -123,11 +123,18 @@ export type WorkbenchJudgment =
 const UNSUPPORTED_KIND =
   "This item's kind isn't supported, so it can't be saved.";
 const NO_REVISION = "This item has no revision, so it can't be saved.";
+const NO_RESPONSE = "This item is missing a response, so it can't be saved.";
+const NO_RUBRIC = "This item has no rubric, so it can't be saved.";
 
 /** Untyped data can carry any revision, so this checks the type too. */
 function hasRevision(item: WorkbenchItem): boolean {
   const revision: unknown = item.revision;
   return typeof revision === "string" && revision.trim() !== "";
+}
+
+/** Untyped data can leave out a part of an item that the types require. */
+function isMissing(part: object | null | undefined): boolean {
+  return typeof part !== "object" || part === null;
 }
 
 /**
@@ -139,6 +146,15 @@ function itemProblem(item: WorkbenchItem): string | null {
   // Untyped data can carry any other kind.
   if (item.kind !== "pairwise" && item.kind !== "rubric") return UNSUPPORTED_KIND;
   if (!hasRevision(item)) return NO_REVISION;
+  const responses =
+    item.kind === "pairwise" ? [item.responseA, item.responseB] : [item.response];
+  if (responses.some(isMissing)) return NO_RESPONSE;
+  if (
+    item.kind === "rubric" &&
+    (isMissing(item.rubric) || !Array.isArray(item.rubric.criteria))
+  ) {
+    return NO_RUBRIC;
+  }
   return null;
 }
 
@@ -283,7 +299,13 @@ function draftIdentity(item: WorkbenchItem): string | null {
       item.revision,
       item.responseA.id,
       item.responseB.id,
-      (item.criteria ?? []).map((criterion) => criterion.id),
+      // Untyped data can hold criteria that aren't a list, or a missing
+      // criterion, which the comparison reports.
+      Array.isArray(item.criteria)
+        ? item.criteria.map(
+            (criterion: PairwiseCriterion | null) => criterion?.id ?? null,
+          )
+        : [],
     ]);
   }
   if (item.kind === "rubric") {

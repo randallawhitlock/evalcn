@@ -247,8 +247,13 @@ export type PairwiseMissingField =
 export type PairwiseConfigError =
   /** Two or more criteria share this id, so they would share one answer. */
   | { type: "duplicate-criterion-id"; criterionId: string }
-  /** The criterion at this index has an empty, blank or non-string id. */
-  | { type: "invalid-criterion-id"; index: number };
+  /**
+   * The criterion at this index has an empty, blank or non-string id, or is
+   * itself missing.
+   */
+  | { type: "invalid-criterion-id"; index: number }
+  /** The criteria are not a list, for example null from untyped data. */
+  | { type: "invalid-criteria" };
 
 export interface PairwiseCompletionInput {
   value: Preference | null;
@@ -319,20 +324,31 @@ function isValidCriterionId(id: unknown): id is string {
   return typeof id === "string" && id.trim().length > 0;
 }
 
-/** Invalid and repeated criterion ids, in criteria order. */
+/**
+ * Criteria that are not a list, or invalid and repeated criterion ids, in
+ * criteria order.
+ */
 function findConfigErrors(
   criteria: readonly PairwiseCriterion[]
 ): PairwiseConfigError[] {
+  if (!Array.isArray(criteria)) return [{ type: "invalid-criteria" }];
+
+  // Untyped data can hold a missing criterion. Array.from also visits the
+  // gaps in a sparse list, which forEach would skip.
+  const ids: readonly unknown[] = Array.from(
+    criteria,
+    (criterion: PairwiseCriterion | null | undefined) => criterion?.id
+  );
   const counts = new Map<string, number>();
 
-  for (const { id } of criteria) {
+  for (const id of ids) {
     if (isValidCriterionId(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
 
   const errors: PairwiseConfigError[] = [];
   const reported = new Set<string>();
 
-  criteria.forEach(({ id }, index) => {
+  ids.forEach((id, index) => {
     if (!isValidCriterionId(id)) {
       errors.push({ type: "invalid-criterion-id", index });
     } else if ((counts.get(id) ?? 0) > 1 && !reported.has(id)) {
@@ -361,8 +377,8 @@ export function getPairwiseCompletion({
   const missing: PairwiseMissingField[] = [];
   const listed = new Set<string>();
 
-  for (const criterion of criteria) {
-    const { id } = criterion;
+  for (const criterion of Array.isArray(criteria) ? criteria : []) {
+    const id: unknown = criterion?.id;
 
     if (
       isValidCriterionId(id) &&
@@ -583,11 +599,16 @@ function describeConfigErrors(
   errors: readonly PairwiseConfigError[]
 ): string {
   return errors
-    .map((error) =>
-      error.type === "duplicate-criterion-id"
-        ? `Criterion id "${error.criterionId}" is used more than once.`
-        : `Criterion ${error.index + 1} has no valid id.`
-    )
+    .map((error) => {
+      switch (error.type) {
+        case "duplicate-criterion-id":
+          return `Criterion id "${error.criterionId}" is used more than once.`;
+        case "invalid-criterion-id":
+          return `Criterion ${error.index + 1} has no valid id.`;
+        case "invalid-criteria":
+          return "The criteria are not a list.";
+      }
+    })
     .join(" ");
 }
 
@@ -752,7 +773,7 @@ export function PairwiseCompare(
 
   const canSubmit = !isDisabled && completion.complete;
   const hasTitle = title !== undefined && title.trim().length > 0;
-  const hasCriteria = criteria !== undefined && criteria.length > 0;
+  const hasCriteria = Array.isArray(criteria) && criteria.length > 0;
 
   // Invalid or repeated criterion ids would make groups share one answer,
   // so the criteria are replaced by an error and the pair cannot complete.
@@ -1172,7 +1193,7 @@ export function PairwiseCompare(
         })}
       </div>
 
-      {hasCriteria && configError !== null && (
+      {configError !== null && (
         <div
           role="alert"
           data-slot="pairwise-compare-config-error"

@@ -885,3 +885,34 @@ describe("HumanReviewWorkbench with a missing criterion", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("This rubric cannot be used.");
   });
 });
+
+describe("HumanReviewWorkbench with one broken item in the queue", () => {
+  const NO_RUBRIC = "This item has no rubric, so it can't be saved.";
+  const NO_RESPONSE = "This item is missing a response, so it can't be saved.";
+  const NOT_A_LIST = "The criteria are not a list.";
+  it.each<[string, object, string]>([
+    ["no rubric", { ...rubricItem, rubric: undefined }, NO_RUBRIC],
+    ["a rubric with no criteria list", { ...rubricItem, rubric: { id: "q" } }, NO_RUBRIC],
+    ["a rubric item with no response", { ...rubricItem, response: null }, NO_RESPONSE],
+    ["a pair with one response", { ...pair, responseB: undefined }, NO_RESPONSE],
+    ["null pair criteria", { ...pair, criteria: null }, NOT_A_LIST],
+    ["pair criteria that aren't a list", { ...pair, criteria: {} }, NOT_A_LIST],
+    ["a null pair criterion", { ...pair, criteria: [null] }, "Criterion 1 has no valid id."],
+  ])("keeps the others usable, and says why for %s", async (_, broken, reason) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    const recorder = newRecorder();
+    const item = { ...broken, id: "broken" } as WorkbenchItem;
+    render(<Harness initialItems={[pair, item]} recorder={recorder} />);
+    await answerPair(user);
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(reason);
+    expect(recorder.saves.map((judgment) => judgment.itemId)).toEqual(["p1"]);
+
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText(/^Item 2 is not complete: /)).toBeInTheDocument();
+    expect(recorder.saves).toHaveLength(1);
+    expect(getWorkbenchJudgment(item, undefined)).toBeNull();
+    logged.mockRestore();
+  });
+});

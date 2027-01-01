@@ -367,7 +367,8 @@ type PairwiseMissingField = "overall" | "rationale" | \`criterion:\${string}\`;
 // Problems with the criteria themselves, which no answer can fix.
 type PairwiseConfigError =
   | { type: "duplicate-criterion-id"; criterionId: string }
-  | { type: "invalid-criterion-id"; index: number }; // empty, blank or not a string
+  | { type: "invalid-criterion-id"; index: number } // empty, blank or not a string
+  | { type: "invalid-criteria" }; // not a list, such as null from untyped data
 
 interface PairwiseCompletionInput {
   value: Preference | null;

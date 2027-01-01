@@ -1681,6 +1681,66 @@ describe("getPairwiseCompletion with invalid input", () => {
     });
   });
 
+  it("reports a criterion that is null or left out of the list by position", () => {
+    const holed: unknown[] = [{ id: "accuracy", label: "Accuracy" }, null, "tone"];
+    holed[4] = { id: "depth", label: "Depth" };
+
+    expect(
+      getPairwiseCompletion({
+        value: "a",
+        criteria: holed as readonly PairwiseCriterion[],
+        criteriaValues: { accuracy: "a" },
+      })
+    ).toEqual({
+      complete: false,
+      missing: ["criterion:depth"],
+      errors: [
+        { type: "invalid-criterion-id", index: 1 },
+        { type: "invalid-criterion-id", index: 2 },
+        { type: "invalid-criterion-id", index: 3 },
+      ],
+    });
+  });
+
+  it.each([null, {}, "accuracy", 0])(
+    "reports criteria that are not a list: %j",
+    (notAList) => {
+      const criteria = notAList as unknown as readonly PairwiseCriterion[];
+      const input = { value: "a", criteria, criteriaValues: {} } as const;
+
+      expect(getPairwiseCompletion(input)).toEqual({
+        complete: false,
+        missing: [],
+        errors: [{ type: "invalid-criteria" }],
+      });
+      expect(getPairwiseDecision({ ...input, responseA, responseB })).toBeNull();
+    }
+  );
+
+  it.each<[string, unknown, string]>([
+    ["null criteria", null, "The criteria are not a list."],
+    ["a null criterion", [null], "Criterion 1 has no valid id."],
+  ])("shows %s as a configuration error", (_, criteria, message) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <PairwiseCompare
+        mode="embedded"
+        responseA={responseA}
+        responseB={responseB}
+        value="a"
+        onValueChange={() => {}}
+        rationale=""
+        onRationaleChange={() => {}}
+        criteria={criteria as readonly PairwiseCriterion[]}
+        criteriaValues={{}}
+        onCriteriaValuesChange={() => {}}
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining(message));
+    logged.mockRestore();
+  });
+
   it("treats an overall value that is not a preference as missing", () => {
     const invalid = "maybe" as unknown as Preference;
 
